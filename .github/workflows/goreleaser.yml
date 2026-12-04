@@ -36,7 +36,12 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          # Manual fallback only: goreleaser.yml re-releases an existing
+          # tag, so gate the tap publish on what the tag names rather
+          # than a release-type job. Nightly tags (vX.Y.Z-nightly.DATE)
+          # must not overwrite the stable Formula/kubestellar-{ops,deploy}.rb
+          # (same fix as kubestellar/console#25207, ported for #1414).
+          HOMEBREW_TAP_TOKEN: ${{ !contains(github.event.inputs.tag, '-nightly.') && secrets.HOMEBREW_TAP_TOKEN || '' }}
       - name: Trigger docs version branch
         uses: peter-evans/repository-dispatch@28959ce8df70de7be546dd1250a005dd32156697 # v4.0.1
         with:

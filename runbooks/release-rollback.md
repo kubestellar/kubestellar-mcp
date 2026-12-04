@@ -126,7 +126,7 @@ kubestellar/console#25207, left both formulas at
 `v0.9.26-nightly.20261204` until kubestellar/homebrew-tap#827 repinned
 them to `0.9.25`).
 
-The withhold is a two-part gate:
+The withhold is a three-part gate:
 
 - `.goreleaser.yaml`'s `brews` entries carry
   `skip_upload: '{{ if .Env.HOMEBREW_TAP_TOKEN }}false{{ else }}true{{ end }}'`,
@@ -134,8 +134,23 @@ The withhold is a two-part gate:
   env var is empty, whatever emptied it. This part is in the tree and
   guarded by `scripts/__tests__/homebrew-skip-upload.test.sh`.
 - `release.yml` withholds `HOMEBREW_TAP_TOKEN` on nightly releases, which is
-  what actually empties it per release type. This part is a workflow-file
-  change (spec below).
+  what actually empties it per release type. This part is in the tree too
+  (same guard), in the `Run GoReleaser` step's `env:` block:
+
+  ```yaml
+          # Withhold the tap token on nightly releases so GoReleaser's
+          # skip_upload check in .goreleaser.yaml skips the Homebrew
+          # publish: a nightly must not overwrite the stable
+          # Formula/kubestellar-{ops,deploy}.rb (same fix as
+          # kubestellar/console#25207).
+          HOMEBREW_TAP_TOKEN: ${{ needs.determine-version.outputs.release_type != 'nightly' && secrets.HOMEBREW_TAP_TOKEN || '' }}
+  ```
+
+  `determine-version` (this workflow's job id; note the hyphen, unlike
+  console's `determine_version`) already outputs `release_type`, so the
+  reference works as written. Stable runs (weekly/patch/minor/major)
+  evaluate to the secret exactly as before; nightly runs evaluate to the
+  empty string and GoReleaser skips the brew pipe.
 
 If a nightly run has already overwritten the formulas, the repair is the
 same repin as a bad stable release:
@@ -153,44 +168,12 @@ same repin as a bad stable release:
    reinstall the known-good version for anyone who has not already upgraded,
    and stops the bad version from being newly installed.
 
-### Split release gate: spec for the `release.yml` half (tracked, not implemented)
+### The manual fallback: `goreleaser.yml`
 
-The `HOMEBREW_TAP_TOKEN` withhold in `.github/workflows/release.yml` is a
-workflow-file change; this repository's scripts cannot carry it in the same
-PR as the goreleaser half. The exact replacement is:
-
-In `.github/workflows/release.yml`, in the `Run GoReleaser` step's `env:`
-block, replace the unconditional tap token:
-
-```yaml
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-```
-
-with the release-type-conditional form (same shape as
-kubestellar/console#25207):
-
-```yaml
-          # Withhold the tap token on nightly releases so GoReleaser's
-          # skip_upload check in .goreleaser.yaml skips the Homebrew
-          # publish: a nightly must not overwrite the stable
-          # Formula/kubestellar-{ops,deploy}.rb (same fix as
-          # kubestellar/console#25207).
-          HOMEBREW_TAP_TOKEN: ${{ needs.determine-version.outputs.release_type != 'nightly' && secrets.HOMEBREW_TAP_TOKEN || '' }}
-```
-
-`determine-version` (this workflow's job id; note the hyphen, unlike
-console's `determine_version`) already outputs `release_type`, so the
-reference works as written. Until this lands, the goreleaser half above is a
-no-op on nightlies (the token is always set, so `skip_upload` never fires);
-`scripts/__tests__/homebrew-skip-upload.test.sh` fails if this spec is
-dropped or edited into ambiguity, so the two halves cannot silently drift
-apart.
-
-The same change belongs in `.github/workflows/goreleaser.yml` (the manual
-re-run fallback for an existing tag): its `Run GoReleaser` step passes
-`HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}` unconditionally.
-That workflow has no `determine-version` job to read a release type from, so
-gate it on the tag itself instead, right below the existing env line:
+`.github/workflows/goreleaser.yml` (the manual re-run fallback for an
+existing tag) gates the same withhold on the tag itself rather than a
+release-type job, because it has no `determine-version` job to read from.
+Its `Run GoReleaser` step carries:
 
 ```yaml
           # Manual fallback only: goreleaser.yml re-releases an existing
@@ -201,12 +184,11 @@ gate it on the tag itself instead, right below the existing env line:
           HOMEBREW_TAP_TOKEN: ${{ !contains(github.event.inputs.tag, '-nightly.') && secrets.HOMEBREW_TAP_TOKEN || '' }}
 ```
 
-Both workflow halves are order-independent of the goreleaser half in this
-runbook's tree, but quietest with the goreleaser half in first: until
-`skip_upload` exists, withholding the token instead makes GoReleaser fail
-the publish step outright on a nightly (an empty tap token with no skip is
-an auth error, not a skip), which would page the scheduled-run alert in the
-`notify` job for every nightly until the goreleaser half merges.
+Both halves of the gate are in the tree and guarded by
+`scripts/__tests__/homebrew-skip-upload.test.sh`, so they cannot silently
+drift apart: the test fails if a `brews` entry loses `skip_upload`, if its
+polarity flips, if either workflow's token withhold is dropped or edited
+into ambiguity, or if the token env var is renamed.
 
 ## 5. Check the docs version branch dispatch
 

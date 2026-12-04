@@ -5,7 +5,7 @@
 # port of kubestellar/console#25207): a nightly release must not overwrite
 # the stable Formula/kubestellar-{ops,deploy}.rb in kubestellar/homebrew-tap.
 #
-# The gate is split across two files with a deliberate division of labor:
+# The gate is split across three files with a deliberate division of labor:
 #
 #   - .goreleaser.yaml's `brews` entries carry
 #     skip_upload: '{{ if .Env.HOMEBREW_TAP_TOKEN }}false{{ else }}true{{ end }}'
@@ -13,14 +13,14 @@
 #     var is empty, whatever emptied it.
 #   - release.yml withholds HOMEBREW_TAP_TOKEN on nightly releases
 #     (release_type == 'nightly' -> empty string), which is what actually
-#     empties it per release type. That half lives under
-#     .github/workflows/, so this test pins its exact replacement text in
-#     runbooks/release-rollback.md instead of the workflow itself (see the
-#     "Split release gate" note there).
+#     empties it per release type.
+#   - goreleaser.yml (the manual re-run fallback for an existing tag) gates
+#     the same withhold on the tag itself (a '-nightly.' tag -> empty
+#     string), because it has no release-type job to read from.
 #
-# These tests fail if either half regresses: removing skip_upload from a
+# These tests fail if any half regresses: removing skip_upload from a
 # brews entry, flipping its polarity, renaming the env var, or dropping
-# the runbook's spec for the workflow half.
+# the token withhold from either workflow.
 
 set -euo pipefail
 
@@ -43,14 +43,19 @@ fail() {
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 GORELEASER="$ROOT/.goreleaser.yaml"
-RUNBOOK="$ROOT/runbooks/release-rollback.md"
+RELEASE_WF="$ROOT/.github/workflows/release.yml"
+GORELEASER_WF="$ROOT/.github/workflows/goreleaser.yml"
 
 if [ ! -f "$GORELEASER" ]; then
   echo "homebrew-skip-upload.test.sh: .goreleaser.yaml not found at $GORELEASER" >&2
   exit 2
 fi
-if [ ! -f "$RUNBOOK" ]; then
-  echo "homebrew-skip-upload.test.sh: runbook not found at $RUNBOOK" >&2
+if [ ! -f "$RELEASE_WF" ]; then
+  echo "homebrew-skip-upload.test.sh: release workflow not found at $RELEASE_WF" >&2
+  exit 2
+fi
+if [ ! -f "$GORELEASER_WF" ]; then
+  echo "homebrew-skip-upload.test.sh: goreleaser workflow not found at $GORELEASER_WF" >&2
   exit 2
 fi
 
@@ -129,18 +134,49 @@ else
   fail "token/env pairing" "see python output above"
 fi
 
-# -- the workflow half's spec stays in the runbook -------------------------
-# The release.yml token-withhold is a workflow-file change this repo's
-# scripts cannot pin directly; runbooks/release-rollback.md carries its
-# exact replacement text so the change stays mechanical to apply. If that
-# spec is dropped or edited into ambiguity, the goreleaser half above
-# becomes a no-op gate (the token is never withheld, so skip_upload never
-# fires on a nightly).
-if grep -qF "needs.determine-version.outputs.release_type != 'nightly' && secrets.HOMEBREW_TAP_TOKEN || ''" "$RUNBOOK"; then
-  pass "runbook still carries the release.yml token-withhold spec"
+# -- release.yml withholds the tap token on nightlies ----------------------
+# The primary release pipeline empties HOMEBREW_TAP_TOKEN on nightly
+# releases; without that withhold, skip_upload above never fires on a
+# nightly and every nightly run rewrites the stable formulas.
+RELEASE_WF_WITHHOLD="HOMEBREW_TAP_TOKEN: \${{ needs.determine-version.outputs.release_type != 'nightly' && secrets.HOMEBREW_TAP_TOKEN || '' }}"
+if grep -qF "$RELEASE_WF_WITHHOLD" "$RELEASE_WF"; then
+  pass "release.yml withholds HOMEBREW_TAP_TOKEN on nightly releases"
 else
-  fail "workflow-half spec" "runbooks/release-rollback.md no longer pins the exact release.yml replacement; the skip_upload gate has no nightly trigger without it"
+  fail "release.yml withhold" "the Run GoReleaser step no longer gates HOMEBREW_TAP_TOKEN on release_type != 'nightly'; nightlies will overwrite the stable formulas"
 fi
+
+# The job id it reads must keep exporting release_type, or the expression
+# above silently evaluates against an empty output and withholds the token
+# on every release, stable included.
+if grep -qF "release_type: \${{ steps.type.outputs.release_type }}" "$RELEASE_WF"; then
+  pass "release.yml still exports the release_type output it gates on"
+else
+  fail "release_type output wiring" "release.yml no longer exports steps.type.outputs.release_type from the determine-version job; the withhold expression reads a dangling output"
+fi
+
+# -- goreleaser.yml (manual fallback) withholds on nightly tags ------------
+# The manual re-run fallback has no release-type job, so it gates on the
+# tag name: a vX.Y.Z-nightly.DATE tag must not touch the stable formulas
+# either.
+GORELEASER_WF_WITHHOLD="HOMEBREW_TAP_TOKEN: \${{ !contains(github.event.inputs.tag, '-nightly.') && secrets.HOMEBREW_TAP_TOKEN || '' }}"
+if grep -qF "$GORELEASER_WF_WITHHOLD" "$GORELEASER_WF"; then
+  pass "goreleaser.yml withholds HOMEBREW_TAP_TOKEN on nightly tags"
+else
+  fail "goreleaser.yml withhold" "the manual fallback no longer gates HOMEBREW_TAP_TOKEN on the tag name; re-running a nightly tag overwrites the stable formulas"
+fi
+
+# No Run GoReleaser step in either workflow may carry the unconditional
+# form anymore: the grep above pins the conditional line, but a second
+# unconditional occurrence (e.g. added to a new job) would quietly
+# reintroduce the overwrite.
+UNCONDITIONAL="HOMEBREW_TAP_TOKEN: \${{ secrets.HOMEBREW_TAP_TOKEN }}"
+for wf in "$RELEASE_WF" "$GORELEASER_WF"; do
+  if grep -qF "$UNCONDITIONAL" "$wf"; then
+    fail "no unconditional tap token in $(basename "$wf")" "$(basename "$wf") still passes HOMEBREW_TAP_TOKEN unconditionally somewhere; every Run GoReleaser env must gate on release type or tag"
+  else
+    pass "no unconditional HOMEBREW_TAP_TOKEN in $(basename "$wf")"
+  fi
+done
 
 echo ""
 if [ "$TESTS_FAILED" -eq 0 ]; then
