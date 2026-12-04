@@ -60,6 +60,8 @@ brew install kubestellar-deploy
 brew install kubestellar-ops kubestellar-deploy
 ```
 
+Coming from the retired `kubectl-claude` tool? See [`docs/HOMEBREW.md`](docs/HOMEBREW.md) for the migration guide.
+
 ### From Releases
 
 Download from [GitHub Releases](https://github.com/kubestellar/kubestellar-mcp/releases).
@@ -343,12 +345,12 @@ Multi-cluster Kubernetes diagnostics, RBAC analysis, and security checks.
 
 | Category | Tools |
 |----------|-------|
-| **Cluster** | `list_clusters`, `get_cluster_health`, `get_nodes`, `audit_kubeconfig` |
-| **Workloads** | `get_pods`, `get_deployments`, `get_services`, `get_events`, `describe_pod`, `get_pod_logs` |
-| **RBAC** | `get_roles`, `get_cluster_roles`, `get_role_bindings`, `can_i`, `analyze_subject_permissions` |
-| **Diagnostics** | `find_pod_issues`, `find_deployment_issues`, `check_resource_limits`, `check_security_issues` |
-| **Gatekeeper** | `check_gatekeeper`, `install_ownership_policy`, `list_ownership_violations` |
-| **Upgrades** | `detect_cluster_type`, `get_cluster_version_info`, `check_helm_release_upgrades` |
+| **Cluster** | `list_clusters`, `get_cluster_health`, `get_nodes` |
+| **Workloads** | `get_pods`, `get_deployments`, `get_services`, `get_nodes`, `get_events`, `describe_pod`, `get_pod_logs` |
+| **RBAC** | `get_roles`, `get_cluster_roles`, `get_role_bindings`, `get_cluster_role_bindings`, `can_i`, `analyze_subject_permissions`, `describe_role`, `audit_kubeconfig`, `find_resource_owners` |
+| **Diagnostics** | `find_pod_issues`, `find_deployment_issues`, `check_resource_limits`, `check_security_issues`, `analyze_namespace`, `get_warning_events` |
+| **Gatekeeper** | `check_gatekeeper`, `get_ownership_policy_status`, `list_ownership_violations`, `install_ownership_policy`, `set_ownership_policy_mode`, `uninstall_ownership_policy` |
+| **Upgrades** | `detect_cluster_type`, `get_cluster_version_info`, `check_olm_operator_upgrades`, `check_helm_release_upgrades`, `get_upgrade_prerequisites`, `trigger_openshift_upgrade`, `get_upgrade_status` |
 | **GitOps** | `detect_drift` |
 
 ### Slash Commands
@@ -401,6 +403,12 @@ App-centric multi-cluster deployment and operations.
 | `/deploy` | Deploy or update an app |
 | `/gitops-sync` | Sync clusters from git |
 | `/gitops-drift` | Check for drift from git |
+| `/delete` | Delete a resource across clusters |
+| `/helm-install` | Install or upgrade a Helm chart across clusters |
+| `/helm-rollback` | Rollback a Helm release to a previous revision |
+| `/helm-uninstall` | Uninstall a Helm release from clusters |
+| `/kustomize` | Build and apply a kustomize overlay across clusters |
+| `/label` | Add or remove labels on a resource across clusters |
 
 ### Example Workflows
 

@@ -90,6 +90,8 @@ brew install kubestellar-deploy
 brew install kubestellar-ops kubestellar-deploy
 ```
 
+Coming from the retired `kubectl-claude` tool? See [`HOMEBREW.md`](HOMEBREW.md) for the migration guide.
+
 ### From Releases
 
 Download from [GitHub Releases](https://github.com/kubestellar/kubestellar-mcp/releases).
@@ -316,6 +318,7 @@ Multi-cluster Kubernetes diagnostics, RBAC analysis, and security checks.
 | `get_pods` | List pods with filtering options |
 | `get_deployments` | List deployments |
 | `get_services` | List services |
+| `get_nodes` | List nodes in a cluster |
 | `get_events` | Get recent events |
 | `describe_pod` | Get detailed pod information |
 | `get_pod_logs` | Retrieve pod logs |
@@ -330,6 +333,8 @@ Multi-cluster Kubernetes diagnostics, RBAC analysis, and security checks.
 | `can_i` | Check if you can perform an action |
 | `analyze_subject_permissions` | Full RBAC analysis for any subject |
 | `describe_role` | Detailed view of Role/ClusterRole rules |
+| `audit_kubeconfig` | Audit all kubeconfig clusters for connectivity and recommend cleanup |
+| `find_resource_owners` | Find who owns/manages resources |
 
 #### Diagnostic Tools
 | Tool | Description |
@@ -426,6 +431,33 @@ App-centric multi-cluster deployment and operations.
 | `reconcile` | Bring clusters back in sync |
 | `preview_changes` | Dry-run to see what would change |
 
+#### Helm
+| Tool | Description |
+|------|-------------|
+| `helm_install` | Install or upgrade a Helm chart to clusters |
+| `helm_uninstall` | Uninstall a Helm release from clusters |
+| `helm_list` | List Helm releases across clusters |
+| `helm_rollback` | Rollback a Helm release to a previous revision |
+
+#### Kustomize
+| Tool | Description |
+|------|-------------|
+| `kustomize_build` | Build kustomize output from a directory containing kustomization.yaml |
+| `kustomize_apply` | Build and apply kustomize output to clusters |
+| `kustomize_delete` | Build kustomize output and delete those resources from clusters |
+
+#### Resources
+| Tool | Description |
+|------|-------------|
+| `kubectl_apply` | Apply any Kubernetes manifest to clusters |
+| `delete_resource` | Delete a Kubernetes resource from clusters |
+
+#### Labels
+| Tool | Description |
+|------|-------------|
+| `add_labels` | Add labels to a Kubernetes resource across clusters |
+| `remove_labels` | Remove labels from a Kubernetes resource across clusters |
+
 ### Slash Commands
 
 | Command | Description |
@@ -435,6 +467,12 @@ App-centric multi-cluster deployment and operations.
 | `/deploy` | Deploy or update an app |
 | `/gitops-sync` | Sync clusters from git |
 | `/gitops-drift` | Check for drift from git |
+| `/delete` | Delete Kubernetes resources from clusters |
+| `/helm-install` | Install or upgrade a Helm chart to multiple clusters |
+| `/helm-rollback` | Rollback a Helm release to a previous revision |
+| `/helm-uninstall` | Uninstall a Helm release from clusters |
+| `/kustomize` | Apply kustomize configurations to multiple clusters |
+| `/label` | Add or remove labels from resources across clusters |
 
 ### Example Workflows
 
