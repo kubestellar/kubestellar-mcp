@@ -47,7 +47,7 @@ func (s *Server) helmRollback(ctx context.Context, cluster, releaseName, namespa
 		cmdArgs = append(cmdArgs, "--dry-run")
 	}
 
-	stdout, stderr, err := execHelm(ctx, nil, cmdArgs...)
+	stdout, stderr, err := execHelm(ctx, nil, cluster, cmdArgs...)
 
 	if dryRun && err == nil {
 		return HelmResult{

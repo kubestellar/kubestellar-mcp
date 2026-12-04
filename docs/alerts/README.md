@@ -136,6 +136,27 @@ Alert rules aligned with the SLOs in [`../slo.md`](../slo.md):
   tool-call volume is undefined - a client sending only protocol errors
   looks identical to an idle server in every other `mcpserver_*` series
   while the process and its `/metrics` endpoint stay healthy.
+- `MCPServerHighExecFanoutFailureRate` — per-cluster failure rate of the
+  exec-based fan-out tools (`mcpserver_exec_fanout_total{status="error"}`,
+  recorded by `pkg/deploy/mcp/helm`'s `aggregateHelmResults` and
+  `pkg/deploy/mcp/kustomize`'s `handleKustomizeOperation` result loop)
+  versus the 5% threshold mirroring the SLO 7 fan-out budget
+  (`kubestellar-deploy`-only — `kubestellar-ops` does not register these
+  tools). These tools report per-cluster failures inside successful tool
+  responses, so `MCPServerHighToolErrorRate` cannot see them: a
+  `helm_install` against 10 clusters where 9 fail still records
+  `mcpserver_tool_calls_total{tool="helm_install",status="success"}` for
+  the overall call.
+- `MCPServerHighExecFanoutLatencyP95` — p95 per-cluster exec fan-out
+  latency (`mcpserver_exec_fanout_duration_seconds`, one observation per
+  helm/kubectl subprocess) versus a general operational threshold (10s); a
+  companion signal to `MCPServerHighExecFanoutFailureRate`, not itself a
+  formal latency objective (`kubestellar-deploy`-only, same scope as
+  `MCPServerHighExecFanoutFailureRate`). A slow cluster in a fan-out can
+  stall and still eventually record `status="success"`, which the
+  failure-rate alert would miss, so this mirrors
+  `MCPServerHighGitOpsSyncLatencyP95` /
+  `MCPServerHighMulticlusterOperationLatencyP95`'s pattern.
 - `MCPServerScrapeTargetDown` — the `/metrics` scrape target itself is
   unreachable (standard Prometheus `up` metric), independent of the
   `mcpserver_*` series the other rules depend on. Adjust the

@@ -363,6 +363,75 @@ spec:
               to identify which kind is firing and which client is
               sending it.
 
+        # Exec-based fan-out failure rate. mcpserver_exec_fanout_total is
+        # recorded by pkg/deploy/mcp/helm (aggregateHelmResults, covering
+        # helm_install/helm_uninstall/helm_rollback) and
+        # pkg/deploy/mcp/kustomize (handleKustomizeOperation's result
+        # loop, covering kustomize_apply/kustomize_delete) - the fan-out
+        # tool families that do NOT run through multicluster.Executor
+        # (kubestellar-mcp#1397). These tools report per-cluster failures
+        # inside a successful tool response, so a fully-failing fan-out
+        # still records mcpserver_tool_calls_total{status="success"} for
+        # the overall call and every SLO 1 error-rate ratio stays silent;
+        # this counter is the only per-cluster failure signal for them.
+        # Threshold mirrors the SLO 7 fan-out budget pattern
+        # (MCPServerHighMulticlusterOperationFailureRate). Dry-run
+        # outcomes count as success, matching the tools' own success
+        # tallies. kubestellar-deploy only - kubestellar-ops does not
+        # register these tools.
+        - alert: MCPServerHighExecFanoutFailureRate
+          expr: |
+            sum(rate(mcpserver_exec_fanout_total{status="error"}[1h]))
+            /
+            sum(rate(mcpserver_exec_fanout_total[1h]))
+            > 0.05
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "kubestellar-mcp (kubestellar-deploy) exec fan-out failure rate is elevated"
+            description: >-
+              Per-cluster failure rate of the exec-based fan-out tools
+              (helm_install/helm_uninstall/helm_rollback,
+              kustomize_apply/kustomize_delete) has been above 5% for
+              1h. These failures are reported inside successful tool
+              responses, so MCPServerHighToolErrorRate cannot see them.
+              Inspect mcpserver_exec_fanout_total{domain,cluster,
+              status="error"} to isolate the affected domain and
+              cluster; see
+              runbooks/mcp-server-operations.md#diagnosing-high-exec-fan-out-failure-rate-or-latency.
+              Do not apply this rule to a kubestellar-ops target - that
+              binary never populates this metric (see comment above).
+
+        # Exec-based fan-out latency. mcpserver_exec_fanout_duration_seconds
+        # observes each per-cluster helm/kubectl subprocess of the exec-
+        # based fan-out tools (same scope as
+        # MCPServerHighExecFanoutFailureRate above). A slow cluster can
+        # still eventually succeed and never trip that failure-rate
+        # alert, so this gives an independent latency signal - same
+        # pattern as MCPServerHighGitOpsSyncLatencyP95 and
+        # MCPServerHighMulticlusterOperationLatencyP95.
+        - alert: MCPServerHighExecFanoutLatencyP95
+          expr: |
+            histogram_quantile(0.95, sum by (le) (rate(mcpserver_exec_fanout_duration_seconds_bucket[15m]))) > 10
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "kubestellar-mcp (kubestellar-deploy) p95 exec fan-out latency is elevated"
+            description: >-
+              p95 per-cluster latency of the exec-based fan-out tools
+              (helm/kubectl subprocesses) has exceeded 10s for 15m.
+              This can indicate a slow/degraded target cluster or a
+              hung helm/kubectl subprocess even when operations still
+              succeed (no signal from
+              MCPServerHighExecFanoutFailureRate). Inspect
+              mcpserver_exec_fanout_duration_seconds{domain,cluster} to
+              isolate the affected domain and cluster; see
+              runbooks/mcp-server-operations.md#diagnosing-high-exec-fan-out-failure-rate-or-latency.
+              Do not apply this rule to a kubestellar-ops target - that
+              binary never populates this metric (see comment above).
+
         # Scrape-target-down detector. All rules above depend on
         # mcpserver_* series being present; once the /metrics endpoint
         # stops being scrapable (process crashed, hung, or unreachable),

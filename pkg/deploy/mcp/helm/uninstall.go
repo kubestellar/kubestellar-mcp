@@ -48,7 +48,7 @@ func (s *Server) helmUninstall(ctx context.Context, cluster, releaseName, namesp
 		"--kube-context", cluster,
 	}
 
-	stdout, stderr, err := execHelm(ctx, nil, cmdArgs...)
+	stdout, stderr, err := execHelm(ctx, nil, cluster, cmdArgs...)
 
 	if err != nil {
 		return HelmResult{

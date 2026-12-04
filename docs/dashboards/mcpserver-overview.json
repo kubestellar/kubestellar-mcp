@@ -343,6 +343,39 @@
           "legendFormat": "{{kind}}"
         }
       ]
+    },
+    {
+      "id": 17,
+      "title": "Exec fan-out outcomes (by domain, cluster, status)",
+      "type": "timeseries",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 68},
+      "targets": [
+        {
+          "expr": "sum by (domain, cluster, status) (rate(mcpserver_exec_fanout_total[5m]))",
+          "legendFormat": "{{domain}} - {{cluster}} - {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "title": "Exec fan-out latency (p50 / p95 / p99)",
+      "type": "timeseries",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 68},
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(mcpserver_exec_fanout_duration_seconds_bucket[5m])))",
+          "legendFormat": "p50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(mcpserver_exec_fanout_duration_seconds_bucket[5m])))",
+          "legendFormat": "p95"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(mcpserver_exec_fanout_duration_seconds_bucket[5m])))",
+          "legendFormat": "p99"
+        }
+      ]
     }
   ]
 }
