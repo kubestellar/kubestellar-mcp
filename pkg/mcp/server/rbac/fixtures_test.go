@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/cluster"
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/protocol"
@@ -22,16 +23,18 @@ func (stubDiscoverer) CheckHealthByContext(string) (*cluster.HealthInfo, error) 
 // testServer mirrors the subset of pkg/mcp/server.Server fields the moved
 // RBAC tests configure, so they keep their original shape.
 type testServer struct {
-	discoverer    handlers.Discoverer
-	clientFactory func(clusterName string) (kubernetes.Interface, error)
-	kubeconfig    string
+	discoverer        handlers.Discoverer
+	clientFactory     func(clusterName string) (kubernetes.Interface, error)
+	restConfigFactory func(clusterName string) (*rest.Config, error)
+	kubeconfig        string
 }
 
 func (s *testServer) deps() *handlers.Deps {
 	return &handlers.Deps{
-		Kubeconfig:    s.kubeconfig,
-		Discoverer:    s.discoverer,
-		ClientFactory: s.clientFactory,
+		Kubeconfig:        s.kubeconfig,
+		Discoverer:        s.discoverer,
+		ClientFactory:     s.clientFactory,
+		RESTConfigFactory: s.restConfigFactory,
 	}
 }
 

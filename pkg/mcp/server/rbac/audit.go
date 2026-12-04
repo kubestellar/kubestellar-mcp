@@ -2,7 +2,9 @@ package rbac
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -94,22 +96,38 @@ func toolAuditKubeconfig(ctx context.Context, d *handlers.Deps, args map[string]
 
 		if err != nil {
 			result.Accessible = false
-			// Simplify common error messages
-			errStr := err.Error()
-			if strings.Contains(errStr, "certificate") {
+			// Simplify common error messages. Classify on the *url.Error's
+			// unwrapped cause, not err.Error() itself: discovery requests
+			// carry a ?timeout=Ns query parameter (restConfig.Timeout
+			// above), and net/http wraps transport failures in an
+			// *url.Error whose text embeds the full URL, so matching on
+			// the raw string would classify every transport error as a
+			// timeout via the URL's query parameter.
+			classified := err
+			var urlErr *url.Error
+			if errors.As(err, &urlErr) && urlErr.Err != nil {
+				classified = urlErr.Err
+			}
+			errStr := classified.Error()
+			switch {
+			case strings.Contains(errStr, "certificate"):
 				result.Error = "Certificate error (expired or invalid)"
-			} else if strings.Contains(errStr, "connection refused") {
+			case strings.Contains(errStr, "connection refused"):
 				result.Error = "Connection refused (cluster may be down)"
-			} else if strings.Contains(errStr, "no such host") {
+			case strings.Contains(errStr, "no such host"):
 				result.Error = "DNS resolution failed (host not found)"
-			} else if strings.Contains(errStr, "timeout") || strings.Contains(errStr, "deadline exceeded") {
+			case strings.Contains(errStr, "timeout") || strings.Contains(errStr, "deadline exceeded"):
 				result.Error = "Connection timeout"
-			} else if strings.Contains(errStr, "unauthorized") || strings.Contains(errStr, "Unauthorized") {
+			// apimachinery's canonical 401 text (NewGenericServerResponse,
+			// StatusUnauthorized) asks for credentials rather than saying
+			// "unauthorized", so match it alongside the bare word.
+			case strings.Contains(errStr, "unauthorized"), strings.Contains(errStr, "Unauthorized"),
+				strings.Contains(errStr, "asked for the client to provide credentials"):
 				result.Error = "Unauthorized (credentials may be expired)"
-			} else if strings.Contains(errStr, "forbidden") || strings.Contains(errStr, "Forbidden") {
+			case strings.Contains(errStr, "forbidden"), strings.Contains(errStr, "Forbidden"):
 				result.Error = "Forbidden (insufficient permissions)"
-			} else {
-				result.Error = errStr
+			default:
+				result.Error = err.Error()
 			}
 		} else {
 			result.Accessible = true
