@@ -925,12 +925,12 @@ Why this is external, not repo-local:
   contain `reusable-greetings.yml`, `reusable-ai-fix.yml`, and
   `reusable-copilot-automation.yml` with `workflow_call:` triggers
   (verified 2026-12-04).
-- The workflow files are byte-identical to the last known-good runs: the
-  last commit touching `greetings.yml`/`ai-fix.yml`/`copilot-automation.yml`
-  is `dcce27e` (2026-10-31) and `pr-verifier.yml` last changed in `b7caa1a`
-  (#1363, 2026-11-11); PR Verifier run 46406463928 (2026-11-30) and
-  Greetings run 46548532340 (2026-12-01) were both `success` on those
-  exact files.
+- The workflow files are byte-identical to the last known-good runs:
+  `greetings.yml` last changed in `97a7d74` (#941, 2026-09-18),
+  `ai-fix.yml` and `copilot-automation.yml` in `19a108d` (#1258,
+  2026-10-11), and `pr-verifier.yml` in `b7caa1a` (#1363, 2026-11-11);
+  PR Verifier run 46406463928 (2026-11-30) and Greetings run
+  46548532340 (2026-12-01) were both `success` on those exact files.
 - Sibling repositories showed the same class in the same window, including
   workflows with no `kubestellar/infra` pin at all: `kubestellar/docs` from
   02:54:36Z (five workflows), `kubestellar/console` from 03:09Z through at
@@ -969,7 +969,10 @@ and [console-marketplace PR #1072](https://github.com/kubestellar/console-market
    sibling showed the same signature at the same time); a cross-repo
    correlated burst is not that, and duration alone does not convert one
    into the other — the 2026-12-04 window ran for hours across five
-   repositories and still cleared without any repository change.
+   repositories and was still ongoing (no repository change made anywhere)
+   at the time this section was written; it is therefore not evidence of a
+   repo-local fault either way, only of an incident that outlasts a normal
+   triage session.
 2. **Verify the burst signature** on the failing runs: zero jobs, zero
    check runs, 404 on `gh run view <run-id> --log-failed`. A run with jobs
    and logs that failed at a step is a different problem (use the
