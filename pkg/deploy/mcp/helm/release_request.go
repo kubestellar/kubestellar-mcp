@@ -2,10 +2,19 @@ package helm
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 	nsval "github.com/kubestellar/kubestellar-mcp/pkg/security/namespace"
 )
+
+// errExecFanoutFailed is the sentinel passed to metrics.RecordExecFanout for
+// a per-cluster HelmResult with Status="failed". RecordExecFanout only
+// branches on nil vs non-nil (the status label is "success"/"error"), so a
+// fixed sentinel keeps the outcome mapping honest without inventing an
+// error that carries message text the caller already put in HelmResult.
+var errExecFanoutFailed = errors.New("helm fan-out: per-cluster result status is failed")
 
 // prepareHelmReleaseRequest validates the release_name/namespace/clusters
 // arguments and resolves the target clusters for an operation that acts on
@@ -67,6 +76,14 @@ func (s *Server) prepareHelmReleaseRequest(ctx context.Context, releaseName, nam
 // successStatuses), and the raw per-cluster results. Shared by
 // handleHelmInstall, handleHelmRollback, and handleHelmUninstall, which only
 // differ in which HelmResult.Status values count as a success; see #1317.
+//
+// It is also the single recording point for the helm domain's per-cluster
+// metrics (kubestellar-mcp#1397): these handlers report per-cluster failures
+// inside a successful tool response (Status="failed" is a result, not a Go
+// error), so without metrics.RecordExecFanout a fully-failing fan-out still
+// records mcpserver_tool_calls_total{status="success"} for the overall call
+// and the failure is invisible on /metrics. cluster is bounded by
+// validateHelmClusters, which every handler runs before fan-out.
 func aggregateHelmResults(targetClusters []string, results []HelmResult, dryRun bool, successStatuses ...string) map[string]interface{} {
 	success := make(map[string]bool, len(successStatuses))
 	for _, st := range successStatuses {
@@ -78,6 +95,11 @@ func aggregateHelmResults(targetClusters []string, results []HelmResult, dryRun 
 		if success[r.Status] {
 			successCount++
 		}
+		var failed error
+		if r.Status == "failed" {
+			failed = errExecFanoutFailed
+		}
+		metrics.RecordExecFanout(metrics.ExecFanoutHelm, r.Cluster, failed)
 	}
 
 	return map[string]interface{}{

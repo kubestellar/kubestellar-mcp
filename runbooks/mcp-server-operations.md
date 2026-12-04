@@ -314,6 +314,8 @@ in `docs/alerts/README.md` for a copy-pasteable `scrape_configs` snippet.
 - `mcpserver_gitops_drift_total{cluster,drift_type}` / `mcpserver_gitops_drift_duration_seconds{cluster}` — detected drift count (`missing`/`modified`) and detection latency per cluster (see `pkg/gitops/drift.go`). **Caveat:** unlike `mcpserver_gitops_sync_total`, there is no count/rate `MCPServer*` alert for `mcpserver_gitops_drift_total` itself (though `MCPServerHighGitOpsDriftLatencyP95` does cover its latency — see [Diagnosing High GitOps Sync or Drift-Detection Latency](#diagnosing-high-gitops-sync-or-drift-detection-latency)), and resource-check errors during drift detection (API errors, RBAC denials in `checkResource`) are recorded as `drift_type="missing"` with no distinct label — do not treat a `missing` count spike as confirmed drift without also checking for `gitops drift check failed` log lines (see [`docs/alerts/README.md`](../docs/alerts/README.md)).
 - `mcpserver_protocol_errors_total{kind}` - JSON-RPC requests rejected before tool dispatch, by closed kind (`parse_error` for `-32700`, `unknown_method` for `-32601`, `invalid_params` for `-32602`; recorded by `pkg/mcp/rpcloop` and both servers' `handleToolsCall`). These never appear in `mcpserver_tool_calls_total`, so a non-zero count here with zero tool-call traffic means a client is connected but cannot make a single valid request - see [Diagnosing Protocol Errors (Parse, Unknown Method, Invalid Params)](#diagnosing-protocol-errors-parse-unknown-method-invalid-params) when `MCPServerProtocolErrors` fires.
 
+- `mcpserver_exec_fanout_total{domain,cluster,status}` / `mcpserver_exec_fanout_duration_seconds{domain,cluster}` — per-cluster outcomes and latency of the exec-based fan-out tools (`helm_install`/`helm_uninstall`/`helm_rollback`, `kustomize_apply`/`kustomize_delete`; `kubestellar-deploy`-only, see `pkg/deploy/mcp/helm` and `pkg/deploy/mcp/kustomize`). These tools report per-cluster failures inside successful tool responses, so a failing cluster never appears in `mcpserver_tool_calls_total{status="error"}` — watch alongside `MCPServerHighExecFanoutFailureRate` and `MCPServerHighExecFanoutLatencyP95` in [`docs/alerts/mcpserver-rules.yaml`](../docs/alerts/mcpserver-rules.yaml) — see [Diagnosing High Exec Fan-Out Failure Rate or Latency](#diagnosing-high-exec-fan-out-failure-rate-or-latency) when either fires.
+
 ### Dashboard
 
 A ready-to-import Grafana dashboard for these metrics is at
@@ -321,6 +323,73 @@ A ready-to-import Grafana dashboard for these metrics is at
 (see [`docs/dashboards/README.md`](../docs/dashboards/README.md)). It requires a
 Prometheus instance already scraping this server's `/metrics` endpoint — no
 scrape config or backend is bundled with this repository.
+
+---
+
+## Diagnosing High Exec Fan-Out Failure Rate or Latency
+
+**Symptom:** The `MCPServerHighExecFanoutFailureRate` or
+`MCPServerHighExecFanoutLatencyP95` alert in
+[`docs/alerts/mcpserver-rules.yaml`](../docs/alerts/mcpserver-rules.yaml)
+has fired. Both are `kubestellar-deploy`-only — `kubestellar-ops` does not
+register the helm/kustomize tools that record these series.
+
+Unlike every other failure signal in this runbook, these failures are
+**invisible to the tool-call error rate**: the exec-based fan-out tools
+(`helm_install`/`helm_uninstall`/`helm_rollback`,
+`kustomize_apply`/`kustomize_delete`) report each cluster's outcome inside
+a successful tool response, so `MCPServerHighToolErrorRate` stays silent
+even when every cluster in a fan-out fails. `mcpserver_exec_fanout_total`
+is the only per-cluster record of those outcomes.
+
+### Steps
+
+1. Enable the metrics endpoint if it is not already running for this
+   deployment (see [Using the Metrics Endpoint](#using-the-metrics-endpoint)
+   above).
+
+2. Isolate the affected domain and cluster:
+   ```bash
+   curl -s http://127.0.0.1:9091/metrics | grep 'mcpserver_exec_fanout'
+   ```
+   Compare `mcpserver_exec_fanout_total{domain,cluster,status}` across
+   clusters — a spike concentrated on one `cluster` label usually points to
+   that cluster's API server or the helm/kubectl binary's view of it, not
+   the MCP server itself. `domain="helm"` isolates the helm release
+   operations; `domain="kustomize"` the kustomize apply/delete pair.
+
+3. For `MCPServerHighExecFanoutFailureRate`: the failed cluster's stderr is
+   in the tool response the MCP client received (the `results` array's
+   `message` field), not in any metric — the label set is bounded and never
+   carries raw error text. Re-run the operation against the isolated
+   cluster with `dry_run: true` to confirm the failure reproduces, or read
+   the client-side tool result for the exact helm/kubectl error.
+
+4. For `MCPServerHighExecFanoutLatencyP95`: a slow cluster can stall and
+   still eventually record `status="success"`, so this can fire
+   independently of the failure-rate alert — treat it as an early-warning
+   signal, not just a precursor to failures. Check
+   `mcpserver_exec_fanout_duration_seconds{domain,cluster}` for which
+   cluster is dragging the p95 up.
+
+5. A `helm list` / `helm status` failure (release discovery) is
+   intentionally not counted here: `helmList` returns `nil` and
+   `helmReleaseExists` returns `false` on any per-cluster failure, with no
+   `mcpserver_exec_fanout_total` increment (only the duration histogram
+   observes it). If every fan-out target seems missing, check for a
+   kubeconfig or connectivity problem per [Multi-Cluster Connectivity
+   Loss](#multi-cluster-connectivity-loss) before assuming the releases
+   are gone.
+
+6. If the affected cluster is unreachable or degraded, follow
+   [Multi-Cluster Connectivity Loss](#multi-cluster-connectivity-loss).
+
+7. If failures/latency span multiple clusters: check for a recent
+   `kubestellar-deploy` binary/image upgrade and whether the `helm` /
+   `kubectl` binaries on the server's PATH changed (an exec-based fan-out
+   failure across all clusters is more likely a broken binary than a
+   broken cluster), then follow [Diagnosing Silent
+   Failures](#diagnosing-silent-failures) for panic/log inspection.
 
 ---
 

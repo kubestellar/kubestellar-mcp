@@ -164,6 +164,41 @@ var (
 		Buckets: prometheus.DefBuckets,
 	}, []string{"cluster"})
 
+	// ExecFanoutTotal counts per-cluster outcomes of the exec-based
+	// fan-out tool families that do NOT run through
+	// multicluster.Executor: the helm release operations
+	// (helm_install/helm_uninstall/helm_rollback, pkg/deploy/mcp/helm)
+	// and kustomize_apply/kustomize_delete (pkg/deploy/mcp/kustomize),
+	// which loop over target clusters and shell out to the helm/kubectl
+	// binaries themselves. domain is a short, closed enum (helm/
+	// kustomize) identifying the tool family; cluster is bounded by the
+	// same discovered/kubeconfig-context cluster set as every other
+	// cluster label in this package (both domains validate cluster names
+	// before fan-out). These tools report per-cluster failures inside a
+	// successful tool response (HelmResult/KustomizeResult
+	// Status="failed"), so a fully-failing fan-out still records
+	// mcpserver_tool_calls_total{status="success"} for the overall call
+	// and this is the only metrics-visible per-cluster outcome for it.
+	// Dry-run outcomes (would-* statuses) count as success, matching
+	// aggregateHelmResults'/handleKustomizeOperation's success tallies.
+	ExecFanoutTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "mcpserver_exec_fanout_total",
+		Help: "Total number of per-cluster outcomes from exec-based fan-out tools (helm, kustomize), by domain, cluster and status.",
+	}, []string{"domain", "cluster", "status"})
+
+	// ExecFanoutDurationSeconds observes per-cluster latency of the
+	// exec-based fan-out operations counted by ExecFanoutTotal (one helm
+	// or kubectl subprocess per cluster). Same domain/cluster label
+	// bounds as ExecFanoutTotal. Mirrors
+	// MulticlusterOperationDurationSeconds's slow-but-eventually-
+	// successful-cluster signal for the fan-out paths that bypass
+	// multicluster.Executor.
+	ExecFanoutDurationSeconds = prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "mcpserver_exec_fanout_duration_seconds",
+		Help:    "Per-cluster latency of exec-based fan-out operations (helm, kustomize), in seconds.",
+		Buckets: prometheus.DefBuckets,
+	}, []string{"domain", "cluster"})
+
 	// DiscoveryLatencySeconds observes the time from a server's "initialize"
 	// request receipt to its first "tools/list" response - the SLO 2
 	// (Cluster Discovery Latency, docs/slo.md) SLI directly, unlike
@@ -211,6 +246,8 @@ func init() {
 		GitOpsDriftDurationSeconds,
 		MulticlusterOperationTotal,
 		MulticlusterOperationDurationSeconds,
+		ExecFanoutTotal,
+		ExecFanoutDurationSeconds,
 		DiscoveryLatencySeconds,
 		ProtocolErrorsTotal,
 	)
@@ -302,6 +339,63 @@ func RecordMulticlusterOperationDuration(cluster string, duration time.Duration)
 	}
 
 	MulticlusterOperationDurationSeconds.WithLabelValues(cluster).Observe(duration.Seconds())
+}
+
+// ExecFanoutDomain is a closed enum of the exec-based fan-out tool
+// families recorded by RecordExecFanout. It exists so call sites (and
+// tests) can reference the exact label value the metric exposes rather
+// than re-typing the string literal at every wire path, mirroring
+// ProtocolErrorKind.
+type ExecFanoutDomain string
+
+// Recognized exec fan-out domains. Keep this list short and closed -
+// never derive a domain from a raw tool name or error string.
+const (
+	// ExecFanoutHelm covers the helm release operations
+	// (helm_install/helm_uninstall/helm_rollback) recorded by
+	// pkg/deploy/mcp/helm.
+	ExecFanoutHelm ExecFanoutDomain = "helm"
+	// ExecFanoutKustomize covers kustomize_apply/kustomize_delete,
+	// recorded by pkg/deploy/mcp/kustomize.
+	ExecFanoutKustomize ExecFanoutDomain = "kustomize"
+)
+
+// RecordExecFanout records a single cluster's outcome from an exec-based
+// fan-out operation (a helm or kubectl subprocess run against one
+// cluster). cluster must come from the validated/discovered cluster set
+// (see package doc) to keep the label bounded; it is normalized to
+// "none" if empty, matching RecordMulticlusterOperation. domain must be
+// one of the closed ExecFanoutDomain values; an empty domain is rejected
+// rather than silently widening the label space, mirroring
+// RecordProtocolError.
+func RecordExecFanout(domain ExecFanoutDomain, cluster string, err error) {
+	if domain == "" {
+		return
+	}
+	if cluster == "" {
+		cluster = unknownCluster
+	}
+
+	status := "success"
+	if err != nil {
+		status = "error"
+	}
+
+	ExecFanoutTotal.WithLabelValues(string(domain), cluster, status).Inc()
+}
+
+// RecordExecFanoutDuration records how long a single cluster's exec-based
+// fan-out operation took (one helm or kubectl subprocess). domain and
+// cluster are normalized exactly as in RecordExecFanout.
+func RecordExecFanoutDuration(domain ExecFanoutDomain, cluster string, duration time.Duration) {
+	if domain == "" {
+		return
+	}
+	if cluster == "" {
+		cluster = unknownCluster
+	}
+
+	ExecFanoutDurationSeconds.WithLabelValues(string(domain), cluster).Observe(duration.Seconds())
 }
 
 // healthzHandler is a minimal liveness probe: it reports 200 OK as soon as

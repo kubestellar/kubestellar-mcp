@@ -9,13 +9,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp/tooldef"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 	"github.com/kubestellar/kubestellar-mcp/pkg/multicluster"
 )
 
@@ -38,6 +41,14 @@ type KustomizeResult struct {
 	Resources int    `json:"resources"`
 	Message   string `json:"message,omitempty"`
 }
+
+// errExecFanoutFailed is the sentinel passed to metrics.RecordExecFanout for
+// a per-cluster KustomizeResult with Status="failed". RecordExecFanout only
+// branches on nil vs non-nil (the status label is "success"/"error"), so a
+// fixed sentinel keeps the outcome mapping honest without inventing an
+// error that carries message text the caller already put in
+// KustomizeResult.Message.
+var errExecFanoutFailed = errors.New("kustomize fan-out: per-cluster result status is failed")
 
 func resolveKustomizePath(path string) (string, error) {
 	cleanedPath := filepath.Clean(path)
@@ -160,6 +171,14 @@ type kustomizeClusterAction func(ctx context.Context, cluster, path, manifest st
 // cluster, and tally successes against successStatuses. The two callers
 // differ only in which per-cluster action runs and which result statuses
 // count as success.
+//
+// It is also the kustomize domain's single recording point for per-cluster
+// metrics (kubestellar-mcp#1397): a per-cluster failure is a
+// KustomizeResult{Status:"failed"} inside a successful tool response, not a
+// Go error, so without metrics.RecordExecFanout a fully-failing fan-out
+// still records mcpserver_tool_calls_total{status="success"} for the overall
+// call and the failure is invisible on /metrics. cluster is bounded by
+// d.ValidateClusters, which runs before fan-out.
 func (d Deps) handleKustomizeOperation(ctx context.Context, args json.RawMessage, action kustomizeClusterAction, successStatuses ...string) (interface{}, error) {
 	var params struct {
 		Path     string   `json:"path"`
@@ -216,7 +235,14 @@ func (d Deps) handleKustomizeOperation(ctx context.Context, args json.RawMessage
 
 	var results []KustomizeResult
 	for _, cluster := range targetClusters {
+		start := time.Now()
 		result := action(ctx, cluster, params.Path, manifest, resourceCount, params.DryRun)
+		metrics.RecordExecFanoutDuration(metrics.ExecFanoutKustomize, cluster, time.Since(start))
+		var failed error
+		if result.Status == "failed" {
+			failed = errExecFanoutFailed
+		}
+		metrics.RecordExecFanout(metrics.ExecFanoutKustomize, cluster, failed)
 		results = append(results, result)
 	}
 
