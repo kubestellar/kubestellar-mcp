@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -178,9 +179,11 @@ func TestToolAuditKubeconfig_ClientConstructionError(t *testing.T) {
 		kubeconfig: path,
 		restConfigFactory: func(string) (*rest.Config, error) {
 			return &rest.Config{
-				Host:     "https://probe.example.invalid:6443",
-				CAData:   []byte("not-a-real-ca"),
-				Insecure: true,
+				Host: "https://probe.example.invalid:6443",
+				TLSClientConfig: rest.TLSClientConfig{
+					CAData:   []byte("not-a-real-ca"),
+					Insecure: true,
+				},
 			}, nil
 		},
 	}
