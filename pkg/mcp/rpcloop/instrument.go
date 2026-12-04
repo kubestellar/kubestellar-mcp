@@ -32,8 +32,10 @@ var tracer = otel.Tracer(tracerName)
 // InstrumentToolCall, so it can record consistent tracing, metrics, and
 // structured logging regardless of each MCP server's own ToolDef/result
 // shape. Found=false means the requested tool name was not registered; the
-// remaining fields are then ignored (no metrics/log line is recorded for an
-// unknown tool, matching both pre-existing servers' behavior).
+// remaining fields are then ignored, and the outcome is recorded as a
+// ProtocolErrorUnknownTool protocol error instead of a tool call (the
+// request never reaches the tool-call counters, matching both servers'
+// behavior of replying before any handler runs).
 type ToolCallOutcome struct {
 	Found    bool
 	IsError  bool
@@ -72,6 +74,14 @@ func InstrumentToolCall(ctx context.Context, toolName, cluster string, dispatch 
 	outcome := dispatch(ctx)
 	if !outcome.Found {
 		span.SetStatus(codes.Error, "unknown tool")
+		// Recorded here because the servers' "Unknown tool" wire reply
+		// happens on this arm's outcome: like the other protocol-error
+		// kinds, the request never reaches metrics.RecordToolCall, so
+		// without this a client stuck calling a renamed/removed/
+		// hallucinated tool name produces zero mcpserver_* series for
+		// every one of those requests (kubestellar-mcp#1410). The kind
+		// is a closed enum value, never the raw tool name.
+		metrics.RecordProtocolError(metrics.ProtocolErrorUnknownTool)
 		return outcome
 	}
 

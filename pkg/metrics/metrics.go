@@ -216,15 +216,17 @@ var (
 	// ProtocolErrorsTotal counts JSON-RPC protocol-layer errors that end
 	// in a wire error reply before any tool dispatch happens, by kind.
 	// kind is a short, closed enum (parse_error/unknown_method/
-	// invalid_params) - never a raw method name or error string.
+	// invalid_params/unknown_tool) - never a raw method name, tool name,
+	// or error string.
 	//
 	// These requests are invisible to ToolCallsTotal by construction: a
-	// malformed line, an unrecognized method, or an undecodable params
-	// object never reaches InstrumentToolCall, so a client stuck in any of
-	// those states produces zero mcpserver_tool_* series while the process
-	// and its /metrics endpoint stay healthy - the exact blind spot this
-	// counter closes (see docs/slo.md "Alerting Guidance" for how to use
-	// it alongside the tool-call error rate).
+	// malformed line, an unrecognized method, an undecodable params
+	// object, or a tools/call naming an unregistered tool never reaches
+	// RecordToolCall, so a client stuck in any of those states produces
+	// zero mcpserver_tool_* series while the process and its /metrics
+	// endpoint stay healthy - the exact blind spot this counter closes
+	// (see docs/slo.md "Alerting Guidance" for how to use it alongside
+	// the tool-call error rate).
 	ProtocolErrorsTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "mcpserver_protocol_errors_total",
 		Help: "Total number of JSON-RPC protocol errors replied before tool dispatch, by kind.",
@@ -478,8 +480,9 @@ type ProtocolErrorKind string
 
 // Recognized protocol-error kinds, matching the JSON-RPC error codes that
 // trigger them: -32700 (parse), -32601 (unknown method), -32602 (invalid
-// params). Keep this list short and closed - never derive a kind from a raw
-// method name or error string.
+// params), plus the registry-miss arm of a decoded "tools/call". Keep this
+// list short and closed - never derive a kind from a raw method name, tool
+// name, or error string.
 const (
 	// ProtocolErrorParse records a request line that failed JSON decoding
 	// (JSON-RPC -32700, "Parse error"), wired in rpcloop.Loop.Run.
@@ -492,6 +495,15 @@ const (
 	// failed decoding (JSON-RPC -32602, "Invalid params"), wired at both
 	// servers' handleToolsCall entry before InstrumentToolCall runs.
 	ProtocolErrorInvalidParams ProtocolErrorKind = "invalid_params"
+	// ProtocolErrorUnknownTool records a decoded "tools/call" whose name
+	// matched no registered tool (kubestellar-ops replies -32602
+	// "Unknown tool", kubestellar-deploy replies -32601), wired in
+	// rpcloop.InstrumentToolCall's Found=false arm so both servers share
+	// one wire point. Like the other kinds this request never reaches
+	// the tool-call counters, so without it a client stuck calling a
+	// renamed/removed/hallucinated tool name is invisible to every
+	// mcpserver_* series (see kubestellar-mcp#1410).
+	ProtocolErrorUnknownTool ProtocolErrorKind = "unknown_tool"
 )
 
 // RecordProtocolError records a JSON-RPC protocol-layer error that was

@@ -128,14 +128,18 @@ Alert rules aligned with the SLOs in [`../slo.md`](../slo.md):
 - `MCPServerProtocolErrors` - at least one JSON-RPC protocol error was
   replied in the last 15m
   (`mcpserver_protocol_errors_total{kind}`, kinds `parse_error` /
-  `unknown_method` / `invalid_params`, recorded by `pkg/mcp/rpcloop` and
-  both servers' `handleToolsCall`). Like
+  `unknown_method` / `invalid_params` / `unknown_tool`, recorded by
+  `pkg/mcp/rpcloop` and both servers' `handleToolsCall`). Like
   `MCPServerBlockedIPAttempts` it fires on any non-zero count, but for a
   different reason: these requests never reach tool dispatch, so they are
   absent from `mcpserver_tool_calls_total` entirely and a ratio over
   tool-call volume is undefined - a client sending only protocol errors
   looks identical to an idle server in every other `mcpserver_*` series
-  while the process and its `/metrics` endpoint stay healthy.
+  while the process and its `/metrics` endpoint stay healthy. The
+  `unknown_tool` kind additionally catches a decoded `tools/call` naming
+  no registered tool (client/registry version skew, or an LLM-driven
+  client hallucinating a tool name), which is similarly invisible to the
+  tool-call counters.
 - `MCPServerHighExecFanoutFailureRate` — per-cluster failure rate of the
   exec-based fan-out tools (`mcpserver_exec_fanout_total{status="error"}`,
   recorded by `pkg/deploy/mcp/helm`'s `aggregateHelmResults` and

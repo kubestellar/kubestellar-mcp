@@ -511,13 +511,14 @@ func TestRecordProtocolErrorEachKindDistinct(t *testing.T) {
 	// into another kind's series.
 	RecordProtocolError(ProtocolErrorUnknownMethod)
 	RecordProtocolError(ProtocolErrorInvalidParams)
+	RecordProtocolError(ProtocolErrorUnknownTool)
 
 	families := gather(t)
 	seen := map[string]bool{}
 	for _, m := range families["mcpserver_protocol_errors_total"].GetMetric() {
 		seen[labelValue(m, "kind")] = true
 	}
-	for _, kind := range []ProtocolErrorKind{ProtocolErrorUnknownMethod, ProtocolErrorInvalidParams} {
+	for _, kind := range []ProtocolErrorKind{ProtocolErrorUnknownMethod, ProtocolErrorInvalidParams, ProtocolErrorUnknownTool} {
 		if !seen[string(kind)] {
 			t.Errorf("expected mcpserver_protocol_errors_total series with kind=%s", kind)
 		}
