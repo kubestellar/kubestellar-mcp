@@ -128,14 +128,8 @@ func Tools(d Deps) []tooldef.ToolDef {
 			InputSchema: map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
-					"app": map[string]interface{}{
-						"type":        "string",
-						"description": "App name",
-					},
-					"namespace": map[string]interface{}{
-						"type":        "string",
-						"description": "Namespace",
-					},
+					"app":       tooldef.AppNameProperty(),
+					"namespace": tooldef.NamespaceProperty("Namespace"),
 					"replicas": map[string]interface{}{
 						"type":        "integer",
 						"description": "Target replica count",
@@ -154,14 +148,8 @@ func Tools(d Deps) []tooldef.ToolDef {
 			InputSchema: map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
-					"app": map[string]interface{}{
-						"type":        "string",
-						"description": "App name",
-					},
-					"namespace": map[string]interface{}{
-						"type":        "string",
-						"description": "Namespace",
-					},
+					"app":       tooldef.AppNameProperty(),
+					"namespace": tooldef.NamespaceProperty("Namespace"),
 					"patch": map[string]interface{}{
 						"type":        "string",
 						"description": "JSON or strategic merge patch",

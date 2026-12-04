@@ -21,10 +21,7 @@ func (s *Server) Tools() []tooldef.ToolDef {
 						"type":        "string",
 						"description": "Chart name or path (e.g., nginx, ./mychart, oci://registry/chart)",
 					},
-					"namespace": map[string]interface{}{
-						"type":        "string",
-						"description": "Target namespace (default: default)",
-					},
+					"namespace": tooldef.NamespaceProperty("Target namespace (default: default)"),
 					"values": map[string]interface{}{
 						"type":        "object",
 						"description": "Values to set (key-value pairs for --set)",
@@ -37,10 +34,7 @@ func (s *Server) Tools() []tooldef.ToolDef {
 						"type":        "string",
 						"description": "Chart version to install",
 					},
-					"repo": map[string]interface{}{
-						"type":        "string",
-						"description": "Chart repository URL",
-					},
+					"repo": tooldef.StringProperty("Chart repository URL"),
 					"wait": map[string]interface{}{
 						"type":        "boolean",
 						"description": "Wait for resources to be ready",
@@ -66,12 +60,9 @@ func (s *Server) Tools() []tooldef.ToolDef {
 						"type":        "string",
 						"description": "Name of the Helm release to uninstall",
 					},
-					"namespace": map[string]interface{}{
-						"type":        "string",
-						"description": "Namespace of the release (default: default)",
-					},
-					"dry_run":  tooldef.DryRunProperty(),
-					"clusters": tooldef.ClustersProperty("Target clusters (clusters where release exists if not specified)"),
+					"namespace": tooldef.NamespaceProperty("Namespace of the release (default: default)"),
+					"dry_run":   tooldef.DryRunProperty(),
+					"clusters":  tooldef.ClustersProperty("Target clusters (clusters where release exists if not specified)"),
 				},
 				"required": []string{"release_name"},
 			},
@@ -83,10 +74,7 @@ func (s *Server) Tools() []tooldef.ToolDef {
 			InputSchema: map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
-					"namespace": map[string]interface{}{
-						"type":        "string",
-						"description": "Filter by namespace",
-					},
+					"namespace": tooldef.NamespaceProperty("Filter by namespace"),
 					"all_namespaces": map[string]interface{}{
 						"type":        "boolean",
 						"description": "List releases in all namespaces",
@@ -110,10 +98,7 @@ func (s *Server) Tools() []tooldef.ToolDef {
 						"type":        "string",
 						"description": "Name of the Helm release",
 					},
-					"namespace": map[string]interface{}{
-						"type":        "string",
-						"description": "Namespace of the release (default: default)",
-					},
+					"namespace": tooldef.NamespaceProperty("Namespace of the release (default: default)"),
 					"revision": map[string]interface{}{
 						"type":        "integer",
 						"description": "Revision to rollback to (previous if not specified)",

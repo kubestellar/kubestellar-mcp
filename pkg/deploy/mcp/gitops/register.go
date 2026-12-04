@@ -12,18 +12,9 @@ func (s *Server) Tools() []tooldef.ToolDef {
 			InputSchema: map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
-					"repo": map[string]interface{}{
-						"type":        "string",
-						"description": "Git repository URL (e.g., https://github.com/org/manifests)",
-					},
-					"path": map[string]interface{}{
-						"type":        "string",
-						"description": "Path within repo to manifests (e.g., production/)",
-					},
-					"branch": map[string]interface{}{
-						"type":        "string",
-						"description": "Git branch (default: main)",
-					},
+					"repo":     tooldef.RepoProperty(),
+					"path":     tooldef.PathProperty(),
+					"branch":   tooldef.BranchProperty(),
 					"clusters": tooldef.ClustersProperty("Target clusters (all clusters if not specified)"),
 				},
 				"required": []string{"repo"},
@@ -36,24 +27,12 @@ func (s *Server) Tools() []tooldef.ToolDef {
 			InputSchema: map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
-					"repo": map[string]interface{}{
-						"type":        "string",
-						"description": "Git repository URL",
-					},
-					"path": map[string]interface{}{
-						"type":        "string",
-						"description": "Path within repo to manifests",
-					},
-					"branch": map[string]interface{}{
-						"type":        "string",
-						"description": "Git branch (default: main)",
-					},
-					"clusters": tooldef.ClustersProperty("Target clusters (all clusters if not specified)"),
-					"dry_run":  tooldef.DryRunProperty(),
-					"namespace": map[string]interface{}{
-						"type":        "string",
-						"description": "Override namespace for all resources",
-					},
+					"repo":      tooldef.RepoProperty(),
+					"path":      tooldef.PathProperty(),
+					"branch":    tooldef.BranchProperty(),
+					"clusters":  tooldef.ClustersProperty("Target clusters (all clusters if not specified)"),
+					"dry_run":   tooldef.DryRunProperty(),
+					"namespace": tooldef.NamespaceProperty("Override namespace for all resources"),
 				},
 				"required": []string{"repo"},
 			},
@@ -65,18 +44,9 @@ func (s *Server) Tools() []tooldef.ToolDef {
 			InputSchema: map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
-					"repo": map[string]interface{}{
-						"type":        "string",
-						"description": "Git repository URL",
-					},
-					"path": map[string]interface{}{
-						"type":        "string",
-						"description": "Path within repo to manifests",
-					},
-					"branch": map[string]interface{}{
-						"type":        "string",
-						"description": "Git branch (default: main)",
-					},
+					"repo":     tooldef.RepoProperty(),
+					"path":     tooldef.PathProperty(),
+					"branch":   tooldef.BranchProperty(),
 					"clusters": tooldef.ClustersProperty("Target clusters (all clusters if not specified)"),
 				},
 				"required": []string{"repo"},
@@ -89,18 +59,9 @@ func (s *Server) Tools() []tooldef.ToolDef {
 			InputSchema: map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
-					"repo": map[string]interface{}{
-						"type":        "string",
-						"description": "Git repository URL",
-					},
-					"path": map[string]interface{}{
-						"type":        "string",
-						"description": "Path within repo to manifests",
-					},
-					"branch": map[string]interface{}{
-						"type":        "string",
-						"description": "Git branch (default: main)",
-					},
+					"repo":     tooldef.RepoProperty(),
+					"path":     tooldef.PathProperty(),
+					"branch":   tooldef.BranchProperty(),
 					"clusters": tooldef.ClustersProperty("Target clusters (all clusters if not specified)"),
 				},
 				"required": []string{"repo"},
