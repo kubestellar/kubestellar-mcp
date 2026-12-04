@@ -11,6 +11,18 @@ on:
       - "scripts/check-runbook-anchors.py"
       - "scripts/__tests__/check-runbook-anchors.test.sh"
       - ".github/workflows/dashboard-alert-lint.yml"
+      # docs-check (kubestellar-mcp#1400): the registration sources the
+      # documented tool inventories are pinned to.
+      - "README.md"
+      - "docs/index.md"
+      - "commands/**"
+      - "pkg/mcp/server/tools_registry_validation_test.go"
+      - "pkg/mcp/server/*/register.go"
+      - "pkg/mcp/tools/upgrades/register.go"
+      - "pkg/deploy/mcp/*/register.go"
+      - "pkg/deploy/mcp/kustomize/kustomize.go"
+      - "scripts/check_docs_tool_coverage.py"
+      - "scripts/__tests__/check-docs-tool-coverage.test.sh"
   pull_request:
     branches: [main]
     paths:
@@ -21,6 +33,18 @@ on:
       - "scripts/check-runbook-anchors.py"
       - "scripts/__tests__/check-runbook-anchors.test.sh"
       - ".github/workflows/dashboard-alert-lint.yml"
+      # docs-check (kubestellar-mcp#1400): the registration sources the
+      # documented tool inventories are pinned to.
+      - "README.md"
+      - "docs/index.md"
+      - "commands/**"
+      - "pkg/mcp/server/tools_registry_validation_test.go"
+      - "pkg/mcp/server/*/register.go"
+      - "pkg/mcp/tools/upgrades/register.go"
+      - "pkg/deploy/mcp/*/register.go"
+      - "pkg/deploy/mcp/kustomize/kustomize.go"
+      - "scripts/check_docs_tool_coverage.py"
+      - "scripts/__tests__/check-docs-tool-coverage.test.sh"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -42,3 +66,13 @@ jobs:
 
       - name: Lint alerts
         run: make alert-lint
+
+      - name: Check docs tool coverage
+        # Source-driven docs gate (kubestellar-mcp#1400 Option A): asserts
+        # the README.md / docs/index.md tool tables and slash-command
+        # tables stay pinned to the registered MCP surface. Runs here (not
+        # only on docs paths) because the trigger is a Go registration
+        # change too: adding a tool to a register.go must also update the
+        # docs, and a docs-only paths filter would miss that direction of
+        # the drift.
+        run: make docs-check

@@ -96,6 +96,14 @@ alert-lint:
 	python3 scripts/check-runbook-anchors.py || fail=1; \
 	exit $$fail
 
+.PHONY: docs-check
+docs-check:
+	# Source-driven docs-coverage gate (kubestellar-mcp#1400, Option A):
+	# the tool names are read from the Go registration sites, so a tool
+	# added/renamed/removed without updating README.md or docs/index.md
+	# fails here instead of shipping a stale Features table.
+	python3 scripts/check_docs_tool_coverage.py
+
 .PHONY: shell-lint
 shell-lint:
 	@command -v shellcheck >/dev/null 2>&1 || { echo "shellcheck not found: https://github.com/koalaman/shellcheck#installing"; exit 1; }
@@ -120,4 +128,5 @@ help:
 	@echo "  lint          - Run linter"
 	@echo "  dashboard-lint - Validate docs/dashboards/*.json syntax and required fields"
 	@echo "  alert-lint    - Validate docs/alerts/*.yaml syntax and required fields"
+	@echo "  docs-check    - Verify README/docs/index tool tables match the registered MCP tools"
 	@echo "  shell-lint    - Run shellcheck over scripts/*.sh and scripts/__tests__/*.sh"
