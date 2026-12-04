@@ -4,7 +4,8 @@
 # Drift tests for the "Incident class: correlated startup_failure bursts
 # across all pull_request_target workflows" subsection of
 # runbooks/mcp-server-operations.md (added with kubestellar-mcp#1380,
-# after the 2026-12-04 burst). The runbook pins several repository-verifiable
+# after the 2026-12-04 burst, and recalibrated to the all-day facts with
+# kubestellar-mcp#1405). The runbook pins several repository-verifiable
 # facts about that class; these tests fail if the repository and the runbook
 # drift apart, mirroring check-runbook-anchors.test.sh's role for alert
 # deep-links. Specifically:
@@ -19,7 +20,13 @@
 #     startup_failure gate;
 #   - the incident-class heading must keep its exact slug, because the
 #     section is cross-linked from the PR-gating Diagnosis steps and the
-#     Table of Contents above it.
+#     Table of Contents above it;
+#   - the recurrence record (kubestellar-mcp#1405) must keep its heading
+#     slug (cross-linked from the "Current status" paragraph), its all-day
+#     count (82 of 82 runs, zero successes), its last-observed bound
+#     (16:12:26Z), and the crossed escalation criterion with the
+#     arm-cannot-fire constraint, so the record cannot silently regress to
+#     the first-minute framing.
 
 set -euo pipefail
 
@@ -159,6 +166,100 @@ if [ "$table_ok" -eq 1 ]; then
 else
   fail "one or more workflow display names vanished from the runbook" \
     "the observed-instance table and the pinned list must stay consistent"
+fi
+
+# Case 7: the recurrence-record heading keeps its exact slug, because the
+# section's "Current status" paragraph cross-links it (kubestellar-mcp#1405).
+RECURRENCE_HEADING='#### The day did not stop there (recurrence record)'
+if grep -qF "$RECURRENCE_HEADING" "$RUNBOOK"; then
+  pass "recurrence-record heading is intact (slug preserved for cross-links)"
+else
+  fail "recurrence-record heading not found verbatim" \
+    "the heading was renamed or re-leveled; update the cross-link in the 'Current status' paragraph that points at its slug"
+fi
+
+# Case 8: the recurrence record keeps the all-day count. The 2026-12-04
+# event was 82 of 82 pull_request_target runs with zero successes; a
+# regression to a smaller, first-window framing understates the incident
+# class the escalation criterion is judged against.
+if grep -qF '**82 of 82 runs, zero successes**' "$RUNBOOK"; then
+  pass "recurrence record still carries the 82/82 all-day count"
+else
+  fail "recurrence record's 82/82 count vanished or was rewritten" \
+    "the verified all-day count is the sizing basis for the escalation criterion; update it only with re-verified API counts"
+fi
+
+# Case 9: the recurrence record keeps its last-observed lower bound. The
+# bound is what makes the record falsifiable: a future editor checking the
+# Actions API must be able to compare against it.
+if grep -qF '16:12:26Z' "$RUNBOOK"; then
+  pass "recurrence record still pins the 16:12:26Z last-observed bound"
+else
+  fail "recurrence record's last-observed bound vanished" \
+    "the bound (PR #1406's four runs) is the record's falsifiable edge; re-verify before changing it"
+fi
+
+# Case 10: the burst-outlived-the-doc fact stays recorded - PR #1381
+# (the PR that added this runbook section) merged 09:16:15Z mid-burst.
+if grep -qF 'PR #1381 merged at' "$RUNBOOK"; then
+  pass "recurrence record still records that the burst outlived PR #1381"
+else
+  fail "the burst-outlived-PR-#1381 fact vanished from the recurrence record" \
+    "that fact is what distinguishes an ongoing external outage from a transient that cleared when noticed"
+fi
+
+# Case 11: the greetings event-type discrimination stays recorded - the
+# same workflow green on issues events and startup_failure on
+# pull_request_target events the same day is the sharpest repo-side
+# evidence that the cause is the dispatch path, not the files.
+if grep -qF '14/14 `success` on `issues`' "$RUNBOOK"; then
+  pass "greetings issues-green / prt-red discrimination still recorded"
+else
+  fail "the greetings event-type discrimination vanished from the recurrence record" \
+    "it is the primary discriminator against repo-local file explanations; keep it with the verified run links"
+fi
+
+# Case 12: the escalation criterion is recorded as crossed for 2026-12-04,
+# so the detection-proposal decision is decidable from the record.
+if grep -qF 'The 2026-12-04 event crossed this criterion' "$RUNBOOK"; then
+  pass "escalation criterion recorded as crossed for 2026-12-04"
+else
+  fail "the crossed-criterion statement vanished from triage step 5" \
+    "without it the recurrence record documents the outage but leaves the escalation decision unexamined"
+fi
+
+# Case 13: the arm-cannot-fire constraint stays recorded next to the
+# detection proposal, so nobody lands a dead workflow_run arm believing it
+# covers the class (kubestellar/console-kb#3980's post-merge finding).
+if grep -qF 'a `workflow_run`-triggered arm **cannot fire** for this class' "$RUNBOOK"; then
+  pass "arm-cannot-fire constraint still recorded in triage step 5"
+else
+  fail "the arm-cannot-fire constraint vanished from triage step 5" \
+    "a reader following step 5 without it could land a watch-list-plus-arm edit that provably cannot detect the class"
+fi
+
+# Case 14: the runbook names the only viable detector (a scheduled
+# Actions-API patrol), and that detector claim stays consistent with the
+# repository: no workflow may gain a startup_failure status query that
+# would make the "not covered by any alert" paragraph stale without a
+# matching doc update.
+if grep -qF 'scheduled Actions-API patrol' "$RUNBOOK"; then
+  pass "scheduled Actions-API patrol still named as the only viable detector"
+else
+  fail "the patrol proposal vanished from triage step 5" \
+    "it is the actionable half of the crossed criterion; keep it (and issue #1405's link) with the constraint"
+fi
+patrol_watchers=""
+for f in "$WORKFLOWS_DIR"/*.yml; do
+  if grep -q 'status=startup_failure' "$f"; then
+    patrol_watchers="$patrol_watchers $(basename "$f")"
+  fi
+done
+if [ -z "$patrol_watchers" ]; then
+  pass "no workflow queries status=startup_failure yet (patrol unimplemented, docs honest)"
+else
+  fail "workflow(s) now query status=startup_failure:$patrol_watchers" \
+    "a patrol exists; flip the 'Not covered by any alert' paragraph and this test in the same PR"
 fi
 
 echo ""

@@ -869,7 +869,11 @@ self-contained, fork-guarded check in
 2026-09-17), which removed the dependency on
 `kubestellar/infra/.github/workflows/reusable-pr-verifier.yml` entirely —
 the workflow no longer has a `uses:` reference that can go missing
-upstream. Recent runs are `success`, not `startup_failure`. This section is
+upstream. Runs were `success`, not `startup_failure`, until the correlated
+cross-repo incident class first hit this repository on 2026-12-04 (see the
+[recurrence record](#the-day-did-not-stop-there-recurrence-record): 82 of
+82 `pull_request_target` runs that day, all four workflows, zero
+successes). This section is
 kept because two distinct failure modes produce the same `startup_failure`
 conclusion here: a repo-local one (the historical
 [#567](https://github.com/kubestellar/kubestellar-mcp/issues/567) /
@@ -1014,6 +1018,100 @@ The same incident class is documented for the sibling repositories in
 [console-kb PR #3966](https://github.com/kubestellar/console-kb/pull/3966)
 and [console-marketplace PR #1072](https://github.com/kubestellar/console-marketplace/pull/1072).
 
+#### The day did not stop there (recurrence record)
+
+Those four runs were the first 28 seconds of an **all-day outage**, not the
+whole event. Every `pull_request_target` run in this repository on
+2026-12-04 failed `startup_failure` — **82 of 82 runs, zero successes** —
+across 16 branches, 03:33:29Z through at least 16:12:26Z (the last run
+observed while writing this record; per-workflow totals re-verified from
+each workflow's own run page, which paginates more reliably than the
+combined all-runs page). Per workflow: PR Verifier 27/27,
+Greetings 15/15, AI Fix with Copilot 15/15, Copilot PR Automation 25/25.
+No PR event in this repository received a working title-format check,
+greeting comment, or Copilot convenience at any point that day, including
+the PRs that documented the outage itself — the four runs on the
+recording PR's own branch at 16:12:23-26Z are part of the count.
+
+The sharpest discrimination the day produced: **`greetings.yml` ran green
+on every `issues` event and failed `startup_failure` on every
+`pull_request_target` event, interleaved through the same hours, from the
+same file** — 14/14 `success` on `issues` (runs
+[47258538885](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47258538885)
+through
+[47372257304](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47372257304),
+last green 16:06:38Z — the issue tracker path never stopped working —
+while its 15 `pull_request_target` attempts that day all concluded
+`startup_failure`, the last at 16:12:24Z). The same workflow, the same
+repository, the same token, differing only in trigger event: whatever
+rejected these runs did so on the privileged-trigger dispatch path, not on
+anything the repository controls.
+
+Per-branch windows (all runs `startup_failure`, all with the verified
+zero-jobs / 404-logs signature):
+
+| Branch | Runs | Window (UTC) |
+|--------|------|--------------|
+| `telemetry/protocol-error-metrics-1378` (PR #1379) | 4 | 03:33:29-03:33:30 |
+| `ops/pr-target-startup-failure-triage` (PR #1381) | 8 | 06:04:42-07:17:23 |
+| `outreach/marketplace-preset-count-readme` | 4 | 07:02:04-07:02:05 |
+| `scanner/fix-1382-shellcheck-pin` (PR #1385) | 6 | 07:11:55-07:23:17 |
+| `strategy/roadmap-v09-refresh` | 6 | 09:30:23-09:31:54 |
+| `quality/workloads-error-arms-1389` (PR #1390) | 4 | 09:44:34-09:44:35 |
+| `quality/upgrades-status-arms-1391` (PR #1392) | 4 | 09:51:41-09:51:43 |
+| `architect/remove-gitops-deadvar` (PR #1395) | 4 | 10:22:53-10:22:54 |
+| `quality/audit-error-ladder-1387` (PR #1388) | 15 | 09:39:06-11:11:00 |
+| `scanner/fix-1393-rbac-arms` (PR #1396) | 4 | 11:45:53-11:45:54 |
+| `telemetry/exec-fanout-metrics-1397` (PR #1398) | 4 | 12:46:04-12:46:05 |
+| `guide/changelog-backfill-1401` (PR #1402) | 4 | 13:02:33-13:02:34 |
+| `guide/homebrew-migration-fix-1400` (PR #1403) | 7 | 13:05:33-13:08:35 |
+| `scanner/fix-1400-docs-gate` (PR #1404) | 4 | 16:03:31-16:03:34 |
+| `ops/pr-target-burst-day-recurrence` (PR #1406) | 4 | 16:12:23-16:12:26 |
+
+The burst **outlived the PR that documented it**: PR #1381 merged at
+09:16:15Z, and 12 of the 16 affected branches failed after that merge,
+most recently all four workflows on PR
+[#1406](https://github.com/kubestellar/kubestellar-mcp/pull/1406) — the
+PR carrying this very record — at 16:12:23-26Z (runs
+[47373312528](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47373312528),
+[47373315052](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47373315052),
+[47373318312](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47373318312),
+[47373321614](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47373321614)),
+and before that on PR
+[#1404](https://github.com/kubestellar/kubestellar-mcp/pull/1404) at
+16:03:31-34Z (runs
+[47371670941](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47371670941),
+[47371674113](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47371674113),
+[47371676661](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47371676661),
+[47371680296](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47371680296)).
+PR #1404's own status rollup at that moment carried 11 check runs, every
+one from a `pull_request`-triggered workflow (`build`, `lint`,
+`integration`, CodeQL, shellcheck, and the rest, green or in progress) and
+**zero** from the four failed `pull_request_target` workflows — the
+invisibility this section documents, concretely: a contributor or reviewer
+looking at that PR page had no signal anything was missing.
+
+Org-wide, the window the sibling bullet above cites ("through at least
+05:41Z") was only the morning. Verified 2026-12-04 16:04Z: the burst
+remained active **more than 40 hours** after the first org-wide failure
+(2026-12-02T23:27:52Z, `Hold Issue Guard` in `kubestellar/console`), with
+same-window failures on `kubestellar/console` PR #25242's branch
+`scanner/fix-25236-triage-text` at 15:50:54Z, `kubestellar/console-kb` PR
+#3993 at 15:40:43Z, `kubestellar/homebrew-tap` PR #821 at 15:40:33Z,
+`kubestellar/console-marketplace` at 15:44:41Z, and this repository's PR
+#1404 at 16:03:34Z and PR #1406 at 16:12:26Z. Every
+`pull_request_target` run since 2026-12-02
+23:27:52Z in every checked `kubestellar/*` repository concluded
+`startup_failure`; the last successes predate the event (`kubestellar-mcp`
+2026-12-01T00:50:46Z, `console` 2026-12-02T05:08:02Z, `docs`
+2026-12-01T23:07:23Z, `console-kb` 2026-12-02T06:02:28Z,
+`console-marketplace` 2026-12-01T06:28:15Z, `homebrew-tap`
+2026-11-30T07:49:54Z), and no repository change anywhere cleared it. The
+recalibration of the same event for a sibling repository is
+[homebrew-tap issue #817](https://github.com/kubestellar/homebrew-tap/issues/817)
+(closed by
+[PR #818](https://github.com/kubestellar/homebrew-tap/pull/818)).
+
 #### Triage and response
 
 1. **Correlate across sibling repositories before changing anything.** The
@@ -1039,9 +1137,11 @@ and [console-marketplace PR #1072](https://github.com/kubestellar/console-market
    correlated burst is not that, and duration alone does not convert one
    into the other — the 2026-12-04 window ran for hours across five
    repositories and was still ongoing (no repository change made anywhere)
-   at the time this section was written; it is therefore not evidence of a
-   repo-local fault either way, only of an incident that outlasts a normal
-   triage session.
+   at the time this section was written; the recurrence record above
+   extends that lower bound to 16:12:26Z in this repository (82/82 runs)
+   and past 40 hours org-wide, which makes it an incident that outlasts a
+   normal triage session but is still not evidence of a repo-local fault
+   either way, per the same-minute correlation check.
 2. **Verify the burst signature** on the failing runs: zero jobs, zero
    check runs, 404 on `gh run view <run-id> --log-failed`. A run with jobs
    and logs that failed at a step is a different problem (use the
@@ -1065,7 +1165,25 @@ and [console-marketplace PR #1072](https://github.com/kubestellar/console-market
    automated `startup_failure` detector would need a new workflow or an
    arm in an existing `.github/workflows/` monitor — both need the
    `workflows` permission to land, so park that with an issue rather than
-   a direct edit.
+   a direct edit. **The 2026-12-04 event crossed this criterion** (a full
+   day at a 100% failure rate: the PR-title gate, greetings, and both
+   Copilot conveniences ran on zero PR events, 82/82 runs), so a detection
+   proposal is warranted for that day's class even though the response in
+   step 2 (no workflow churn) remains correct. Be aware of the constraint
+   proven in
+   [kubestellar/console-kb#3980](https://github.com/kubestellar/console-kb/issues/3980):
+   a `workflow_run`-triggered arm **cannot fire** for this class — GitHub
+   never starts a `workflow_run`-triggered run for a source run that
+   concluded `startup_failure` (22 post-merge exposures of that arm's
+   watch list produced 81 downstream alert runs, all skipped, zero
+   issues), so a watch-list-plus-arm edit to an existing monitor cannot
+   work. The only viable detector is a scheduled Actions-API patrol (a
+   `cron` workflow querying `gh api .../actions/runs?status=startup_failure`
+   over a lookback window and filing a deduplicated issue), which also
+   lives under `.github/workflows/` and needs the same permission to land.
+   Issue
+   [#1405](https://github.com/kubestellar/kubestellar-mcp/issues/1405)
+   tracks this gap for this repository.
 
 ## Escalation
 
