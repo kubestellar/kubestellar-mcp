@@ -37,3 +37,4 @@ kubectl-claude
 
 # Local git worktree directories
 .worktrees/
+scripts/__pycache__/

@@ -871,8 +871,8 @@ self-contained, fork-guarded check in
 the workflow no longer has a `uses:` reference that can go missing
 upstream. Runs were `success`, not `startup_failure`, until the correlated
 cross-repo incident class first hit this repository on 2026-12-04 (see the
-[recurrence record](#the-day-did-not-stop-there-recurrence-record): 74 of
-74 `pull_request_target` runs that day, all four workflows, zero
+[recurrence record](#the-day-did-not-stop-there-recurrence-record): 82 of
+82 `pull_request_target` runs that day, all four workflows, zero
 successes). This section is
 kept because two distinct failure modes produce the same `startup_failure`
 conclusion here: a repo-local one (the historical
@@ -1022,26 +1022,30 @@ and [console-marketplace PR #1072](https://github.com/kubestellar/console-market
 
 Those four runs were the first 28 seconds of an **all-day outage**, not the
 whole event. Every `pull_request_target` run in this repository on
-2026-12-04 failed `startup_failure` — **74 of 74 runs, zero successes** —
-across 15 branches, 03:33:29Z through at least 16:03:34Z (the last run
-observed while writing this record). Per workflow: PR Verifier 25/25,
-Greetings 13/13, AI Fix with Copilot 13/13, Copilot PR Automation 23/23.
+2026-12-04 failed `startup_failure` — **82 of 82 runs, zero successes** —
+across 16 branches, 03:33:29Z through at least 16:12:26Z (the last run
+observed while writing this record; per-workflow totals re-verified from
+each workflow's own run page, which paginates more reliably than the
+combined all-runs page). Per workflow: PR Verifier 27/27,
+Greetings 15/15, AI Fix with Copilot 15/15, Copilot PR Automation 25/25.
 No PR event in this repository received a working title-format check,
 greeting comment, or Copilot convenience at any point that day, including
-the PRs that documented the outage itself.
+the PRs that documented the outage itself — the four runs on the
+recording PR's own branch at 16:12:23-26Z are part of the count.
 
 The sharpest discrimination the day produced: **`greetings.yml` ran green
 on every `issues` event and failed `startup_failure` on every
 `pull_request_target` event, interleaved through the same hours, from the
-same file** — 13/13 `success` on `issues` (runs
+same file** — 14/14 `success` on `issues` (runs
 [47258538885](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47258538885)
 through
-[47339210913](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47339210913),
-last green 12:58:21Z, minutes before its 13:02:32Z `pull_request_target`
-`startup_failure`). The same workflow, the same repository, the same
-token, differing only in trigger event: whatever rejected these runs did
-so on the privileged-trigger dispatch path, not on anything the repository
-controls.
+[47372257304](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47372257304),
+last green 16:06:38Z — the issue tracker path never stopped working —
+while its 15 `pull_request_target` attempts that day all concluded
+`startup_failure`, the last at 16:12:24Z). The same workflow, the same
+repository, the same token, differing only in trigger event: whatever
+rejected these runs did so on the privileged-trigger dispatch path, not on
+anything the repository controls.
 
 Per-branch windows (all runs `startup_failure`, all with the verified
 zero-jobs / 404-logs signature):
@@ -1062,10 +1066,18 @@ zero-jobs / 404-logs signature):
 | `guide/changelog-backfill-1401` (PR #1402) | 4 | 13:02:33-13:02:34 |
 | `guide/homebrew-migration-fix-1400` (PR #1403) | 7 | 13:05:33-13:08:35 |
 | `scanner/fix-1400-docs-gate` (PR #1404) | 4 | 16:03:31-16:03:34 |
+| `ops/pr-target-burst-day-recurrence` (PR #1406) | 4 | 16:12:23-16:12:26 |
 
 The burst **outlived the PR that documented it**: PR #1381 merged at
-09:16:15Z, and 11 of the 15 affected branches failed after that merge, most
-recently all four workflows on PR
+09:16:15Z, and 12 of the 16 affected branches failed after that merge,
+most recently all four workflows on PR
+[#1406](https://github.com/kubestellar/kubestellar-mcp/pull/1406) — the
+PR carrying this very record — at 16:12:23-26Z (runs
+[47373312528](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47373312528),
+[47373315052](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47373315052),
+[47373318312](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47373318312),
+[47373321614](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47373321614)),
+and before that on PR
 [#1404](https://github.com/kubestellar/kubestellar-mcp/pull/1404) at
 16:03:31-34Z (runs
 [47371670941](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47371670941),
@@ -1087,7 +1099,8 @@ same-window failures on `kubestellar/console` PR #25242's branch
 `scanner/fix-25236-triage-text` at 15:50:54Z, `kubestellar/console-kb` PR
 #3993 at 15:40:43Z, `kubestellar/homebrew-tap` PR #821 at 15:40:33Z,
 `kubestellar/console-marketplace` at 15:44:41Z, and this repository's PR
-#1404 at 16:03:34Z. Every `pull_request_target` run since 2026-12-02
+#1404 at 16:03:34Z and PR #1406 at 16:12:26Z. Every
+`pull_request_target` run since 2026-12-02
 23:27:52Z in every checked `kubestellar/*` repository concluded
 `startup_failure`; the last successes predate the event (`kubestellar-mcp`
 2026-12-01T00:50:46Z, `console` 2026-12-02T05:08:02Z, `docs`
@@ -1125,7 +1138,7 @@ recalibration of the same event for a sibling repository is
    into the other — the 2026-12-04 window ran for hours across five
    repositories and was still ongoing (no repository change made anywhere)
    at the time this section was written; the recurrence record above
-   extends that lower bound to 16:03:34Z in this repository (74/74 runs)
+   extends that lower bound to 16:12:26Z in this repository (82/82 runs)
    and past 40 hours org-wide, which makes it an incident that outlasts a
    normal triage session but is still not evidence of a repo-local fault
    either way, per the same-minute correlation check.
@@ -1154,7 +1167,7 @@ recalibration of the same event for a sibling repository is
    `workflows` permission to land, so park that with an issue rather than
    a direct edit. **The 2026-12-04 event crossed this criterion** (a full
    day at a 100% failure rate: the PR-title gate, greetings, and both
-   Copilot conveniences ran on zero PR events, 74/74 runs), so a detection
+   Copilot conveniences ran on zero PR events, 82/82 runs), so a detection
    proposal is warranted for that day's class even though the response in
    step 2 (no workflow churn) remains correct. Be aware of the constraint
    proven in

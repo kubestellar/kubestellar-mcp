@@ -23,8 +23,8 @@
 #     Table of Contents above it;
 #   - the recurrence record (kubestellar-mcp#1405) must keep its heading
 #     slug (cross-linked from the "Current status" paragraph), its all-day
-#     count (74 of 74 runs, zero successes), its last-observed bound
-#     (16:03:34Z), and the crossed escalation criterion with the
+#     count (82 of 82 runs, zero successes), its last-observed bound
+#     (16:12:26Z), and the crossed escalation criterion with the
 #     arm-cannot-fire constraint, so the record cannot silently regress to
 #     the first-minute framing.
 
@@ -179,24 +179,24 @@ else
 fi
 
 # Case 8: the recurrence record keeps the all-day count. The 2026-12-04
-# event was 74 of 74 pull_request_target runs with zero successes; a
+# event was 82 of 82 pull_request_target runs with zero successes; a
 # regression to a smaller, first-window framing understates the incident
 # class the escalation criterion is judged against.
-if grep -qF '**74 of 74 runs, zero successes**' "$RUNBOOK"; then
-  pass "recurrence record still carries the 74/74 all-day count"
+if grep -qF '**82 of 82 runs, zero successes**' "$RUNBOOK"; then
+  pass "recurrence record still carries the 82/82 all-day count"
 else
-  fail "recurrence record's 74/74 count vanished or was rewritten" \
+  fail "recurrence record's 82/82 count vanished or was rewritten" \
     "the verified all-day count is the sizing basis for the escalation criterion; update it only with re-verified API counts"
 fi
 
 # Case 9: the recurrence record keeps its last-observed lower bound. The
 # bound is what makes the record falsifiable: a future editor checking the
 # Actions API must be able to compare against it.
-if grep -qF '16:03:34Z' "$RUNBOOK"; then
-  pass "recurrence record still pins the 16:03:34Z last-observed bound"
+if grep -qF '16:12:26Z' "$RUNBOOK"; then
+  pass "recurrence record still pins the 16:12:26Z last-observed bound"
 else
   fail "recurrence record's last-observed bound vanished" \
-    "the bound (PR #1404's four runs) is the record's falsifiable edge; re-verify before changing it"
+    "the bound (PR #1406's four runs) is the record's falsifiable edge; re-verify before changing it"
 fi
 
 # Case 10: the burst-outlived-the-doc fact stays recorded - PR #1381
@@ -212,7 +212,7 @@ fi
 # same workflow green on issues events and startup_failure on
 # pull_request_target events the same day is the sharpest repo-side
 # evidence that the cause is the dispatch path, not the files.
-if grep -qF '13/13 `success` on `issues`' "$RUNBOOK"; then
+if grep -qF '14/14 `success` on `issues`' "$RUNBOOK"; then
   pass "greetings issues-green / prt-red discrimination still recorded"
 else
   fail "the greetings event-type discrimination vanished from the recurrence record" \
