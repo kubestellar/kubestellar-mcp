@@ -37,15 +37,13 @@ The original `kubectl-claude` tried to do too much in one binary:
 - **Observability** (metrics, traces, dashboards)
 
 This led to:
-- Bloated binary size (100+ MB)
+- A large single binary
 - Conflicting dependencies
 - Complex CLI surface
-- Slow startup time
 
 Splitting into `kubestellar-ops` (diagnostics) and `kubestellar-deploy` (deployment) provides:
 
-- **Smaller binaries** (~20-30 MB each)
-- **Faster startup** (50% reduction)
+- **Smaller binaries** than the monolith (the v0.9.25 linux/amd64 binaries are 30-32 MB uncompressed, ~10 MB compressed in the release tarballs)
 - **Clearer purpose** — you install only what you need
 - **Independent release cycles**
 
@@ -73,25 +71,28 @@ If you previously used `kubectl-claude`, you should:
    ```
 
 3. **Update your scripts/aliases**:
-   - Replace `kubectl-claude diagnose` → `kubestellar-ops diagnose`
-   - Replace `kubectl-claude deploy` → `kubestellar-deploy apply`
+   - Replace `kubectl-claude diagnose` → `kubestellar-ops clusters health` (diagnostics moved into the MCP tools and the `clusters` subcommands)
+   - Replace `kubectl-claude deploy` → `kubestellar-deploy --mcp-server` used through an MCP client (deployment workflows are MCP tools, not CLI subcommands)
 
 ## Migration Guide
 
 ### Command Mapping
 
-| kubectl-claude | Replacement |
-|----------------|-------------|
-| `kubectl-claude diagnose` | `kubestellar-ops diagnose` |
-| `kubectl-claude rbac` | `kubestellar-ops rbac` |
-| `kubectl-claude security` | `kubestellar-ops security` |
-| `kubectl-claude deploy` | `kubestellar-deploy apply` |
-| `kubectl-claude gitops` | `kubestellar-deploy gitops` |
-| `kubectl-claude rollout` | `kubestellar-deploy rollout` |
+The old `kubectl-claude` CLI subcommands have no one-to-one CLI equivalents. Both replacement tools expose their functionality as MCP tools over `--mcp-server`, plus a small set of standalone CLI commands:
+
+- `kubestellar-ops` standalone commands: `clusters list`, `clusters health`, `query`, `watch-upgrade`, `version`, `completion`
+- `kubestellar-deploy` standalone commands: `version`, `completion` (everything else is MCP-only via `--mcp-server`)
+
+| kubectl-claude workflow | Where it lives now |
+|-------------------------|--------------------|
+| `diagnose`, `rbac`, `security` | MCP tools on `kubestellar-ops --mcp-server`: `find_pod_issues`, `find_deployment_issues`, `get_roles`, `analyze_subject_permissions`, `can_i`, `check_security_issues`, and neighbors (see the README feature tables) |
+| `deploy`, `rollout` | MCP tools on `kubestellar-deploy --mcp-server`: `deploy_app`, `scale_app`, `patch_app` |
+| `gitops` | MCP tools on `kubestellar-deploy --mcp-server`: `sync_from_git`, `detect_drift`, `reconcile`, `preview_changes` |
+| Natural-language cluster questions | `kubestellar-ops query "<question>"` (requires `ANTHROPIC_API_KEY`) |
 
 ### Config Migration
 
-Both tools read from the same config location (`~/.kubestellar/`), so your existing configuration **continues to work without changes**.
+Both tools read cluster access from your kubeconfig (the `KUBECONFIG` environment variable or the default Kubernetes lookup path). There is no `~/.kubestellar/` configuration directory.
 
 ## Related Issues
 

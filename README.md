@@ -60,6 +60,8 @@ brew install kubestellar-deploy
 brew install kubestellar-ops kubestellar-deploy
 ```
 
+Coming from the retired `kubectl-claude` tool? See [`docs/HOMEBREW.md`](docs/HOMEBREW.md) for the migration guide.
+
 ### From Releases
 
 Download from [GitHub Releases](https://github.com/kubestellar/kubestellar-mcp/releases).
