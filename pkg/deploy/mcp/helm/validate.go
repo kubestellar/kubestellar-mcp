@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"strings"
+	"time"
 
 	nsval "github.com/kubestellar/kubestellar-mcp/pkg/security/namespace"
 	"github.com/kubestellar/kubestellar-mcp/pkg/security/netguard"
@@ -215,6 +216,77 @@ func validateHelmSetValue(value string) error {
 	return nil
 }
 
+// helmVersionMaxLen bounds the --version argument. Chart versions and
+// version-range expressions accepted by Helm are far shorter than this; the
+// bound exists only to stop unbounded argv elements.
+const helmVersionMaxLen = 128
+
+// helmTimeoutMaxLen bounds the --timeout argument. A Go duration string is
+// at most a handful of characters ("300s", "10m30s"); anything longer is not
+// a duration the caller meant to pass.
+const helmTimeoutMaxLen = 32
+
+// helmVersionAllowedChars is the character whitelist for the --version
+// value: digits, ASCII letters, and the characters Masterminds/semver range
+// expressions are written with. Note "/" and ":" are deliberately absent -
+// they are how chart references and flag values are shaped, not versions.
+const helmVersionAllowedChars = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.,<>=~^*| -"
+
+// validateHelmVersion validates the helm_install "version" parameter, which
+// is placed as the value of the --version flag (see install.go). An empty
+// value is allowed (the flag is omitted). Anything Helm would parse as a
+// flag, or a value outside the version / version-range syntax Helm accepts
+// (a semantic-version literal, or a comma-separated list of semver range
+// expressions as documented by Masterminds/semver, which Helm uses for
+// --version), is rejected. This blocks --kubeconfig / --kube-context
+// injection through the unvalidated version field (kubestellar-mcp#1399,
+// instance 6).
+func validateHelmVersion(version string) error {
+	if version == "" {
+		return nil // flag omitted when empty
+	}
+	if strings.HasPrefix(version, "-") {
+		return fmt.Errorf("version %q must not begin with '-' (possible flag injection)", version)
+	}
+	if len(version) > helmVersionMaxLen {
+		return fmt.Errorf("version %q exceeds %d characters", version, helmVersionMaxLen)
+	}
+	// Helm --version accepts a literal version or a semver range expression
+	// (comma-separated constraints, per Masterminds/semver which Helm uses).
+	// Both are built from ASCII alphanumerics, ".", "-", the comparison
+	// operators, and separators; anything else ("/", ":", "=" used to build
+	// flag-like values, control characters, non-ASCII) is not a version and
+	// is rejected rather than passed through to helm to interpret.
+	for _, r := range version {
+		if strings.ContainsRune(helmVersionAllowedChars, r) {
+			continue
+		}
+		return fmt.Errorf("version %q contains forbidden character %q (allowed: semver literal or comma-separated semver range)", version, string(r))
+	}
+	return nil
+}
+
+// validateHelmTimeout validates the helm_install "timeout" parameter, which
+// is placed as the value of the --timeout flag (see install.go). An empty
+// value is allowed (the flag is omitted). A leading '-' (flag injection,
+// e.g. --post-renderer) or anything that is not a Go duration string is
+// rejected (kubestellar-mcp#1399, instance 6).
+func validateHelmTimeout(timeout string) error {
+	if timeout == "" {
+		return nil // flag omitted when empty
+	}
+	if strings.HasPrefix(timeout, "-") {
+		return fmt.Errorf("timeout %q must not begin with '-' (possible flag injection)", timeout)
+	}
+	if len(timeout) > helmTimeoutMaxLen {
+		return fmt.Errorf("timeout %q exceeds %d characters", timeout, helmTimeoutMaxLen)
+	}
+	if _, err := time.ParseDuration(timeout); err != nil {
+		return fmt.Errorf("timeout %q is not a valid duration (e.g. \"5m\", \"90s\")", timeout)
+	}
+	return nil
+}
+
 // validateHelmClusters validates user-supplied cluster names (#289).
 // Cluster names are passed as --kube-context values; they must meet the same
 // Kubernetes identifier rules as release names and namespaces.
@@ -282,6 +354,15 @@ func validateHelmInstallParams(params helmInstallParams) error {
 
 	// Validate user-supplied cluster names (#289).
 	if err := validateHelmClusters(params.Clusters); err != nil {
+		return err
+	}
+
+	// Validate --version and --timeout values to prevent flag injection and
+	// argument confusion via unvalidated argv elements (#1399, instance 6).
+	if err := validateHelmVersion(params.Version); err != nil {
+		return err
+	}
+	if err := validateHelmTimeout(params.Timeout); err != nil {
 		return err
 	}
 

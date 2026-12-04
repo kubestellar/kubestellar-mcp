@@ -29,6 +29,8 @@ import (
 //   * 338: `validateHelmClusters` — flag-injection guard on cluster names
 //   * 341: `validateHelmSetKey` — --set key with injected flag
 //   * 350: `validateHelmSetValue` — --set value with newline
+//   * `validateHelmVersion` — --version with flag injection (#1399)
+//   * `validateHelmTimeout` — --timeout with flag injection (#1399)
 //
 // All error paths return BEFORE the DiscoverClusters call, so these
 // tests do not need a kubeconfig or a fake helm binary.
@@ -163,5 +165,79 @@ func TestHandleHelmInstall_InvalidSetValue_ReturnsSetValueError(t *testing.T) {
 	_, err := stubServer().handleHelmInstall(context.Background(), args)
 	if err == nil {
 		t.Fatalf("want set-value error, got nil")
+	}
+}
+
+func TestHandleHelmInstall_FlagInjectedVersion_ReturnsVersionError(t *testing.T) {
+	// "version" reaches helm's --version argv element; before #1399 it was
+	// never validated, so "--kubeconfig=..." overrode the guarded kube
+	// context selection (credential exposure vector).
+	args := mustJSON(t, map[string]interface{}{
+		"release_name": "demo",
+		"chart":        "stable/nginx",
+		"namespace":    "apps",
+		"version":      "--kubeconfig=/tmp/attacker",
+	})
+	_, err := stubServer().handleHelmInstall(context.Background(), args)
+	if err == nil {
+		t.Fatalf("want version error, got nil")
+	}
+	if !strings.Contains(err.Error(), "version") {
+		t.Fatalf("want version error, got %v", err)
+	}
+}
+
+func TestHandleHelmInstall_FlagInjectedTimeout_ReturnsTimeoutError(t *testing.T) {
+	// "timeout" reaches helm's --timeout argv element; before #1399 it was
+	// never validated, so "--post-renderer=..." executed an arbitrary binary
+	// on the MCP host (command execution vector).
+	args := mustJSON(t, map[string]interface{}{
+		"release_name": "demo",
+		"chart":        "stable/nginx",
+		"namespace":    "apps",
+		"timeout":      "--post-renderer=evil.sh",
+	})
+	_, err := stubServer().handleHelmInstall(context.Background(), args)
+	if err == nil {
+		t.Fatalf("want timeout error, got nil")
+	}
+	if !strings.Contains(err.Error(), "timeout") {
+		t.Fatalf("want timeout error, got %v", err)
+	}
+}
+
+func TestHandleHelmInstall_NonDurationTimeout_ReturnsTimeoutError(t *testing.T) {
+	// Argument confusion, not injection: a bare number is not a Go duration
+	// and helm would reject it anyway; the guard makes the failure explicit
+	// before any cluster is touched.
+	args := mustJSON(t, map[string]interface{}{
+		"release_name": "demo",
+		"chart":        "stable/nginx",
+		"namespace":    "apps",
+		"timeout":      "300",
+	})
+	_, err := stubServer().handleHelmInstall(context.Background(), args)
+	if err == nil || !strings.Contains(err.Error(), "timeout") {
+		t.Fatalf("want timeout error, got %v", err)
+	}
+}
+
+func TestHandleHelmInstall_ValidVersionAndTimeout_PassValidation(t *testing.T) {
+	// Sanity arm: well-formed version/timeout values are accepted and the
+	// request proceeds to cluster discovery (which fails here because the
+	// stub server has no kubeconfig — the point is it got PAST validation).
+	args := mustJSON(t, map[string]interface{}{
+		"release_name": "demo",
+		"chart":        "stable/nginx",
+		"namespace":    "apps",
+		"version":      "1.2.3",
+		"timeout":      "5m",
+	})
+	_, err := stubServer().handleHelmInstall(context.Background(), args)
+	if err == nil {
+		t.Fatalf("expected cluster-discovery error past validation, got nil")
+	}
+	if strings.Contains(err.Error(), "version") || strings.Contains(err.Error(), "timeout") {
+		t.Fatalf("valid version/timeout rejected: %v", err)
 	}
 }

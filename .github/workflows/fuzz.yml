@@ -33,6 +33,10 @@ jobs:
             target: FuzzValidateHelmSetKey
           - package: ./pkg/deploy/mcp/helm/
             target: FuzzValidateHelmSetValue
+          - package: ./pkg/deploy/mcp/helm/
+            target: FuzzValidateHelmVersion
+          - package: ./pkg/deploy/mcp/helm/
+            target: FuzzValidateHelmTimeout
           - package: ./pkg/security/namespace/
             target: FuzzValidateNamespace
           - package: ./pkg/security/sanitize/
