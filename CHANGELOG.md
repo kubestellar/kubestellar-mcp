@@ -2,6 +2,7 @@
 
 ### Security
 - Validated the `helm_install` `version` and `timeout` parameters before they reach the helm argv (#1399): `version` must be a semver literal or comma-separated semver range (no flag injection, `/`, `:`), `timeout` must be a Go duration string (blocks `--post-renderer` command execution via `--timeout`). Fuzz targets `FuzzValidateHelmVersion` and `FuzzValidateHelmTimeout` added to the weekly fuzz matrix.
+- Added property tests proving every argv-bound request field is validated before it reaches a subprocess (#1399 option B, #1413): reflection sweeps over `helmInstallParams`, the kustomize apply/delete/build params, and `ManifestSource` reject a flag-injection canary placed in any string field, so a new field fails CI until a validator is wired in.
 
 ## [v0.9.25] - 2026-11-23
 
