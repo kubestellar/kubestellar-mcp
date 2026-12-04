@@ -1,0 +1,31 @@
+# G204 exec-site ledger (kubestellar-mcp#1412, ruling option A on #1399).
+#
+# Repo-wide written policy: any handler that places a user-controlled string
+# into a subprocess argv element must pass it through a named validator
+# before it reaches exec.CommandContext, and every such exec site is
+# ledgered here.
+#
+# Format: <file>:<line> <call-name> <validator-refs>
+#   file         - repository-relative path of the exec site
+#   line         - the line carrying the exec.CommandContext / exec.Command call
+#   call-name    - the subprocess being run (helm / git / kustomize / kubectl)
+#   validator-refs - the named validators guarding every user-controlled argv
+#                    element at that site (the G204 annotation gosec cannot see)
+#
+# Lines beginning with # and blank lines are ignored.
+#
+# Enforced by scripts/check-g204-ledger.sh --strict (build-test.yml). A NEW
+# exec site under pkg/ cmd/ internal/ that is not listed here fails CI until
+# a maintainer reviews it and its validators land in this file. A MOVED site
+# (line change) also fails, so entries stay pinned to real code.
+#
+# The ledger mirrors the lint-baseline ratchet pattern
+# (.github/go-package-coverage-ratchet.txt): unreviewed sites cannot merge
+# silently.
+
+pkg/deploy/mcp/helm/exec.go:27 helm validateHelmInstallParams+nsval.ValidateNamespace+revalidateHelmHosts
+pkg/deploy/mcp/kustomize/kustomize.go:143 kustomize resolveKustomizePath
+pkg/deploy/mcp/kustomize/kustomize.go:150 kubectl-kustomize resolveKustomizePath
+pkg/deploy/mcp/kustomize/kustomize.go:302 kubectl-apply helm.ValidateClusters
+pkg/deploy/mcp/kustomize/kustomize.go:341 kubectl-delete helm.ValidateClusters
+pkg/gitops/manifest.go:125 git-clone validateRepoURLWithSchemes+validateBranchName+revalidateRepoHost

@@ -108,6 +108,20 @@ jobs:
           ./scripts/check-fuzz-matrix-completeness.sh \
             .github/workflows/fuzz.yml --strict
 
+      - name: Check G204 exec-site ledger
+        # Fails if any non-test exec.Command / exec.CommandContext site
+        # under pkg/ cmd/ internal/ is missing from
+        # .github/gosec-g204-sites.txt, or a ledger entry has gone stale
+        # (site moved or deleted). Repo policy (#1399 ruling, option A):
+        # every exec site that places a user-controlled string into a
+        # subprocess argv element must pass a named validator and be
+        # ledgered (#1412). gosec cannot see the validators; this gate
+        # makes the ledger the enforced invariant.
+        run: |
+          chmod +x scripts/check-g204-ledger.sh
+          ./scripts/check-g204-ledger.sh \
+            .github/gosec-g204-sites.txt --strict
+
       - name: Run shell tests
         # Auto-discovers scripts/__tests__/*.test.sh (regression suite for
         # the coverage-ratchet helpers this workflow already invokes) and
