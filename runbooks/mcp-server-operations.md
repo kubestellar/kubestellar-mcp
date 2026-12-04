@@ -312,7 +312,7 @@ in `docs/alerts/README.md` for a copy-pasteable `scrape_configs` snippet.
 - `mcpserver_ai_query_errors_total{provider,error_kind}` — AI provider query error volume, classified by the same closed `error_kind` enum as `mcpserver_tool_errors_total`, plus an AI-specific `ai_api` kind for non-2xx provider responses (see `pkg/ai/claude/client.go`); use to tell a local/timeout failure apart from a provider-side rejection before escalating.
 - `mcpserver_gitops_sync_total{cluster,action}` / `mcpserver_gitops_sync_duration_seconds{cluster}` — GitOps sync resource outcomes (`created`/`updated`/`unchanged`/`failed`/`skipped`) and latency per cluster (see `pkg/gitops/sync.go`); watch alongside `MCPServerHighGitOpsSyncFailureRate` and `MCPServerHighGitOpsSyncLatencyP95` in [`docs/alerts/mcpserver-rules.yaml`](../docs/alerts/mcpserver-rules.yaml) — see [Diagnosing High GitOps Sync or Drift-Detection Latency](#diagnosing-high-gitops-sync-or-drift-detection-latency) if the latter fires.
 - `mcpserver_gitops_drift_total{cluster,drift_type}` / `mcpserver_gitops_drift_duration_seconds{cluster}` — detected drift count (`missing`/`modified`) and detection latency per cluster (see `pkg/gitops/drift.go`). **Caveat:** unlike `mcpserver_gitops_sync_total`, there is no count/rate `MCPServer*` alert for `mcpserver_gitops_drift_total` itself (though `MCPServerHighGitOpsDriftLatencyP95` does cover its latency — see [Diagnosing High GitOps Sync or Drift-Detection Latency](#diagnosing-high-gitops-sync-or-drift-detection-latency)), and resource-check errors during drift detection (API errors, RBAC denials in `checkResource`) are recorded as `drift_type="missing"` with no distinct label — do not treat a `missing` count spike as confirmed drift without also checking for `gitops drift check failed` log lines (see [`docs/alerts/README.md`](../docs/alerts/README.md)).
-- `mcpserver_protocol_errors_total{kind}` - JSON-RPC requests rejected before tool dispatch, by closed kind (`parse_error` for `-32700`, `unknown_method` for `-32601`, `invalid_params` for `-32602`; recorded by `pkg/mcp/rpcloop` and both servers' `handleToolsCall`). These never appear in `mcpserver_tool_calls_total`, so a non-zero count here with zero tool-call traffic means a client is connected but cannot make a single valid request - see [Diagnosing Protocol Errors (Parse, Unknown Method, Invalid Params)](#diagnosing-protocol-errors-parse-unknown-method-invalid-params) when `MCPServerProtocolErrors` fires.
+- `mcpserver_protocol_errors_total{kind}` - JSON-RPC requests rejected before tool dispatch, by closed kind (`parse_error` for `-32700`, `unknown_method` for `-32601`, `invalid_params` for `-32602`, `unknown_tool` for a decoded `tools/call` naming no registered tool; recorded by `pkg/mcp/rpcloop` and both servers' `handleToolsCall`). These never appear in `mcpserver_tool_calls_total`, so a non-zero count here with zero tool-call traffic means a client is connected but cannot make a single valid request - see [Diagnosing Protocol Errors (Parse, Unknown Method, Invalid Params)](#diagnosing-protocol-errors-parse-unknown-method-invalid-params) when `MCPServerProtocolErrors` fires.
 
 - `mcpserver_exec_fanout_total{domain,cluster,status}` / `mcpserver_exec_fanout_duration_seconds{domain,cluster}` — per-cluster outcomes and latency of the exec-based fan-out tools (`helm_install`/`helm_uninstall`/`helm_rollback`, `kustomize_apply`/`kustomize_delete`; `kubestellar-deploy`-only, see `pkg/deploy/mcp/helm` and `pkg/deploy/mcp/kustomize`). These tools report per-cluster failures inside successful tool responses, so a failing cluster never appears in `mcpserver_tool_calls_total{status="error"}` — watch alongside `MCPServerHighExecFanoutFailureRate` and `MCPServerHighExecFanoutLatencyP95` in [`docs/alerts/mcpserver-rules.yaml`](../docs/alerts/mcpserver-rules.yaml) — see [Diagnosing High Exec Fan-Out Failure Rate or Latency](#diagnosing-high-exec-fan-out-failure-rate-or-latency) when either fires.
 
@@ -679,8 +679,9 @@ resolved to a private/internal address.
 **Symptom:** The `MCPServerProtocolErrors` alert in
 [`docs/alerts/mcpserver-rules.yaml`](../docs/alerts/mcpserver-rules.yaml)
 has fired. At least one JSON-RPC request was replied to with a protocol
-error (`-32700` parse, `-32601` unknown method, or `-32602` invalid
-params) before any tool dispatch ran.
+error (`-32700` parse, `-32601` unknown method, `-32602` invalid
+params, or an "Unknown tool" registry-miss reply) before any tool
+handler ran.
 
 ### Steps
 
@@ -698,6 +699,8 @@ params) before any tool dispatch ran.
      MCP method.
    - `invalid_params` - a `tools/call` whose `params` did not decode into
      the expected shape.
+   - `unknown_tool` - a decoded `tools/call` whose `name` matched no
+     registered tool.
 
 3. Interpret each kind:
    - **`parse_error`** - usually a misbehaving or hand-rolled client, or
@@ -719,6 +722,18 @@ params) before any tool dispatch ran.
      after a tool's argument schema changed). The failing tool name is
      not recorded in this metric (the label set is closed to the error
      kind), so correlate with the client's request log.
+   - **`unknown_tool`** - the client is well-formed and reaching
+     `tools/call`, but names a tool this server does not register:
+     client/registry version skew (a client built against an older or
+     newer tool set), a tool removed or renamed in this server, or an
+     LLM-driven client hallucinating a tool name. The reply the client
+     received names the requested tool (`Unknown tool: <name>` - note
+     `kubestellar-ops` replies with code `-32602` while
+     `kubestellar-deploy` replies with `-32601`), so the client-side
+     error log identifies the exact tool string; cross-reference it
+     against `tools/list` on this server to see what is actually
+     registered. The tool name is not recorded in this metric (the label
+     set is closed to the error kind).
 
 4. Why this is a separate alert from `MCPServerHighToolErrorRate`: these
    requests never reach tool dispatch, so they are absent from

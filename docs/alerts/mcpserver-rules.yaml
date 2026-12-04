@@ -338,8 +338,10 @@ spec:
               to isolate the offending tool/cluster/URL.
 
         # Protocol-layer error detector. -32700 parse errors, -32601
-        # unknown-method replies, and -32602 invalid-params replies all
-        # happen before any tool dispatch, so they never appear in
+        # unknown-method replies, -32602 invalid-params replies, and
+        # "Unknown tool" registry-miss replies (unknown_tool kind,
+        # recorded in rpcloop.InstrumentToolCall's Found=false arm) all
+        # happen before any tool handler runs, so they never appear in
         # mcpserver_tool_calls_total: a client stuck in any of those
         # states looks identical to an idle server in every tool-call
         # metric, and the ratio-based SLO 1 alerts above stay silent by
@@ -354,11 +356,12 @@ spec:
             summary: "kubestellar-mcp replied to a malformed or un-routable JSON-RPC request"
             description: >-
               At least one JSON-RPC protocol error was replied in the
-              last 15m (parse_error, unknown_method, or invalid_params
-              kind). This usually means a misbehaving client, a
-              protocol-version mismatch, or an MCP client calling a
-              renamed/removed method; it can also be a probing attempt.
-              See
+              last 15m (parse_error, unknown_method, invalid_params, or
+              unknown_tool kind). This usually means a misbehaving
+              client, a protocol-version mismatch, an MCP client
+              calling a renamed/removed method, or a tools/call naming
+              a tool this server does not register; it can also be a
+              probing attempt. See
               runbooks/mcp-server-operations.md#diagnosing-protocol-errors-parse-unknown-method-invalid-params
               to identify which kind is firing and which client is
               sending it.

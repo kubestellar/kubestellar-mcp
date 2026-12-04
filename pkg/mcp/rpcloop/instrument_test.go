@@ -25,6 +25,44 @@ func TestInstrumentToolCallUnknownToolShortCircuits(t *testing.T) {
 	assert.False(t, outcome.IsError)
 }
 
+// TestInstrumentToolCallUnknownToolRecordsMetric covers the metrics half of
+// the Found=false arm: both servers' "Unknown tool" wire replies happen on
+// this outcome, and the request never reaches metrics.RecordToolCall, so
+// until the unknown_tool kind existed a client stuck calling a renamed,
+// removed, or hallucinated tool name produced zero mcpserver_* series for
+// every one of those requests (kubestellar-mcp#1410) - invisible to every
+// SLO 1 error-rate ratio and to MCPServerProtocolErrors alike.
+func TestInstrumentToolCallUnknownToolRecordsMetric(t *testing.T) {
+	before := testutil.ToFloat64(metrics.ProtocolErrorsTotal.WithLabelValues(string(metrics.ProtocolErrorUnknownTool)))
+
+	outcome := InstrumentToolCall(context.Background(), "missing_tool", "", func(ctx context.Context) ToolCallOutcome {
+		return ToolCallOutcome{Found: false}
+	})
+
+	require.False(t, outcome.Found)
+
+	after := testutil.ToFloat64(metrics.ProtocolErrorsTotal.WithLabelValues(string(metrics.ProtocolErrorUnknownTool)))
+	assert.Equal(t, before+1, after, "a registry-miss tool name must record exactly one unknown_tool increment")
+}
+
+// TestInstrumentToolCallFoundToolDoesNotRecordUnknownToolMetric guards
+// against over-counting: a found tool (success or error) must leave the
+// unknown_tool series untouched, so the counter only ever counts actual
+// "Unknown tool" replies.
+func TestInstrumentToolCallFoundToolDoesNotRecordUnknownToolMetric(t *testing.T) {
+	before := testutil.ToFloat64(metrics.ProtocolErrorsTotal.WithLabelValues(string(metrics.ProtocolErrorUnknownTool)))
+
+	InstrumentToolCall(context.Background(), "get_clusters", "", func(ctx context.Context) ToolCallOutcome {
+		return ToolCallOutcome{Found: true, IsError: false, Duration: time.Millisecond}
+	})
+	InstrumentToolCall(context.Background(), "deploy_app", "", func(ctx context.Context) ToolCallOutcome {
+		return ToolCallOutcome{Found: true, IsError: true, ErrKind: metrics.ErrorKindK8sAPI, Duration: time.Millisecond}
+	})
+
+	after := testutil.ToFloat64(metrics.ProtocolErrorsTotal.WithLabelValues(string(metrics.ProtocolErrorUnknownTool)))
+	assert.Equal(t, before, after, "a found tool must not record an unknown_tool increment")
+}
+
 func TestInstrumentToolCallSuccessPath(t *testing.T) {
 	before := testutil.ToFloat64(metrics.ToolCallsTotal.WithLabelValues("get_clusters", "test-cluster", "success"))
 
