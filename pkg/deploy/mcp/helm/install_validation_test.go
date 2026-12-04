@@ -224,20 +224,38 @@ func TestHandleHelmInstall_NonDurationTimeout_ReturnsTimeoutError(t *testing.T) 
 
 func TestHandleHelmInstall_ValidVersionAndTimeout_PassValidation(t *testing.T) {
 	// Sanity arm: well-formed version/timeout values are accepted and the
-	// request proceeds to cluster discovery (which fails here because the
-	// stub server has no kubeconfig — the point is it got PAST validation).
+	// request proceeds past validation into the fan-out. An explicit
+	// clusters list is given so the stub server (nil Access) never reaches
+	// DiscoverClusters; the exec path then fails per cluster because the
+	// stub has no helm binary wiring — the point is it got PAST the
+	// version/timeout validation.
 	args := mustJSON(t, map[string]interface{}{
 		"release_name": "demo",
 		"chart":        "stable/nginx",
 		"namespace":    "apps",
 		"version":      "1.2.3",
 		"timeout":      "5m",
+		"clusters":     []string{"cluster-a"},
 	})
-	_, err := stubServer().handleHelmInstall(context.Background(), args)
-	if err == nil {
-		t.Fatalf("expected cluster-discovery error past validation, got nil")
+	results, err := stubServer().handleHelmInstall(context.Background(), args)
+	if err != nil {
+		t.Fatalf("valid version/timeout rejected before fan-out: %v", err)
 	}
-	if strings.Contains(err.Error(), "version") || strings.Contains(err.Error(), "timeout") {
-		t.Fatalf("valid version/timeout rejected: %v", err)
+	// The per-cluster result records the failed exec, not a validation
+	// error: no result message may blame version or timeout.
+	aggregate, ok := results.(map[string]interface{})
+	if !ok {
+		t.Fatalf("unexpected aggregate type %T", results)
+	}
+	resultsList, ok := aggregate["results"].([]HelmResult)
+	if !ok {
+		t.Fatalf("unexpected results type %T", aggregate["results"])
+	}
+	if len(resultsList) != 1 {
+		t.Fatalf("want 1 per-cluster result, got %d", len(resultsList))
+	}
+	msg := resultsList[0].Message
+	if strings.Contains(msg, "version") || strings.Contains(msg, "timeout") {
+		t.Fatalf("valid version/timeout rejected: %v", msg)
 	}
 }
