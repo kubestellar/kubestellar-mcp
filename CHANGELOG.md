@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Fixed
+- Fixed the Homebrew publish so nightly releases can no longer overwrite the stable `Formula/kubestellar-{ops,deploy}.rb` in `kubestellar/homebrew-tap` (#1414, port of kubestellar/console#25207): `.goreleaser.yaml`'s `brews` entries now carry `skip_upload` keyed on `HOMEBREW_TAP_TOKEN`, and `release.yml` withholds that token on nightly releases (`goreleaser.yml`, the manual re-run fallback, gates the same withhold on the tag name), with `scripts/__tests__/homebrew-skip-upload.test.sh` guarding all three halves.
+
 ### Security
 - Validated the `helm_install` `version` and `timeout` parameters before they reach the helm argv (#1399): `version` must be a semver literal or comma-separated semver range (no flag injection, `/`, `:`), `timeout` must be a Go duration string (blocks `--post-renderer` command execution via `--timeout`). Fuzz targets `FuzzValidateHelmVersion` and `FuzzValidateHelmTimeout` added to the weekly fuzz matrix.
 - Added property tests proving every argv-bound request field is validated before it reaches a subprocess (#1399 option B, #1413): reflection sweeps over `helmInstallParams`, the kustomize apply/delete/build params, and `ManifestSource` reject a flag-injection canary placed in any string field, so a new field fails CI until a validator is wired in.

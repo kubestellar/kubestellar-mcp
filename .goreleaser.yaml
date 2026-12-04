@@ -104,6 +104,8 @@ release:
 
 brews:
   - name: kubestellar-ops
+    # Skip if token is not set
+    skip_upload: '{{ if .Env.HOMEBREW_TAP_TOKEN }}false{{ else }}true{{ end }}'
     ids:
       - kubestellar-ops
     repository:
@@ -121,6 +123,8 @@ brews:
       system bin/"kubestellar-ops", "--help"
 
   - name: kubestellar-deploy
+    # Skip if token is not set
+    skip_upload: '{{ if .Env.HOMEBREW_TAP_TOKEN }}false{{ else }}true{{ end }}'
     ids:
       - kubestellar-deploy
     repository:
