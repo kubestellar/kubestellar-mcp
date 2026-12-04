@@ -34,3 +34,10 @@ jobs:
         with:
           scandir: "./scripts"
           severity: warning
+          # Pin the ShellCheck version: "stable" moved 0.11.0 -> 0.12.0 and its
+          # new SC2337 turned this gate red on every scripts-touching PR
+          # (#1382). Pinned at v0.11.0, the last release the current scripts
+          # are clean under; the SC2337 rewrites riding in #1381 clear the
+          # tree at 0.12.0, after which bump this pin together (or first,
+          # while the job stays advisory-only).
+          version: v0.11.0
