@@ -34,3 +34,8 @@ jobs:
         with:
           scandir: "./scripts"
           severity: warning
+          # Pin the ShellCheck version: "stable" moved 0.11.0 -> 0.12.0 and its
+          # new SC2337 turned this gate red on every scripts-touching PR
+          # (#1382). Pinning keeps the gate's verdicts stable across upstream
+          # releases; bump deliberately, with the fix for any new warnings.
+          version: v0.12.0
