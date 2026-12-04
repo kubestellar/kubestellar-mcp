@@ -25,6 +25,7 @@ Overview of MCP tool-dispatch traffic for the metrics defined in
 - `mcpserver_multicluster_operation_total` — per-cluster outcomes of multi-cluster fan-out operations (kubestellar-deploy only, see `pkg/multicluster/executor.go`)
 - `mcpserver_multicluster_operation_duration_seconds` — per-cluster multi-cluster fan-out operation p50/p95/p99 latency (kubestellar-deploy only)
 - `mcpserver_discovery_latency_seconds` — SLO 2 cluster discovery p50/p95/p99 latency (`initialize` receipt to first `tools/list` response)
+- `mcpserver_protocol_errors_total` - JSON-RPC protocol errors replied before tool dispatch, by closed `kind` (`parse_error`/`unknown_method`/`invalid_params`); these never reach `mcpserver_tool_calls_total`, so this panel is the only metrics-visible trace of a client that is connected but cannot make a single valid request
 
 Import via Grafana's "Import dashboard" flow (paste JSON or upload the file)
 and select a Prometheus datasource that scrapes the MCP server's `/metrics`

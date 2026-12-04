@@ -9,11 +9,13 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/klog/v2"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/protocol"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 )
 
 // captureKlog redirects klog's output to a buffer for the duration of a
@@ -141,6 +143,44 @@ func TestLoopRunLogsMalformedJSON(t *testing.T) {
 	klog.Flush()
 
 	assert.Contains(t, logBuf.String(), "mcp request parse error")
+}
+
+// TestLoopRunRecordsParseErrorMetric covers the metrics half of the
+// parse-error branch: the -32700 wire reply was already covered by
+// TestLoopRunHandlesMalformedJSON and the log line by
+// TestLoopRunLogsMalformedJSON, but until the mcpserver_protocol_errors_total
+// counter existed a client sending only garbage produced zero mcpserver_*
+// series (tools/call never runs), leaving every tool-error-rate alert silent
+// by construction.
+func TestLoopRunRecordsParseErrorMetric(t *testing.T) {
+	before := testutil.ToFloat64(metrics.ProtocolErrorsTotal.WithLabelValues(string(metrics.ProtocolErrorParse)))
+
+	var input bytes.Buffer
+	input.WriteString("{not valid json}\n")
+
+	loop := NewLoop(&input, &bytes.Buffer{})
+	require.NoError(t, loop.Run(context.Background(), echoHandler(t)))
+
+	after := testutil.ToFloat64(metrics.ProtocolErrorsTotal.WithLabelValues(string(metrics.ProtocolErrorParse)))
+	assert.Equal(t, before+1, after, "a malformed line must record exactly one parse_error increment")
+}
+
+// TestLoopRunDoesNotRecordParseErrorForValidLines guards the counter against
+// over-counting: valid requests and skipped blank lines must leave the
+// parse_error series untouched, so the counter only ever counts actual
+// -32700 replies.
+func TestLoopRunDoesNotRecordParseErrorForValidLines(t *testing.T) {
+	beforeParse := testutil.ToFloat64(metrics.ProtocolErrorsTotal.WithLabelValues(string(metrics.ProtocolErrorParse)))
+
+	var input bytes.Buffer
+	input.WriteString("\n")
+	input.WriteString(marshalLine(t, protocol.Request{JSONRPC: "2.0", ID: 1, Method: "initialize"}))
+
+	loop := NewLoop(&input, &bytes.Buffer{})
+	require.NoError(t, loop.Run(context.Background(), echoHandler(t)))
+
+	afterParse := testutil.ToFloat64(metrics.ProtocolErrorsTotal.WithLabelValues(string(metrics.ProtocolErrorParse)))
+	assert.Equal(t, beforeParse, afterParse, "a valid request must not record a parse error")
 }
 
 // TestLoopRunLogsScanError covers the previously silent terminal-error

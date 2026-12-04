@@ -22,10 +22,11 @@
 12. [Diagnosing High GitOps Sync or Drift-Detection Latency](#diagnosing-high-gitops-sync-or-drift-detection-latency)
 13. [Diagnosing High GitOps Sync Failure Rate or Multi-Cluster Fan-Out Failures/Latency](#diagnosing-high-gitops-sync-failure-rate-or-multi-cluster-fan-out-failureslatency)
 14. [Diagnosing Blocked-IP (SSRF Guard) Attempts](#diagnosing-blocked-ip-ssrf-guard-attempts)
-15. [Detecting a Failed Scheduled Workflow (Security Scans, Stale Triage, Release, Build/Test)](#detecting-a-failed-scheduled-workflow-security-scans-stale-triage-release-buildtest)
-16. [Detecting a Broken PR-Gating Check (pull_request_target startup_failure)](#detecting-a-broken-pr-gating-check-pull_request_target-startup_failure)
-17. [Escalation](#escalation)
-18. [Release Rollback](release-rollback.md) (separate runbook, for a bad automated nightly/weekly release)
+15. [Diagnosing Protocol Errors (Parse, Unknown Method, Invalid Params)](#diagnosing-protocol-errors-parse-unknown-method-invalid-params)
+16. [Detecting a Failed Scheduled Workflow (Security Scans, Stale Triage, Release, Build/Test)](#detecting-a-failed-scheduled-workflow-security-scans-stale-triage-release-buildtest)
+17. [Detecting a Broken PR-Gating Check (pull_request_target startup_failure)](#detecting-a-broken-pr-gating-check-pull_request_target-startup_failure)
+18. [Escalation](#escalation)
+19. [Release Rollback](release-rollback.md) (separate runbook, for a bad automated nightly/weekly release)
 
 ---
 
@@ -311,6 +312,7 @@ in `docs/alerts/README.md` for a copy-pasteable `scrape_configs` snippet.
 - `mcpserver_ai_query_errors_total{provider,error_kind}` — AI provider query error volume, classified by the same closed `error_kind` enum as `mcpserver_tool_errors_total`, plus an AI-specific `ai_api` kind for non-2xx provider responses (see `pkg/ai/claude/client.go`); use to tell a local/timeout failure apart from a provider-side rejection before escalating.
 - `mcpserver_gitops_sync_total{cluster,action}` / `mcpserver_gitops_sync_duration_seconds{cluster}` — GitOps sync resource outcomes (`created`/`updated`/`unchanged`/`failed`/`skipped`) and latency per cluster (see `pkg/gitops/sync.go`); watch alongside `MCPServerHighGitOpsSyncFailureRate` and `MCPServerHighGitOpsSyncLatencyP95` in [`docs/alerts/mcpserver-rules.yaml`](../docs/alerts/mcpserver-rules.yaml) — see [Diagnosing High GitOps Sync or Drift-Detection Latency](#diagnosing-high-gitops-sync-or-drift-detection-latency) if the latter fires.
 - `mcpserver_gitops_drift_total{cluster,drift_type}` / `mcpserver_gitops_drift_duration_seconds{cluster}` — detected drift count (`missing`/`modified`) and detection latency per cluster (see `pkg/gitops/drift.go`). **Caveat:** unlike `mcpserver_gitops_sync_total`, there is no count/rate `MCPServer*` alert for `mcpserver_gitops_drift_total` itself (though `MCPServerHighGitOpsDriftLatencyP95` does cover its latency — see [Diagnosing High GitOps Sync or Drift-Detection Latency](#diagnosing-high-gitops-sync-or-drift-detection-latency)), and resource-check errors during drift detection (API errors, RBAC denials in `checkResource`) are recorded as `drift_type="missing"` with no distinct label — do not treat a `missing` count spike as confirmed drift without also checking for `gitops drift check failed` log lines (see [`docs/alerts/README.md`](../docs/alerts/README.md)).
+- `mcpserver_protocol_errors_total{kind}` - JSON-RPC requests rejected before tool dispatch, by closed kind (`parse_error` for `-32700`, `unknown_method` for `-32601`, `invalid_params` for `-32602`; recorded by `pkg/mcp/rpcloop` and both servers' `handleToolsCall`). These never appear in `mcpserver_tool_calls_total`, so a non-zero count here with zero tool-call traffic means a client is connected but cannot make a single valid request - see [Diagnosing Protocol Errors (Parse, Unknown Method, Invalid Params)](#diagnosing-protocol-errors-parse-unknown-method-invalid-params) when `MCPServerProtocolErrors` fires.
 
 ### Dashboard
 
@@ -599,6 +601,69 @@ resolved to a private/internal address.
 5. This alert fires on any non-zero count in a 15m window (not a ratio),
    so a single occurrence does not necessarily indicate an ongoing
    problem — confirm via step 2 whether attempts are repeating before
+   escalating.
+
+---
+
+## Diagnosing Protocol Errors (Parse, Unknown Method, Invalid Params)
+
+**Symptom:** The `MCPServerProtocolErrors` alert in
+[`docs/alerts/mcpserver-rules.yaml`](../docs/alerts/mcpserver-rules.yaml)
+has fired. At least one JSON-RPC request was replied to with a protocol
+error (`-32700` parse, `-32601` unknown method, or `-32602` invalid
+params) before any tool dispatch ran.
+
+### Steps
+
+1. Enable the metrics endpoint if it is not already running for this
+   deployment (see [Using the Metrics Endpoint](#using-the-metrics-endpoint)
+   above).
+
+2. Identify which kind is firing:
+   ```bash
+   curl -s http://127.0.0.1:9090/metrics | grep mcpserver_protocol_errors_total
+   ```
+   `mcpserver_protocol_errors_total{kind}` reports counts per closed kind:
+   - `parse_error` - the request line was not valid JSON at all.
+   - `unknown_method` - the JSON decoded, but the method matched no known
+     MCP method.
+   - `invalid_params` - a `tools/call` whose `params` did not decode into
+     the expected shape.
+
+3. Interpret each kind:
+   - **`parse_error`** - usually a misbehaving or hand-rolled client, or
+     something other than an MCP client writing to the server's stdin
+     (e.g. a health check, a human, or a load balancer probe). The
+     structured `mcp request parse error` log line (verbosity 2, see
+     [Diagnosing Silent Failures](#diagnosing-silent-failures)) records
+     the `encoding/json` error message, which never embeds the raw line,
+     so it is safe to log and read.
+   - **`unknown_method`** - typically a protocol-version or
+     client-library mismatch: the client is calling a method this server
+     does not implement (renamed, removed, or added in a newer spec
+     revision). The `-32601` reply the client received names the method,
+     so the client-side error log identifies the exact method string.
+     This kind can also indicate a probing attempt against the stdio
+     transport.
+   - **`invalid_params`** - the client is well-formed but sends a
+     `tools/call` whose `params` do not match the expected schema (e.g.
+     after a tool's argument schema changed). The failing tool name is
+     not recorded in this metric (the label set is closed to the error
+     kind), so correlate with the client's request log.
+
+4. Why this is a separate alert from `MCPServerHighToolErrorRate`: these
+   requests never reach tool dispatch, so they are absent from
+   `mcpserver_tool_calls_total` entirely - a client stuck sending only
+   protocol errors produces **zero** tool-call series and every
+   error-rate ratio over tool-call volume is undefined/silent while the
+   process and its `/metrics` endpoint stay healthy (which also means
+   `MCPServerScrapeTargetDown` does not fire). Treat this alert as the
+   "client is talking to us but cannot make a single valid request"
+   signal.
+
+5. This alert fires on any non-zero count in a 15m window (not a ratio),
+   so a single occurrence does not necessarily indicate an ongoing
+   problem - confirm via step 2 whether the count keeps rising before
    escalating.
 
 ---

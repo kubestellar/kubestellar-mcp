@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/protocol"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 )
 
 // Methods holds a server's Handlers for the MCP methods whose replies are
@@ -39,6 +40,11 @@ func Dispatch(ctx context.Context, req *protocol.Request, m Methods) *protocol.R
 	case "ping":
 		return protocol.NewResult(req.ID, map[string]interface{}{})
 	default:
+		// Recorded as a bounded kind, never the raw method name, so a
+		// client probing with arbitrary method strings cannot widen the
+		// metrics label space (see pkg/metrics package doc). The raw
+		// method still reaches the client in the -32601 message below.
+		metrics.RecordProtocolError(metrics.ProtocolErrorUnknownMethod)
 		return protocol.NewError(req.ID, -32601, fmt.Sprintf("Method not found: %s", req.Method), nil)
 	}
 }

@@ -191,6 +191,11 @@ func (s *Server) handleToolsList(req *Request) {
 func (s *Server) handleToolsCall(ctx context.Context, req *Request) {
 	var params CallToolParams
 	if err := json.Unmarshal(req.Params, &params); err != nil {
+		// Recorded here because this reply happens before
+		// InstrumentToolCall runs: an undecodable params object never
+		// reaches the tool-call counters, so without this the request is
+		// invisible to metrics entirely (see pkg/metrics package doc).
+		metrics.RecordProtocolError(metrics.ProtocolErrorInvalidParams)
 		s.sendError(req.ID, -32602, "Invalid params", nil)
 		return
 	}

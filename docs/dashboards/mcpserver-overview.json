@@ -327,6 +327,22 @@
       "fieldConfig": {
         "defaults": { "unit": "s" }
       }
+    },
+    {
+      "id": 16,
+      "title": "Protocol errors (by kind)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 60 },
+      "targets": [
+        {
+          "expr": "sum by (kind) (rate(mcpserver_protocol_errors_total[5m]))",
+          "legendFormat": "{{kind}}"
+        }
+      ]
     }
   ]
 }

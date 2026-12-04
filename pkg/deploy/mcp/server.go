@@ -199,6 +199,12 @@ func (s *Server) handleToolCall(ctx context.Context, req *protocol.Request) *pro
 		Arguments json.RawMessage `json:"arguments"`
 	}
 	if err := json.Unmarshal(req.Params, &params); err != nil {
+		// Recorded here because this reply happens before
+		// InstrumentToolCall runs: an undecodable params object never
+		// reaches the tool-call counters, so without this the request is
+		// invisible to metrics entirely (see pkg/metrics package doc),
+		// mirroring the sibling kubestellar-ops server's wiring.
+		metrics.RecordProtocolError(metrics.ProtocolErrorInvalidParams)
 		return protocol.NewError(req.ID, -32602, "Invalid params", nil)
 	}
 

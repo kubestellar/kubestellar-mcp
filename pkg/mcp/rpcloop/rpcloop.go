@@ -30,6 +30,7 @@ import (
 	"k8s.io/klog/v2"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/protocol"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 )
 
 // DefaultMaxFrameSize is the default cap on a single newline-delimited
@@ -147,6 +148,7 @@ func (l *Loop) Run(ctx context.Context, handler Handler) error {
 			// raw line content, so logging it stays bounded: it cannot
 			// leak arbitrary client-supplied payload data into logs.
 			klog.V(2).InfoS("mcp request parse error", "error", err)
+			metrics.RecordProtocolError(metrics.ProtocolErrorParse)
 			l.send(protocol.NewError(nil, -32700, "Parse error", nil))
 			continue
 		}

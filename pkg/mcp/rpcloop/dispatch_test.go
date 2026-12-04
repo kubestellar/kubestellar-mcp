@@ -4,10 +4,12 @@ import (
 	"context"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/protocol"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 )
 
 type ctxKey struct{}
@@ -89,4 +91,41 @@ func TestDispatchUnknownMethodReturnsMethodNotFound(t *testing.T) {
 	assert.Equal(t, "Method not found: bogus/method", resp.Error.Message)
 	assert.Nil(t, resp.Result)
 	assert.Empty(t, got)
+}
+
+// TestDispatchUnknownMethodRecordsMetric covers the metrics half of the
+// -32601 arm: until mcpserver_protocol_errors_total existed, a client stuck
+// calling a mistyped or version-mismatched method name was indistinguishable
+// from an idle server in every mcpserver_* series, since no server-specific
+// handler ever ran.
+func TestDispatchUnknownMethodRecordsMetric(t *testing.T) {
+	before := testutil.ToFloat64(metrics.ProtocolErrorsTotal.WithLabelValues(string(metrics.ProtocolErrorUnknownMethod)))
+
+	var got []string
+	var gotCtx []context.Context
+
+	resp := Dispatch(context.Background(), &protocol.Request{JSONRPC: "2.0", ID: 4, Method: "bogus/method"}, recordingMethods(&got, &gotCtx))
+
+	require.NotNil(t, resp)
+	require.NotNil(t, resp.Error)
+
+	after := testutil.ToFloat64(metrics.ProtocolErrorsTotal.WithLabelValues(string(metrics.ProtocolErrorUnknownMethod)))
+	assert.Equal(t, before+1, after, "an unrecognized method must record exactly one unknown_method increment")
+}
+
+// TestDispatchKnownMethodDoesNotRecordMetric guards against over-counting:
+// every routed method (including ping, which Dispatch answers itself) must
+// leave the unknown_method series untouched.
+func TestDispatchKnownMethodDoesNotRecordMetric(t *testing.T) {
+	before := testutil.ToFloat64(metrics.ProtocolErrorsTotal.WithLabelValues(string(metrics.ProtocolErrorUnknownMethod)))
+
+	var got []string
+	var gotCtx []context.Context
+
+	resp := Dispatch(context.Background(), &protocol.Request{JSONRPC: "2.0", ID: 5, Method: "ping"}, recordingMethods(&got, &gotCtx))
+	require.NotNil(t, resp)
+	assert.Nil(t, resp.Error)
+
+	after := testutil.ToFloat64(metrics.ProtocolErrorsTotal.WithLabelValues(string(metrics.ProtocolErrorUnknownMethod)))
+	assert.Equal(t, before, after, "a known method must not record an unknown_method increment")
 }

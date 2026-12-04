@@ -177,6 +177,23 @@ var (
 		Help:    "Time from an MCP 'initialize' request to the first 'tools/list' response, in seconds.",
 		Buckets: prometheus.DefBuckets,
 	})
+
+	// ProtocolErrorsTotal counts JSON-RPC protocol-layer errors that end
+	// in a wire error reply before any tool dispatch happens, by kind.
+	// kind is a short, closed enum (parse_error/unknown_method/
+	// invalid_params) - never a raw method name or error string.
+	//
+	// These requests are invisible to ToolCallsTotal by construction: a
+	// malformed line, an unrecognized method, or an undecodable params
+	// object never reaches InstrumentToolCall, so a client stuck in any of
+	// those states produces zero mcpserver_tool_* series while the process
+	// and its /metrics endpoint stay healthy - the exact blind spot this
+	// counter closes (see docs/slo.md "Alerting Guidance" for how to use
+	// it alongside the tool-call error rate).
+	ProtocolErrorsTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "mcpserver_protocol_errors_total",
+		Help: "Total number of JSON-RPC protocol errors replied before tool dispatch, by kind.",
+	}, []string{"kind"})
 )
 
 func init() {
@@ -195,6 +212,7 @@ func init() {
 		MulticlusterOperationTotal,
 		MulticlusterOperationDurationSeconds,
 		DiscoveryLatencySeconds,
+		ProtocolErrorsTotal,
 	)
 }
 
@@ -356,6 +374,41 @@ func RecordGitOpsDrift(cluster string, duration time.Duration, counts map[string
 // ensuring this is only invoked once per connection.
 func RecordDiscoveryLatency(duration time.Duration) {
 	DiscoveryLatencySeconds.Observe(duration.Seconds())
+}
+
+// ProtocolErrorKind is a closed enum of the JSON-RPC protocol-layer error
+// conditions recorded by RecordProtocolError. It exists so call sites (and
+// tests) can reference the exact label values the metric exposes, rather
+// than re-typing the string literals at every wire path.
+type ProtocolErrorKind string
+
+// Recognized protocol-error kinds, matching the JSON-RPC error codes that
+// trigger them: -32700 (parse), -32601 (unknown method), -32602 (invalid
+// params). Keep this list short and closed - never derive a kind from a raw
+// method name or error string.
+const (
+	// ProtocolErrorParse records a request line that failed JSON decoding
+	// (JSON-RPC -32700, "Parse error"), wired in rpcloop.Loop.Run.
+	ProtocolErrorParse ProtocolErrorKind = "parse_error"
+	// ProtocolErrorUnknownMethod records a request whose method matches
+	// no known MCP method (JSON-RPC -32601, "Method not found"), wired in
+	// rpcloop.Dispatch's default arm.
+	ProtocolErrorUnknownMethod ProtocolErrorKind = "unknown_method"
+	// ProtocolErrorInvalidParams records a "tools/call" whose params
+	// failed decoding (JSON-RPC -32602, "Invalid params"), wired at both
+	// servers' handleToolsCall entry before InstrumentToolCall runs.
+	ProtocolErrorInvalidParams ProtocolErrorKind = "invalid_params"
+)
+
+// RecordProtocolError records a JSON-RPC protocol-layer error that was
+// replied to the client before any tool dispatch ran. kind must be one of
+// the closed ProtocolErrorKind values; an empty kind is rejected rather
+// than silently widening the label space.
+func RecordProtocolError(kind ProtocolErrorKind) {
+	if kind == "" {
+		return
+	}
+	ProtocolErrorsTotal.WithLabelValues(string(kind)).Inc()
 }
 
 // StartServer starts an HTTP server exposing the /metrics endpoint on addr

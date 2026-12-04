@@ -337,6 +337,32 @@ spec:
               runbooks/mcp-server-operations.md#diagnosing-blocked-ip-ssrf-guard-attempts
               to isolate the offending tool/cluster/URL.
 
+        # Protocol-layer error detector. -32700 parse errors, -32601
+        # unknown-method replies, and -32602 invalid-params replies all
+        # happen before any tool dispatch, so they never appear in
+        # mcpserver_tool_calls_total: a client stuck in any of those
+        # states looks identical to an idle server in every tool-call
+        # metric, and the ratio-based SLO 1 alerts above stay silent by
+        # construction (their denominator is absent, not zero). This is
+        # therefore count-based, like MCPServerBlockedIPAttempts, rather
+        # than a rate over tool-call volume.
+        - alert: MCPServerProtocolErrors
+          expr: increase(mcpserver_protocol_errors_total[15m]) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "kubestellar-mcp replied to a malformed or un-routable JSON-RPC request"
+            description: >-
+              At least one JSON-RPC protocol error was replied in the
+              last 15m (parse_error, unknown_method, or invalid_params
+              kind). This usually means a misbehaving client, a
+              protocol-version mismatch, or an MCP client calling a
+              renamed/removed method; it can also be a probing attempt.
+              See
+              runbooks/mcp-server-operations.md#diagnosing-protocol-errors-parse-unknown-method-invalid-params
+              to identify which kind is firing and which client is
+              sending it.
+
         # Scrape-target-down detector. All rules above depend on
         # mcpserver_* series being present; once the /metrics endpoint
         # stops being scrapable (process crashed, hung, or unreachable),
