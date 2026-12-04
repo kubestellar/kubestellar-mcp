@@ -6,7 +6,7 @@ This roadmap describes the planned direction for `kubestellar-mcp` across three 
 It is not a commitment; priorities shift with community feedback and upstream changes.
 File an issue or comment here to influence what gets prioritized.
 
-## Current State — v0.8.x (May 2026)
+## Current State - v0.9.x (November 2026)
 
 ### What works today
 
@@ -23,33 +23,41 @@ File an issue or comment here to influence what gets prioritized.
 | GitOps drift detection | ✅ Stable |
 | Helm install / rollback across clusters | ✅ Stable |
 | Kustomize build + apply | ✅ Stable |
-| Prometheus reconciliation metrics | 🔄 In progress (PR #3785 in kubestellar core) |
+| Prometheus reconciliation metrics | ✅ Shipped - GitOps sync/drift counters (`pkg/gitops/sync.go`, `pkg/gitops/drift.go`) |
+| Prometheus metrics from the MCP servers | ✅ Shipped - opt-in `--metrics-addr` on both binaries, `/metrics` endpoint (`pkg/metrics`), Grafana dashboard and alert rules in `docs/` |
+| Dynamic API discovery | ✅ Shipped - GVR maps replaced by live discovery |
+| Structured per-tool-call audit logging | ✅ Shipped - `pkg/mcp/rpcloop.InstrumentToolCall` with trace/span IDs |
+| GitOps SSRF protection | ✅ Shipped - `pkg/security/netguard` blocks disallowed outbound IPs, classified as `blocked_ip` in tool-error metrics |
+| Envtest GitOps integration coverage | ✅ Shipped - `pkg/deploy/mcp/gitops` tools exercised against a live apiserver |
+| Release cadence | ✅ Weekly stable (v0.9.23 Nov 15, v0.9.24 Nov 22, v0.9.25 Nov 29) plus nightlies |
 | OpenSSF Scorecard CI | ✅ Fixed — stale worktree submodule removed (#170) |
 | Dependabot / automated dep updates | ✅ Configured — `.github/dependabot.yml` (#179) |
+| Workflow action pinning | ✅ Shipped - every `uses:` in `.github/workflows/` resolves to a 40-char commit SHA |
 | Branch protection on `main` | ❌ Not enforced — requires repo-admin action, not a code change (#178) |
 
 ---
 
-## Near-term — v0.9.x (Q3 2026)
+## Near-term - v0.9.x close-out (Q1 2027)
 
 ### Discovery and distribution
 - [ ] Submit `kubestellar-ops` and `kubestellar-deploy` to [modelcontextprotocol/servers](https://github.com/modelcontextprotocol/servers)
 - [ ] List on [glama.ai/mcp/servers](https://glama.ai/mcp/servers)
-- [ ] Add GitHub topics: `mcp`, `model-context-protocol`, `kubernetes`, `multi-cluster`, `ai-agents`
-- [ ] Link from main `kubestellar/kubestellar` README ecosystem section
+- [ ] Add GitHub topics: `mcp`, `model-context-protocol`, `kubernetes`, `multi-cluster`, `ai-agents` - repo-admin settings action; every repository in the kubestellar org currently has an empty topics list, so this needs one owner pass across the org
+- [x] Link from main `kubestellar/kubestellar` README ecosystem section - linked in the ecosystem table and the AI-native stack callout
 
 ### Technical debt / hardening
 - [x] Fix OpenSSF Scorecard CI — remove stale `.worktrees/docs-61-62` from git index (#170)
 - [x] Configure Dependabot for automated Go module updates (#179)
 - [ ] Enforce branch protection on `main` (require PR + 1 approver + status checks) — repo-admin action, not fixable in a code PR; closed not-planned, remains outstanding (#178)
 - [x] Harden workflow token permissions to least-privilege (`read-all` default, scoped writes) (#172)
-- [ ] Pin all GitHub Actions to commit SHAs — closed not-planned, remains outstanding (#171)
+- [x] Pin all GitHub Actions to commit SHAs - every `uses:` in `.github/workflows/` now resolves to a 40-char commit SHA, including the `kubestellar/infra` reusable workflow references; done after #171 was closed not-planned
 - [x] Validate and restrict URL schemes in GitOps manifest fetching (HTTP → HTTPS only) (#175)
 - [x] Pin GoReleaser action version (remove `version: latest`) (#176)
 
 ### Tooling expansion
 - [x] Domain-split `pkg/mcp/server/tools.go` (65KB → focused files) — architect PR #177 (merged); `pkg/mcp/server/` is now split into `tool_registry.go` and per-domain `tools_*_registry.go` files
 - [x] Add Prometheus metrics to ops server reconciliation path — `kubestellar-deploy`'s GitOps `reconcile`/`sync_from_git` path records `mcpserver_gitops_sync_total`/`mcpserver_gitops_sync_duration_seconds` (`pkg/gitops/sync.go`), and `detect_drift` records `mcpserver_gitops_drift_total`/`mcpserver_gitops_drift_duration_seconds` (`pkg/gitops/drift.go`)
+- [x] Split ops tool handlers into the `pkg/mcp/server/handlers` leaf package - handlers receive `*handlers.Deps` instead of `*server.Server`, unblocking per-domain sub-packages (#1002)
 - [ ] Improve error messages for RBAC analysis on locked-down clusters
 
 ---
@@ -68,11 +76,12 @@ File an issue or comment here to influence what gets prioritized.
 ### A2A (Agent-to-Agent) protocol
 - Evaluate implementing A2A server protocol so kubestellar-mcp can participate in multi-agent orchestration pipelines
 - Target: LangChain, CrewAI, AutoGen as consumer frameworks
-- Related: kubestellar/kubestellar#3790
+- Related: kubestellar/kubestellar#3790 and the [kubestellar/a2a](https://github.com/kubestellar/a2a) repository (KubeStellar's A2A and MCP server component); coordinate before starting new A2A work here so the two efforts do not diverge
 
 ### Observability
 - [x] Structured logging for all MCP tool calls (audit trail) — `pkg/mcp/rpcloop.InstrumentToolCall` emits a `klog.InfoS`/`klog.ErrorS` line per dispatched tool call (tool, cluster, duration, trace/span IDs), shared by both `kubestellar-ops` and `kubestellar-deploy`
 - [x] Expose Prometheus metrics from the MCP servers themselves — both binaries support an opt-in `--metrics-addr` flag serving `/metrics` (`pkg/metrics`, `pkg/deploy/cmd/root.go`); see `docs/dashboards/` and `docs/alerts/` for the importable Grafana dashboard and alert rules
+- [x] Formal SLO definitions with error budgets - SLO 6 (GitOps Sync Reliability) and SLO 7 (Multi-Cluster Fan-Out Reliability) in `docs/slo.md`, tied to the `MCPServerHighGitOpsSyncFailureRate` and `MCPServerHighMulticlusterOperationFailureRate` alerts
 
 ---
 
@@ -102,4 +111,4 @@ File an issue or comment here to influence what gets prioritized.
 
 ---
 
-*Maintained by the KubeStellar MCP sub-project. Last updated: 2026-06-06.*
+*Maintained by the KubeStellar MCP sub-project. Last updated: 2026-12-04.*
