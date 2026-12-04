@@ -3,7 +3,6 @@ package helm
 import (
 	"context"
 	"reflect"
-	"strings"
 	"testing"
 )
 
@@ -135,6 +134,14 @@ func TestHelmInstallParamsSliceAndMapCanaries(t *testing.T) {
 // validateHelmInstallParams. If a future validator rejects ordinary input,
 // this test fails before any user-visible tool call does.
 func TestHelmInstallParamsValidParamsPass(t *testing.T) {
+	// validateHelmRepoURL resolves the repo hostname; stub the resolver so
+	// the test asserts the validation logic only and makes no real DNS
+	// call (the CI runner cannot resolve charts.example.com). This is the
+	// same stub the repo's other validateHelmRepoURL tests use.
+	setHelmMockResolver(t, func(_ string) ([]string, error) {
+		return []string{"93.184.216.34"}, nil
+	})
+
 	params := helmInstallParams{
 		ReleaseName: "demo",
 		Chart:       "stable/nginx",
@@ -168,10 +175,20 @@ func TestHelmReleaseRequestParamsValidated(t *testing.T) {
 		t.Fatalf("prepareHelmReleaseRequest accepted a flag-injection canary as a cluster (--kube-context element)")
 	}
 
-	// Sanity arm: a valid release request must get past validation (it then
-	// fails at discovery on the stub server, which is fine for this test).
-	_, _, err := s.prepareHelmReleaseRequest(context.Background(), "demo", "apps", []string{"alpha"})
-	if err == nil || !strings.Contains(err.Error(), "release demo not found") {
-		t.Fatalf("prepareHelmReleaseRequest with valid identifiers must fail only at release discovery, got: %v", err)
+	// Sanity arm: a valid release request with explicit clusters must get
+	// past every validation guard and return the caller's clusters
+	// untouched (validation is the unit under test here; the
+	// discovery-fallback path and its "not found in any cluster" error are
+	// covered by TestHandleHelmUninstall_NoClustersHaveRelease against a
+	// stub-backed server).
+	namespace, clusters, err := s.prepareHelmReleaseRequest(context.Background(), "demo", "apps", []string{"alpha"})
+	if err != nil {
+		t.Fatalf("prepareHelmReleaseRequest rejected a valid release request: %v", err)
+	}
+	if namespace != "apps" {
+		t.Fatalf("prepareHelmReleaseRequest namespace = %q, want %q", namespace, "apps")
+	}
+	if len(clusters) != 1 || clusters[0] != "alpha" {
+		t.Fatalf("prepareHelmReleaseRequest clusters = %v, want [alpha]", clusters)
 	}
 }
