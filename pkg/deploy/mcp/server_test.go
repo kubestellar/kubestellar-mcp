@@ -3,11 +3,14 @@ package mcp
 import (
 	"context"
 	"encoding/json"
-	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/protocol"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/protocol"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 )
 
 func TestHandleRequestLifecycleAndUnknownMethod(t *testing.T) {
@@ -57,6 +60,37 @@ func TestHandleToolCallReturnsErrorResponsesForInvalidParamsAndUnknownTool(t *te
 	require.NotNil(t, unknown.Error)
 	assert.Equal(t, -32601, unknown.Error.Code)
 	assert.Contains(t, unknown.Error.Message, "Unknown tool")
+}
+
+// TestHandleToolCallInvalidParamsRecordsMetric covers the metrics half of
+// the -32602 branch: the reply happens before InstrumentToolCall runs, so
+// until mcpserver_protocol_errors_total existed an undecodable params object
+// produced no mcpserver_* series at all - the request was invisible to every
+// tool-error-rate alert. Mirrors the sibling kubestellar-ops server's test.
+func TestHandleToolCallInvalidParamsRecordsMetric(t *testing.T) {
+	before := testutil.ToFloat64(metrics.ProtocolErrorsTotal.WithLabelValues(string(metrics.ProtocolErrorInvalidParams)))
+
+	server := newHelmTestServer(t, map[string]string{})
+	invalid := server.handleToolCall(context.Background(), &protocol.Request{JSONRPC: "2.0", ID: 3, Params: []byte(`{invalid`)})
+	require.NotNil(t, invalid.Error)
+
+	after := testutil.ToFloat64(metrics.ProtocolErrorsTotal.WithLabelValues(string(metrics.ProtocolErrorInvalidParams)))
+	assert.Equal(t, before+1, after, "an undecodable params object must record exactly one invalid_params increment")
+}
+
+// TestHandleToolCallValidParamsDoesNotRecordMetric guards against
+// over-counting: a decodable params object (even for an unregistered tool,
+// which InstrumentToolCall already handles as Found=false) must leave the
+// invalid_params series untouched.
+func TestHandleToolCallValidParamsDoesNotRecordMetric(t *testing.T) {
+	before := testutil.ToFloat64(metrics.ProtocolErrorsTotal.WithLabelValues(string(metrics.ProtocolErrorInvalidParams)))
+
+	server := newHelmTestServer(t, map[string]string{})
+	unknown := server.handleToolCall(context.Background(), &protocol.Request{JSONRPC: "2.0", ID: 4, Params: mustMarshalJSON(t, map[string]interface{}{"name": "missing_tool", "arguments": map[string]interface{}{}})})
+	require.NotNil(t, unknown.Error)
+
+	after := testutil.ToFloat64(metrics.ProtocolErrorsTotal.WithLabelValues(string(metrics.ProtocolErrorInvalidParams)))
+	assert.Equal(t, before, after, "a decodable params object must not record an invalid_params increment")
 }
 
 func TestHandleToolCallFormatsHandlerErrorsAsContent(t *testing.T) {

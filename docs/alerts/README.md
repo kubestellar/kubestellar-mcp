@@ -125,6 +125,17 @@ Alert rules aligned with the SLOs in [`../slo.md`](../slo.md):
   non-zero count instead of a ratio threshold — a few blocked attempts can
   otherwise be invisible to `MCPServerHighToolErrorRate`'s 5%/10% ratio
   when overall call volume is high.
+- `MCPServerProtocolErrors` - at least one JSON-RPC protocol error was
+  replied in the last 15m
+  (`mcpserver_protocol_errors_total{kind}`, kinds `parse_error` /
+  `unknown_method` / `invalid_params`, recorded by `pkg/mcp/rpcloop` and
+  both servers' `handleToolsCall`). Like
+  `MCPServerBlockedIPAttempts` it fires on any non-zero count, but for a
+  different reason: these requests never reach tool dispatch, so they are
+  absent from `mcpserver_tool_calls_total` entirely and a ratio over
+  tool-call volume is undefined - a client sending only protocol errors
+  looks identical to an idle server in every other `mcpserver_*` series
+  while the process and its `/metrics` endpoint stay healthy.
 - `MCPServerScrapeTargetDown` — the `/metrics` scrape target itself is
   unreachable (standard Prometheus `up` metric), independent of the
   `mcpserver_*` series the other rules depend on. Adjust the

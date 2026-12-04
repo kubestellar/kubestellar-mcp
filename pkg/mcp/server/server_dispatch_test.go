@@ -11,10 +11,12 @@ import (
 	"testing"
 	"testing/iotest"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/rpcloop"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 )
 
 // TestRunDispatchesAllMethodCases covers every branch of handleRequest by
@@ -93,6 +95,43 @@ func TestHandleToolsCallInvalidParams(t *testing.T) {
 	assert.Equal(t, -32602, responses[0].Error.Code)
 	assert.Equal(t, "Invalid params", responses[0].Error.Message)
 	assert.Equal(t, "bad-1", responses[0].ID)
+}
+
+// TestHandleToolsCallInvalidParamsRecordsMetric covers the metrics half of
+// the -32602 branch: the reply happens before InstrumentToolCall runs, so
+// until mcpserver_protocol_errors_total existed an undecodable params object
+// produced no mcpserver_* series at all - the request was invisible to every
+// tool-error-rate alert.
+func TestHandleToolsCallInvalidParamsRecordsMetric(t *testing.T) {
+	before := testutil.ToFloat64(metrics.ProtocolErrorsTotal.WithLabelValues(string(metrics.ProtocolErrorInvalidParams)))
+
+	var buf bytes.Buffer
+	s := &Server{writer: &buf}
+	s.handleToolsCall(context.Background(), &Request{
+		ID:     "bad-2",
+		Params: json.RawMessage(`"not-an-object"`),
+	})
+
+	after := testutil.ToFloat64(metrics.ProtocolErrorsTotal.WithLabelValues(string(metrics.ProtocolErrorInvalidParams)))
+	assert.Equal(t, before+1, after, "an undecodable params object must record exactly one invalid_params increment")
+}
+
+// TestHandleToolsCallValidParamsDoesNotRecordMetric guards against
+// over-counting: a decodable params object (even for an unregistered tool,
+// which InstrumentToolCall already handles as Found=false) must leave the
+// invalid_params series untouched.
+func TestHandleToolsCallValidParamsDoesNotRecordMetric(t *testing.T) {
+	before := testutil.ToFloat64(metrics.ProtocolErrorsTotal.WithLabelValues(string(metrics.ProtocolErrorInvalidParams)))
+
+	var buf bytes.Buffer
+	s := &Server{writer: &buf}
+	s.handleToolsCall(context.Background(), &Request{
+		ID:     "valid-1",
+		Params: json.RawMessage(`{"name":"definitely_not_a_tool"}`),
+	})
+
+	after := testutil.ToFloat64(metrics.ProtocolErrorsTotal.WithLabelValues(string(metrics.ProtocolErrorInvalidParams)))
+	assert.Equal(t, before, after, "a decodable params object must not record an invalid_params increment")
 }
 
 // TestRunReturnsCtxErrWhenContextCancelled covers the ctx.Done() branch at

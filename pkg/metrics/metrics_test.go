@@ -486,6 +486,63 @@ func TestRecordDiscoveryLatency(t *testing.T) {
 	}
 }
 
+func TestRecordProtocolError(t *testing.T) {
+	RecordProtocolError(ProtocolErrorParse)
+
+	families := gather(t)
+	found := false
+	for _, m := range families["mcpserver_protocol_errors_total"].GetMetric() {
+		if labelValue(m, "kind") == string(ProtocolErrorParse) {
+			found = true
+			if m.GetCounter().GetValue() < 1 {
+				t.Errorf("expected counter >= 1, got %v", m.GetCounter().GetValue())
+			}
+		}
+	}
+	if !found {
+		t.Fatal("expected mcpserver_protocol_errors_total series with kind=parse_error")
+	}
+}
+
+func TestRecordProtocolErrorEachKindDistinct(t *testing.T) {
+	// Each closed enum value must land on its own series: a call site
+	// accidentally recording the wrong kind (or a future kind being
+	// added) shows up as a distinct label value, not silently folded
+	// into another kind's series.
+	RecordProtocolError(ProtocolErrorUnknownMethod)
+	RecordProtocolError(ProtocolErrorInvalidParams)
+
+	families := gather(t)
+	seen := map[string]bool{}
+	for _, m := range families["mcpserver_protocol_errors_total"].GetMetric() {
+		seen[labelValue(m, "kind")] = true
+	}
+	for _, kind := range []ProtocolErrorKind{ProtocolErrorUnknownMethod, ProtocolErrorInvalidParams} {
+		if !seen[string(kind)] {
+			t.Errorf("expected mcpserver_protocol_errors_total series with kind=%s", kind)
+		}
+	}
+}
+
+func TestRecordProtocolErrorEmptyKindIsDropped(t *testing.T) {
+	// An empty kind must never reach the counter: it would create an
+	// unlabeled (empty) series value, widening the label space this
+	// package keeps closed by construction.
+	before := gather(t)["mcpserver_protocol_errors_total"].GetMetric()
+
+	RecordProtocolError(ProtocolErrorKind(""))
+
+	after := gather(t)["mcpserver_protocol_errors_total"].GetMetric()
+	if len(after) != len(before) {
+		t.Fatalf("empty kind must not add a series; series before=%d after=%d", len(before), len(after))
+	}
+	for _, m := range after {
+		if labelValue(m, "kind") == "" {
+			t.Fatal("kind label must never be empty")
+		}
+	}
+}
+
 func TestStartServerRejectsEmptyAddr(t *testing.T) {
 	if _, err := StartServer(""); err == nil {
 		t.Fatal("expected error for empty addr")
