@@ -107,11 +107,17 @@ func parseKustomizeBuildResult(buildResult interface{}) (string, int, error) {
 	return manifest, resourceCount, nil
 }
 
+// kustomizeBuildParams holds the arguments for kustomize_build. It is a
+// named type (not an anonymous struct) so the #1399 property test can
+// reflection-enumerate its fields and fail when a new argv-bound field is
+// added without a validator.
+type kustomizeBuildParams struct {
+	Path string `json:"path"`
+}
+
 // handleKustomizeBuild builds kustomize output without applying
 func (d Deps) handleKustomizeBuild(ctx context.Context, args json.RawMessage) (interface{}, error) {
-	var params struct {
-		Path string `json:"path"`
-	}
+	var params kustomizeBuildParams
 	if err := json.Unmarshal(args, &params); err != nil {
 		return nil, fmt.Errorf("invalid arguments: %w", err)
 	}
@@ -179,12 +185,18 @@ type kustomizeClusterAction func(ctx context.Context, cluster, path, manifest st
 // still records mcpserver_tool_calls_total{status="success"} for the overall
 // call and the failure is invisible on /metrics. cluster is bounded by
 // d.ValidateClusters, which runs before fan-out.
+// kustomizeOperationParams holds the arguments shared by kustomize_apply
+// and kustomize_delete. It is a named type (not an anonymous struct) so
+// the #1399 property test can reflection-enumerate its fields and fail
+// when a new argv-bound field is added without a validator.
+type kustomizeOperationParams struct {
+	Path     string   `json:"path"`
+	Clusters []string `json:"clusters"`
+	DryRun   bool     `json:"dry_run"`
+}
+
 func (d Deps) handleKustomizeOperation(ctx context.Context, args json.RawMessage, action kustomizeClusterAction, successStatuses ...string) (interface{}, error) {
-	var params struct {
-		Path     string   `json:"path"`
-		Clusters []string `json:"clusters"`
-		DryRun   bool     `json:"dry_run"`
-	}
+	var params kustomizeOperationParams
 	if err := json.Unmarshal(args, &params); err != nil {
 		return nil, fmt.Errorf("invalid arguments: %w", err)
 	}
