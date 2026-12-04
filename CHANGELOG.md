@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Security
+- Validated the `helm_install` `version` and `timeout` parameters before they reach the helm argv (#1399): `version` must be a semver literal or comma-separated semver range (no flag injection, `/`, `:`), `timeout` must be a Go duration string (blocks `--post-renderer` command execution via `--timeout`). Fuzz targets `FuzzValidateHelmVersion` and `FuzzValidateHelmTimeout` added to the weekly fuzz matrix.
+
 ## [v0.9.25] - 2026-11-23
 
 ### Changed

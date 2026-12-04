@@ -350,3 +350,71 @@ func TestRevalidateHelmHosts_Safe(t *testing.T) {
 		t.Errorf("unexpected error for non-OCI chart without repo: %v", err)
 	}
 }
+
+func TestValidateHelmVersion(t *testing.T) {
+	tests := []struct {
+		name    string
+		version string
+		wantErr bool
+	}{
+		{name: "empty omits flag", version: "", wantErr: false},
+		{name: "semver literal", version: "1.2.3", wantErr: false},
+		{name: "semver with prerelease", version: "1.2.3-alpha.1", wantErr: false},
+		{name: "v-prefixed literal", version: "v2.0.0", wantErr: false},
+		{name: "semver range caret", version: "^1.2.3", wantErr: false},
+		{name: "semver range tilde", version: "~2.0.0", wantErr: false},
+		{name: "semver range comparison", version: ">=1.0.0", wantErr: false},
+		{name: "comma-separated ranges", version: ">=1.0.0,<2.0.0", wantErr: false},
+		{name: "wildcard", version: "1.2.x", wantErr: false},
+		{name: "asterisk range", version: "*", wantErr: false},
+		// Flag injection (kubestellar-mcp#1399 instance 6).
+		{name: "flag injection kubeconfig", version: "--kubeconfig=/tmp/attacker", wantErr: true},
+		{name: "flag injection bare", version: "-debug", wantErr: true},
+		// Non-version shapes.
+		{name: "slash is a path, not a version", version: "../../etc/passwd", wantErr: true},
+		{name: "colon is not version syntax", version: "chart:1.2.3", wantErr: true},
+		{name: "control character", version: "1.2.3\n", wantErr: true},
+		{name: "non-ASCII", version: "1.2.3日本語", wantErr: true},
+		{name: "too long", version: strings.Repeat("1", 129), wantErr: true},
+		{name: "max length boundary accepted", version: strings.Repeat("1", 128), wantErr: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateHelmVersion(tc.version)
+			if (err != nil) != tc.wantErr {
+				t.Errorf("validateHelmVersion(%q) error = %v, wantErr %v", tc.version, err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestValidateHelmTimeout(t *testing.T) {
+	tests := []struct {
+		name    string
+		timeout string
+		wantErr bool
+	}{
+		{name: "empty omits flag", timeout: "", wantErr: false},
+		{name: "seconds", timeout: "30s", wantErr: false},
+		{name: "minutes", timeout: "5m", wantErr: false},
+		{name: "compound duration", timeout: "10m30s", wantErr: false},
+		{name: "hours", timeout: "1h", wantErr: false},
+		{name: "zero", timeout: "0s", wantErr: false},
+		// Flag injection (kubestellar-mcp#1399 instance 6).
+		{name: "flag injection post-renderer", timeout: "--post-renderer=evil.sh", wantErr: true},
+		{name: "flag injection bare", timeout: "-debug", wantErr: true},
+		// Not a duration.
+		{name: "bare number", timeout: "300", wantErr: true},
+		{name: "helm-style duration is not Go duration", timeout: "5m30", wantErr: true},
+		{name: "text", timeout: "five minutes", wantErr: true},
+		{name: "too long", timeout: strings.Repeat("1", 33), wantErr: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateHelmTimeout(tc.timeout)
+			if (err != nil) != tc.wantErr {
+				t.Errorf("validateHelmTimeout(%q) error = %v, wantErr %v", tc.timeout, err, tc.wantErr)
+			}
+		})
+	}
+}

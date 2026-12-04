@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // FuzzValidateHelmIdentifier enforces the validateHelmIdentifier contract
@@ -169,6 +170,144 @@ func FuzzValidateHelmSetValue(f *testing.F) {
 
 		if err == nil && strings.ContainsAny(value, helmSetSpecialChars) {
 			t.Fatalf("validateHelmSetValue(%q) accepted a value containing a forbidden character", value)
+		}
+	})
+}
+
+// FuzzValidateHelmVersion enforces the validateHelmVersion contract as a
+// property. The helm_install "version" parameter is AI-provided MCP tool
+// input placed as the --version argv element; before kubestellar-mcp#1399 it
+// reached helm unvalidated, so a value like "--kubeconfig=/tmp/x" overrode
+// the guarded kube-context selection. The contract: empty is accepted (the
+// flag is omitted), and any accepted value is a short ASCII string composed
+// only of semver-literal / semver-range characters with no leading '-'.
+func FuzzValidateHelmVersion(f *testing.F) {
+	seeds := []string{
+		"",
+		"1.2.3",
+		"v2.0.0",
+		"1.2.3-alpha.1",
+		"^1.0.0",
+		">=1.0.0,<2.0.0",
+		"1.2.x",
+		"*",
+		"--kubeconfig=/tmp/attacker",
+		"-debug",
+		"../../etc/passwd",
+		"chart:1.2.3",
+		"1.2.3\n",
+		strings.Repeat("1", 129),
+		"日本語",
+	}
+	for _, s := range seeds {
+		f.Add(s)
+	}
+
+	f.Fuzz(func(t *testing.T, version string) {
+		err := validateHelmVersion(version)
+
+		if version == "" {
+			if err != nil {
+				t.Fatalf("validateHelmVersion(%q) rejected empty value: %v", version, err)
+			}
+			return
+		}
+
+		flagInjection := strings.HasPrefix(version, "-")
+		tooLong := len(version) > helmVersionMaxLen
+		badChar := false
+		for _, r := range version {
+			if !strings.ContainsRune(helmVersionAllowedChars, r) {
+				badChar = true
+				break
+			}
+		}
+		shouldReject := flagInjection || tooLong || badChar
+
+		if shouldReject && err == nil {
+			t.Fatalf("validateHelmVersion(%q) accepted a value that should be rejected (flagInjection=%v tooLong=%v badChar=%v)",
+				version, flagInjection, tooLong, badChar)
+		}
+		if !shouldReject && err != nil {
+			t.Fatalf("validateHelmVersion(%q) rejected a value the contract allows: %v", version, err)
+		}
+
+		// Invariant: any accepted value is a legal --version argv element.
+		if err == nil {
+			if strings.HasPrefix(version, "-") {
+				t.Fatalf("validateHelmVersion(%q) accepted a leading '-' value (flag injection)", version)
+			}
+			if len(version) > helmVersionMaxLen {
+				t.Fatalf("validateHelmVersion(%q) exceeded the length bound", version)
+			}
+			for _, r := range version {
+				if !strings.ContainsRune(helmVersionAllowedChars, r) {
+					t.Fatalf("validateHelmVersion(%q) accepted forbidden character %q", version, string(r))
+				}
+			}
+		}
+	})
+}
+
+// FuzzValidateHelmTimeout enforces the validateHelmTimeout contract as a
+// property. The helm_install "timeout" parameter is AI-provided MCP tool
+// input placed as the --timeout argv element; before kubestellar-mcp#1399 it
+// reached helm unvalidated, so a value like "--post-renderer=evil.sh"
+// executed an arbitrary binary on the MCP host. The contract: empty is
+// accepted (the flag is omitted), and any accepted value is a short string
+// that time.ParseDuration accepts, with no leading '-'.
+func FuzzValidateHelmTimeout(f *testing.F) {
+	seeds := []string{
+		"",
+		"30s",
+		"5m",
+		"10m30s",
+		"1h",
+		"0s",
+		"--post-renderer=evil.sh",
+		"-debug",
+		"300",
+		"five minutes",
+		strings.Repeat("1", 33),
+		"1.5h",
+		"500ms",
+	}
+	for _, s := range seeds {
+		f.Add(s)
+	}
+
+	f.Fuzz(func(t *testing.T, timeout string) {
+		err := validateHelmTimeout(timeout)
+
+		if timeout == "" {
+			if err != nil {
+				t.Fatalf("validateHelmTimeout(%q) rejected empty value: %v", timeout, err)
+			}
+			return
+		}
+
+		flagInjection := strings.HasPrefix(timeout, "-")
+		tooLong := len(timeout) > helmTimeoutMaxLen
+		_, parseErr := time.ParseDuration(timeout)
+		shouldReject := flagInjection || tooLong || parseErr != nil
+
+		if shouldReject && err == nil {
+			t.Fatalf("validateHelmTimeout(%q) accepted a value that should be rejected (flagInjection=%v tooLong=%v parseErr=%v)",
+				timeout, flagInjection, tooLong, parseErr)
+		}
+		if !shouldReject && err != nil {
+			t.Fatalf("validateHelmTimeout(%q) rejected a value the contract allows: %v", timeout, err)
+		}
+
+		// Invariant: any accepted value parses as a Go duration and has no
+		// leading '-'.
+		if err == nil {
+			if strings.HasPrefix(timeout, "-") {
+				t.Fatalf("validateHelmTimeout(%q) accepted a leading '-' value (flag injection)", timeout)
+			}
+			if _, perr := time.ParseDuration(timeout); perr != nil {
+				t.Fatalf("validateHelmTimeout(%q) accepted a value that is not a duration: %v", timeout, perr)
+			}
 		}
 	})
 }

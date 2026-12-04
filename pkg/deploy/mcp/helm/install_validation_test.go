@@ -29,6 +29,8 @@ import (
 //   * 338: `validateHelmClusters` — flag-injection guard on cluster names
 //   * 341: `validateHelmSetKey` — --set key with injected flag
 //   * 350: `validateHelmSetValue` — --set value with newline
+//   * `validateHelmVersion` — --version with flag injection (#1399)
+//   * `validateHelmTimeout` — --timeout with flag injection (#1399)
 //
 // All error paths return BEFORE the DiscoverClusters call, so these
 // tests do not need a kubeconfig or a fake helm binary.
@@ -163,5 +165,97 @@ func TestHandleHelmInstall_InvalidSetValue_ReturnsSetValueError(t *testing.T) {
 	_, err := stubServer().handleHelmInstall(context.Background(), args)
 	if err == nil {
 		t.Fatalf("want set-value error, got nil")
+	}
+}
+
+func TestHandleHelmInstall_FlagInjectedVersion_ReturnsVersionError(t *testing.T) {
+	// "version" reaches helm's --version argv element; before #1399 it was
+	// never validated, so "--kubeconfig=..." overrode the guarded kube
+	// context selection (credential exposure vector).
+	args := mustJSON(t, map[string]interface{}{
+		"release_name": "demo",
+		"chart":        "stable/nginx",
+		"namespace":    "apps",
+		"version":      "--kubeconfig=/tmp/attacker",
+	})
+	_, err := stubServer().handleHelmInstall(context.Background(), args)
+	if err == nil {
+		t.Fatalf("want version error, got nil")
+	}
+	if !strings.Contains(err.Error(), "version") {
+		t.Fatalf("want version error, got %v", err)
+	}
+}
+
+func TestHandleHelmInstall_FlagInjectedTimeout_ReturnsTimeoutError(t *testing.T) {
+	// "timeout" reaches helm's --timeout argv element; before #1399 it was
+	// never validated, so "--post-renderer=..." executed an arbitrary binary
+	// on the MCP host (command execution vector).
+	args := mustJSON(t, map[string]interface{}{
+		"release_name": "demo",
+		"chart":        "stable/nginx",
+		"namespace":    "apps",
+		"timeout":      "--post-renderer=evil.sh",
+	})
+	_, err := stubServer().handleHelmInstall(context.Background(), args)
+	if err == nil {
+		t.Fatalf("want timeout error, got nil")
+	}
+	if !strings.Contains(err.Error(), "timeout") {
+		t.Fatalf("want timeout error, got %v", err)
+	}
+}
+
+func TestHandleHelmInstall_NonDurationTimeout_ReturnsTimeoutError(t *testing.T) {
+	// Argument confusion, not injection: a bare number is not a Go duration
+	// and helm would reject it anyway; the guard makes the failure explicit
+	// before any cluster is touched.
+	args := mustJSON(t, map[string]interface{}{
+		"release_name": "demo",
+		"chart":        "stable/nginx",
+		"namespace":    "apps",
+		"timeout":      "300",
+	})
+	_, err := stubServer().handleHelmInstall(context.Background(), args)
+	if err == nil || !strings.Contains(err.Error(), "timeout") {
+		t.Fatalf("want timeout error, got %v", err)
+	}
+}
+
+func TestHandleHelmInstall_ValidVersionAndTimeout_PassValidation(t *testing.T) {
+	// Sanity arm: well-formed version/timeout values are accepted and the
+	// request proceeds past validation into the fan-out. An explicit
+	// clusters list is given so the stub server (nil Access) never reaches
+	// DiscoverClusters; the exec path then fails per cluster because the
+	// stub has no helm binary wiring — the point is it got PAST the
+	// version/timeout validation.
+	args := mustJSON(t, map[string]interface{}{
+		"release_name": "demo",
+		"chart":        "stable/nginx",
+		"namespace":    "apps",
+		"version":      "1.2.3",
+		"timeout":      "5m",
+		"clusters":     []string{"cluster-a"},
+	})
+	results, err := stubServer().handleHelmInstall(context.Background(), args)
+	if err != nil {
+		t.Fatalf("valid version/timeout rejected before fan-out: %v", err)
+	}
+	// The per-cluster result records the failed exec, not a validation
+	// error: no result message may blame version or timeout.
+	aggregate, ok := results.(map[string]interface{})
+	if !ok {
+		t.Fatalf("unexpected aggregate type %T", results)
+	}
+	resultsList, ok := aggregate["results"].([]HelmResult)
+	if !ok {
+		t.Fatalf("unexpected results type %T", aggregate["results"])
+	}
+	if len(resultsList) != 1 {
+		t.Fatalf("want 1 per-cluster result, got %d", len(resultsList))
+	}
+	msg := resultsList[0].Message
+	if strings.Contains(msg, "version") || strings.Contains(msg, "timeout") {
+		t.Fatalf("valid version/timeout rejected: %v", msg)
 	}
 }
