@@ -46,8 +46,8 @@ OUT=$(bash "$SUT" "$FIXTURE" "$WORK/total.txt" 2>&1)
 EXIT=$?
 set -e
 if [ "$EXIT" -eq 0 ] \
-   && echo "$OUT" | grep -q "Total Go coverage: 71.4%" \
-   && echo "$OUT" | grep -q "Go coverage ratchet floor: 70%"; then
+   && grep -q "Total Go coverage: 71.4%" <<< "$OUT" \
+   && grep -q "Go coverage ratchet floor: 70%" <<< "$OUT"; then
   pass "passes when total meets the floor and no per-package file is passed"
 else
   fail "baseline pass (total-only)" "exit=$EXIT output=$OUT"
@@ -60,7 +60,7 @@ OUT=$(bash "$SUT" "$FIXTURE" "$WORK/high.txt" 2>&1)
 EXIT=$?
 set -e
 if [ "$EXIT" -eq 1 ] \
-   && echo "$OUT" | grep -q "::error::Go coverage 71.4% is below ratchet floor 90%"; then
+   && grep -q "::error::Go coverage 71.4% is below ratchet floor 90%" <<< "$OUT"; then
   pass "fails with ::error:: when total coverage is below the floor"
 else
   fail "total below floor" "exit=$EXIT output=$OUT"
@@ -73,7 +73,7 @@ OUT=$(bash "$SUT" "$FIXTURE" "$WORK/low.txt" 2>&1)
 EXIT=$?
 set -e
 if [ "$EXIT" -eq 0 ] \
-   && echo "$OUT" | grep -q "::notice::Total Go coverage improved above the stored floor"; then
+   && grep -q "::notice::Total Go coverage improved above the stored floor" <<< "$OUT"; then
   pass "emits ::notice:: when total coverage exceeds the floor"
 else
   fail "total improvement notice" "exit=$EXIT output=$OUT"
@@ -109,7 +109,7 @@ OUT=$(bash "$SUT" "$FIXTURE" "$WORK/total-ok.txt" "$WORK/pkg-regress.txt" 2>&1)
 EXIT=$?
 set -e
 if [ "$EXIT" -eq 1 ] \
-   && echo "$OUT" | grep -q "::error::Go coverage for pkg/example/sub is 50.0% which is below ratchet floor 90.0%"; then
+   && grep -q "::error::Go coverage for pkg/example/sub is 50.0% which is below ratchet floor 90.0%" <<< "$OUT"; then
   pass "per-package: fails with ::error:: when a listed package regresses"
 else
   fail "per-package regression" "exit=$EXIT output=$OUT"
@@ -125,7 +125,7 @@ OUT=$(bash "$SUT" "$FIXTURE" "$WORK/total-ok.txt" "$WORK/pkg-missing.txt" 2>&1)
 EXIT=$?
 set -e
 if [ "$EXIT" -eq 1 ] \
-   && echo "$OUT" | grep -q "::error::Package pkg/does/not/exist was not found"; then
+   && grep -q "::error::Package pkg/does/not/exist was not found" <<< "$OUT"; then
   pass "per-package: fails when a listed package is absent from the coverprofile"
 else
   fail "per-package missing" "exit=$EXIT output=$OUT"
@@ -141,7 +141,7 @@ OUT=$(bash "$SUT" "$FIXTURE" "$WORK/total-ok.txt" "$WORK/pkg-improve.txt" 2>&1)
 EXIT=$?
 set -e
 if [ "$EXIT" -eq 0 ] \
-   && echo "$OUT" | grep -q "::notice::Go coverage for pkg/example improved above the stored floor"; then
+   && grep -q "::notice::Go coverage for pkg/example improved above the stored floor" <<< "$OUT"; then
   pass "per-package: emits ::notice:: when a package exceeds its floor"
 else
   fail "per-package improvement notice" "exit=$EXIT output=$OUT"
@@ -170,7 +170,7 @@ set +e
 OUT=$(bash "$SUT" "$FIXTURE" "$WORK/badtotal.txt" 2>&1)
 EXIT=$?
 set -e
-if [ "$EXIT" -eq 1 ] && echo "$OUT" | grep -q "Coverage threshold must be numeric"; then
+if [ "$EXIT" -eq 1 ] && grep -q "Coverage threshold must be numeric" <<< "$OUT"; then
   pass "rejects non-numeric total threshold"
 else
   fail "bad total threshold" "exit=$EXIT output=$OUT"
@@ -184,7 +184,7 @@ set +e
 OUT=$(bash "$SUT" "$FIXTURE" "$WORK/total-ok.txt" "$WORK/pkg-badnum.txt" 2>&1)
 EXIT=$?
 set -e
-if [ "$EXIT" -eq 1 ] && echo "$OUT" | grep -q "Invalid package threshold line"; then
+if [ "$EXIT" -eq 1 ] && grep -q "Invalid package threshold line" <<< "$OUT"; then
   pass "rejects non-numeric per-package threshold"
 else
   fail "bad per-package threshold" "exit=$EXIT output=$OUT"
@@ -195,7 +195,7 @@ set +e
 OUT=$(bash "$SUT" no-such-file.out "$WORK/total-ok.txt" 2>&1)
 EXIT=$?
 set -e
-if [ "$EXIT" -eq 1 ] && echo "$OUT" | grep -q "Coverprofile not found"; then
+if [ "$EXIT" -eq 1 ] && grep -q "Coverprofile not found" <<< "$OUT"; then
   pass "missing coverprofile exits with an error"
 else
   fail "missing coverprofile" "exit=$EXIT output=$OUT"
@@ -206,7 +206,7 @@ set +e
 OUT=$(bash "$SUT" "$FIXTURE" "$WORK/no-such-threshold.txt" 2>&1)
 EXIT=$?
 set -e
-if [ "$EXIT" -eq 1 ] && echo "$OUT" | grep -q "Coverage threshold file not found"; then
+if [ "$EXIT" -eq 1 ] && grep -q "Coverage threshold file not found" <<< "$OUT"; then
   pass "missing total-threshold file exits with an error"
 else
   fail "missing total-threshold file" "exit=$EXIT output=$OUT"
@@ -217,7 +217,7 @@ set +e
 OUT=$(bash "$SUT" "$FIXTURE" "$WORK/total-ok.txt" "$WORK/no-such-pkg.txt" 2>&1)
 EXIT=$?
 set -e
-if [ "$EXIT" -eq 1 ] && echo "$OUT" | grep -q "Package coverage threshold file not found"; then
+if [ "$EXIT" -eq 1 ] && grep -q "Package coverage threshold file not found" <<< "$OUT"; then
   pass "missing per-package threshold file exits with an error"
 else
   fail "missing per-package threshold file" "exit=$EXIT output=$OUT"
@@ -228,7 +228,7 @@ set +e
 OUT=$(bash "$SUT" 2>&1)
 EXIT=$?
 set -e
-if [ "$EXIT" -eq 1 ] && echo "$OUT" | grep -q "Usage:"; then
+if [ "$EXIT" -eq 1 ] && grep -q "Usage:" <<< "$OUT"; then
   pass "no args prints usage"
 else
   fail "no args usage" "exit=$EXIT output=$OUT"
@@ -239,7 +239,7 @@ set +e
 OUT=$(bash "$SUT" a b c d e 2>&1)
 EXIT=$?
 set -e
-if [ "$EXIT" -eq 1 ] && echo "$OUT" | grep -q "Usage:"; then
+if [ "$EXIT" -eq 1 ] && grep -q "Usage:" <<< "$OUT"; then
   pass "extra args print usage"
 else
   fail "extra args usage" "exit=$EXIT output=$OUT"
@@ -273,7 +273,7 @@ OUT=$(bash "$SUT" "$FIXTURE" "$WORK/total-ok.txt" "$WORK/pkg-excl-dash.txt" "$WO
 EXIT=$?
 set -e
 if [ "$EXIT" -eq 0 ] \
-   && ! echo "$OUT" | grep -q "::error::" \
+   && ! grep -q "::error::" <<< "$OUT" \
    && grep -q "| internal/version | no statements | excluded | :heavy_minus_sign: |" "$WORK/pkg-excl.report.md"; then
   pass "sentinel \"-\" excludes a statement-less package from enforcement"
 else
@@ -289,7 +289,7 @@ set +e
 OUT=$(bash "$SUT" "$FIXTURE" "$WORK/total-ok.txt" "$WORK/pkg-excl-none.txt" 2>&1)
 EXIT=$?
 set -e
-if [ "$EXIT" -eq 0 ] && ! echo "$OUT" | grep -q "::error::"; then
+if [ "$EXIT" -eq 0 ] && ! grep -q "::error::" <<< "$OUT"; then
   pass "sentinel \"none\" is an accepted alias for \"-\""
 else
   fail "excluded package (none)" "exit=$EXIT output=$OUT"
@@ -304,7 +304,7 @@ set +e
 OUT=$(bash "$SUT" "$FIXTURE" "$WORK/total-ok.txt" "$WORK/pkg-bad.txt" 2>&1)
 EXIT=$?
 set -e
-if [ "$EXIT" -eq 1 ] && echo "$OUT" | grep -q "Invalid package threshold line"; then
+if [ "$EXIT" -eq 1 ] && grep -q "Invalid package threshold line" <<< "$OUT"; then
   pass "rejects a non-numeric threshold that is not the excludes sentinel"
 else
   fail "invalid threshold" "exit=$EXIT output=$OUT"
@@ -318,7 +318,7 @@ OUT=$(GITHUB_STEP_SUMMARY="$WORK/summary.md" bash "$SUT" "$FIXTURE" "$WORK/total
 EXIT=$?
 set -e
 if [ "$EXIT" -eq 0 ] \
-   && head -1 "$WORK/summary.md" | grep -q "pre-existing line" \
+   && grep -q "pre-existing line" < <(head -1 "$WORK/summary.md") \
    && grep -q "## Go coverage ratchet" "$WORK/summary.md"; then
   pass "appends the report to GITHUB_STEP_SUMMARY without truncating existing content"
 else

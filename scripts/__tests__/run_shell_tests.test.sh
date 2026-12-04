@@ -48,7 +48,7 @@ EOF
 chmod +x "$WORK/happy/"*.test.sh
 
 if out=$(bash "$SUT" "$WORK/happy" 2>&1); then
-  if echo "$out" | grep -q "2 / 2 files passed"; then
+  if grep -q "2 / 2 files passed" <<< "$out"; then
     pass "happy path: two passing tests → exit 0, aggregate line correct"
   else
     fail "happy path aggregate line" "output: $out"
@@ -74,7 +74,7 @@ if out=$(bash "$SUT" "$WORK/mixed" 2>&1); then
   fail "one failing test should exit non-zero" "got 0. output: $out"
 else
   rc=$?
-  if [ "$rc" -eq 1 ] && echo "$out" | grep -q "1 of 2 files failed"; then
+  if [ "$rc" -eq 1 ] && grep -q "1 of 2 files failed" <<< "$out"; then
     pass "mixed pass/fail: exit 1, aggregate line names the failing file"
   else
     fail "mixed exit code / aggregate" "exit=$rc output: $out"
@@ -86,7 +86,7 @@ if out=$(bash "$SUT" "$WORK/does-not-exist" 2>&1); then
   fail "missing dir should be exit 2" "got 0. output: $out"
 else
   rc=$?
-  if [ "$rc" -eq 2 ] && echo "$out" | grep -q "test directory not found"; then
+  if [ "$rc" -eq 2 ] && grep -q "test directory not found" <<< "$out"; then
     pass "missing directory → exit 2 with clear message"
   else
     fail "missing dir exit code" "exit=$rc output: $out"
@@ -102,7 +102,7 @@ if out=$(bash "$SUT" "$WORK/empty" 2>&1); then
   fail "empty dir should be exit 2" "got 0. output: $out"
 else
   rc=$?
-  if [ "$rc" -eq 2 ] && echo "$out" | grep -q "no \\*.test.sh files found"; then
+  if [ "$rc" -eq 2 ] && grep -q "no \\*.test.sh files found" <<< "$out"; then
     pass "empty directory → exit 2 with clear message"
   else
     fail "empty dir exit code" "exit=$rc output: $out"
@@ -125,7 +125,7 @@ EOF
 chmod +x "$WORK/default/bin/__tests__/sentinel.test.sh"
 
 if out=$(bash "$WORK/default/bin/run_shell_tests.sh" 2>&1); then
-  if echo "$out" | grep -q "SENTINEL=hit"; then
+  if grep -q "SENTINEL=hit" <<< "$out"; then
     pass "no-argument invocation defaults to \$SCRIPT_DIR/__tests__"
   else
     fail "default dir resolution" "output: $out"
@@ -171,7 +171,7 @@ exit 1
 EOF
 chmod +x "$WORK/filter/"*.sh
 if out=$(bash "$SUT" "$WORK/filter" 2>&1); then
-  if echo "$out" | grep -q "MARKER=keep" && ! echo "$out" | grep -q "MARKER=skip-me-please"; then
+  if grep -q "MARKER=keep" <<< "$out" && ! grep -q "MARKER=skip-me-please" <<< "$out"; then
     pass "only files ending in .test.sh are discovered"
   else
     fail "filter behavior" "output: $out"
