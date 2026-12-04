@@ -33,7 +33,7 @@ File an issue or comment here to influence what gets prioritized.
 | OpenSSF Scorecard CI | ✅ Fixed — stale worktree submodule removed (#170) |
 | Dependabot / automated dep updates | ✅ Configured — `.github/dependabot.yml` (#179) |
 | Workflow action pinning | ✅ Shipped - every `uses:` in `.github/workflows/` resolves to a 40-char commit SHA |
-| Branch protection on `main` | ❌ Not enforced — requires repo-admin action, not a code change (#178) |
+| Branch protection on `main` | ⚠️ Partial — a repository ruleset blocks deletion and force-pushes and requests Copilot review, but no rule requires a human approver or status checks yet; the #178 ask (PR + 1 approver + required checks) remains a repo-admin action |
 
 ---
 
@@ -42,13 +42,13 @@ File an issue or comment here to influence what gets prioritized.
 ### Discovery and distribution
 - [ ] Submit `kubestellar-ops` and `kubestellar-deploy` to [modelcontextprotocol/servers](https://github.com/modelcontextprotocol/servers)
 - [ ] List on [glama.ai/mcp/servers](https://glama.ai/mcp/servers)
-- [ ] Add GitHub topics: `mcp`, `model-context-protocol`, `kubernetes`, `multi-cluster`, `ai-agents` - repo-admin settings action; every repository in the kubestellar org currently has an empty topics list, so this needs one owner pass across the org
+- [x] Add GitHub topics: `mcp`, `model-context-protocol`, `kubernetes`, `multi-cluster`, `ai-agents` - set 2026-12-04 in the org-wide settings pass (this repo now carries `ai`, `kubernetes`, `kubernetes-operator`, `kubestellar`, `llm`, `mcp`, `model-context-protocol`)
 - [x] Link from main `kubestellar/kubestellar` README ecosystem section - linked in the ecosystem table and the AI-native stack callout
 
 ### Technical debt / hardening
 - [x] Fix OpenSSF Scorecard CI — remove stale `.worktrees/docs-61-62` from git index (#170)
 - [x] Configure Dependabot for automated Go module updates (#179)
-- [ ] Enforce branch protection on `main` (require PR + 1 approver + status checks) — repo-admin action, not fixable in a code PR; closed not-planned, remains outstanding (#178)
+- [ ] Enforce branch protection on `main` (require PR + 1 approver + status checks) — repo-admin action, not fixable in a code PR; closed not-planned, remains outstanding (#178). Partial protection exists since January 2026: the "Copilot review for default branch" ruleset blocks deletion and force-pushes and requests Copilot review on default-branch PRs, but adds no human-approver or check requirement
 - [x] Harden workflow token permissions to least-privilege (`read-all` default, scoped writes) (#172)
 - [x] Pin all GitHub Actions to commit SHAs - every `uses:` in `.github/workflows/` now resolves to a 40-char commit SHA, including the `kubestellar/infra` reusable workflow references; done after #171 was closed not-planned
 - [x] Validate and restrict URL schemes in GitOps manifest fetching (HTTP → HTTPS only) (#175)
