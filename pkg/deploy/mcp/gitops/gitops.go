@@ -13,7 +13,6 @@ import (
 	upstreamgitops "github.com/kubestellar/kubestellar-mcp/pkg/gitops"
 	"github.com/kubestellar/kubestellar-mcp/pkg/multicluster"
 	nsval "github.com/kubestellar/kubestellar-mcp/pkg/security/namespace"
-	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 )
 
@@ -377,9 +376,4 @@ func (s *Server) HandlePreviewChanges(ctx context.Context, args json.RawMessage)
 	})
 
 	return s.HandleSyncFromGit(ctx, syncArgs)
-}
-
-// Unused but kept for interface compatibility
-var _ = func(ctx context.Context, client *kubernetes.Clientset, clusterName string) (interface{}, error) {
-	return nil, nil
 }
