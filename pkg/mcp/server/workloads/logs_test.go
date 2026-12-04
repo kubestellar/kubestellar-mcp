@@ -151,9 +151,10 @@ func TestToolGetPodLogs_ContainerAndTailPassedThrough(t *testing.T) {
 	}
 }
 
-// Note: TestToolGetPodLogs_GetLogsError would exercise the "Failed to get
-// logs" branch, but client-go's fake pod-expansion for GetLogs bypasses the
-// reactor chain and always returns "fake logs" via a fixed HTTP transport
-// (see kubernetes/client-go fake_pod_expansion.go). So the DoRaw error path
-// is not reachable through kubernetes.Interface fakes without hand-rolling a
-// custom RoundTripper — deferred to a future refactor.
+// Note: the "Failed to get logs" branch is exercised by
+// TestToolGetPodLogs_DoRawError in workloads_branches_test.go. A
+// PrependReactor("get", "pods", ...) returning an error reaches it because
+// client-go's fake pod-expansion for GetLogs routes the reactor's error
+// into the HTTP transport it builds (see fake_pod_expansion.go: the
+// reactor's error is captured and returned by the transport's RoundTrip),
+// so DoRaw fails with that error.
