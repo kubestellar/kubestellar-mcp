@@ -70,7 +70,7 @@ EOF
 
 OUT=$(cd "$FIXTURE1" && bash "$SUT" "$WORK/complete.txt" pkg cmd 2>&1)
 RC=$?
-if [ $RC -eq 0 ] && echo "$OUT" | grep -q "All Go packages"; then
+if [ $RC -eq 0 ] && grep -q "All Go packages" <<< "$OUT"; then
   pass "reports OK when every real package is listed"
 else
   fail "reports OK when every real package is listed" "exit=$RC out=$OUT"
@@ -84,7 +84,7 @@ cmd/tool 100.0
 EOF
 
 OUT=$(cd "$FIXTURE1" && bash "$SUT" "$WORK/missing_b.txt" pkg cmd 2>&1) && RC=0 || RC=$?
-if [ "$RC" -eq 0 ] && echo "$OUT" | grep -q "::warning::" && echo "$OUT" | grep -q "pkg/b"; then
+if [ "$RC" -eq 0 ] && grep -q "::warning::" <<< "$OUT" && grep -q "pkg/b" <<< "$OUT"; then
   pass "warns (exit 0) when a package is missing in non-strict mode"
 else
   fail "warns (exit 0) when a package is missing in non-strict mode" "exit=$RC out=$OUT"
@@ -92,7 +92,7 @@ fi
 
 # ─── Case 3: same missing pkg/b -> --strict must return non-zero. ───
 OUT=$(cd "$FIXTURE1" && bash "$SUT" "$WORK/missing_b.txt" pkg cmd --strict 2>&1) && RC=0 || RC=$?
-if [ "$RC" -ne 0 ] && echo "$OUT" | grep -q "::error::"; then
+if [ "$RC" -ne 0 ] && grep -q "::error::" <<< "$OUT"; then
   pass "fails (non-zero exit) when a package is missing in --strict mode"
 else
   fail "fails (non-zero exit) when a package is missing in --strict mode" "exit=$RC out=$OUT"
@@ -100,7 +100,7 @@ fi
 
 # ─── Case 4: STRICT=1 env var behaves the same as --strict. ───
 OUT=$(cd "$FIXTURE1" && STRICT=1 bash "$SUT" "$WORK/missing_b.txt" pkg cmd 2>&1) && RC=0 || RC=$?
-if [ "$RC" -ne 0 ] && echo "$OUT" | grep -q "::error::"; then
+if [ "$RC" -ne 0 ] && grep -q "::error::" <<< "$OUT"; then
   pass "STRICT=1 env var enables hard-gate mode"
 else
   fail "STRICT=1 env var enables hard-gate mode" "exit=$RC out=$OUT"
@@ -116,21 +116,21 @@ EOF
 
 OUT=$(cd "$FIXTURE1" && bash "$SUT" "$WORK/complete_no_c.txt" pkg cmd 2>&1)
 RC=$?
-if [ $RC -eq 0 ] && ! echo "$OUT" | grep -q "pkg/c"; then
+if [ $RC -eq 0 ] && ! grep -q "pkg/c" <<< "$OUT"; then
   pass "test-only directories are not treated as Go packages"
 else
   fail "test-only directories are not treated as Go packages" "exit=$RC out=$OUT"
 fi
 
 # ─── Case 6: vendor/ subtree must be pruned, even if unlisted. ───
-if ! echo "$OUT" | grep -q "vendor"; then
+if ! grep -q "vendor" <<< "$OUT"; then
   pass "vendor/ subtree is pruned"
 else
   fail "vendor/ subtree is pruned" "vendor mentioned in output: $OUT"
 fi
 
 # ─── Case 7: testdata/ subtree must be pruned, even if unlisted. ───
-if ! echo "$OUT" | grep -q "testdata"; then
+if ! grep -q "testdata" <<< "$OUT"; then
   pass "testdata/ subtree is pruned"
 else
   fail "testdata/ subtree is pruned" "testdata mentioned in output: $OUT"
@@ -150,7 +150,7 @@ EOF
 
 OUT=$(cd "$FIXTURE1" && bash "$SUT" "$WORK/commented.txt" pkg cmd 2>&1)
 RC=$?
-if [ $RC -eq 0 ] && echo "$OUT" | grep -q "All Go packages"; then
+if [ $RC -eq 0 ] && grep -q "All Go packages" <<< "$OUT"; then
   pass "blank lines and # comments in threshold file are ignored"
 else
   fail "blank lines and # comments in threshold file are ignored" "exit=$RC out=$OUT"
@@ -158,7 +158,7 @@ fi
 
 # ─── Case 9: no arguments -> usage error, exit 2. ───
 OUT=$(bash "$SUT" 2>&1) && RC=0 || RC=$?
-if [ "$RC" -eq 2 ] && echo "$OUT" | grep -q "Usage:"; then
+if [ "$RC" -eq 2 ] && grep -q "Usage:" <<< "$OUT"; then
   pass "usage error (exit 2) when no arguments passed"
 else
   fail "usage error (exit 2) when no arguments passed" "exit=$RC out=$OUT"
@@ -166,7 +166,7 @@ fi
 
 # ─── Case 10: missing threshold file -> exit 2 with clear message. ───
 OUT=$(bash "$SUT" "$WORK/does-not-exist.txt" 2>&1) && RC=0 || RC=$?
-if [ "$RC" -eq 2 ] && echo "$OUT" | grep -q "not found"; then
+if [ "$RC" -eq 2 ] && grep -q "not found" <<< "$OUT"; then
   pass "exits 2 with clear message when threshold file is missing"
 else
   fail "exits 2 with clear message when threshold file is missing" "exit=$RC out=$OUT"
@@ -188,7 +188,7 @@ fi
 # ─── Case 12: default roots pick up pkg + cmd when none are passed. ───
 OUT=$(cd "$FIXTURE1" && bash "$SUT" "$WORK/complete.txt" 2>&1)
 RC=$?
-if [ $RC -eq 0 ] && echo "$OUT" | grep -q "pkg cmd internal"; then
+if [ $RC -eq 0 ] && grep -q "pkg cmd internal" <<< "$OUT"; then
   pass "default roots include pkg, cmd, and internal"
 else
   fail "default roots include pkg, cmd, and internal" "exit=$RC out=$OUT"

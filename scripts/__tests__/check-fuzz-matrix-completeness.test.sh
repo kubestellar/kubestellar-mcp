@@ -115,7 +115,7 @@ EOF
 
 OUT=$(cd "$FIXTURE1" && bash "$SUT" "$WORK/complete.yml" pkg cmd 2>&1)
 RC=$?
-if [ $RC -eq 0 ] && echo "$OUT" | grep -q "All Go fuzz targets"; then
+if [ $RC -eq 0 ] && grep -q "All Go fuzz targets" <<< "$OUT"; then
   pass "reports OK when every real target is listed"
 else
   fail "reports OK when every real target is listed" "exit=$RC out=$OUT"
@@ -135,7 +135,7 @@ jobs:
 EOF
 
 OUT=$(cd "$FIXTURE1" && bash "$SUT" "$WORK/missing_b.yml" pkg cmd 2>&1) && RC=0 || RC=$?
-if [ "$RC" -eq 0 ] && echo "$OUT" | grep -q "::warning::" && echo "$OUT" | grep -q "FuzzB"; then
+if [ "$RC" -eq 0 ] && grep -q "::warning::" <<< "$OUT" && grep -q "FuzzB" <<< "$OUT"; then
   pass "warns (exit 0) when a target is missing in non-strict mode"
 else
   fail "warns (exit 0) when a target is missing in non-strict mode" "exit=$RC out=$OUT"
@@ -143,7 +143,7 @@ fi
 
 # ─── Case 3: same missing FuzzB -> --strict must return non-zero. ───
 OUT=$(cd "$FIXTURE1" && bash "$SUT" "$WORK/missing_b.yml" pkg cmd --strict 2>&1) && RC=0 || RC=$?
-if [ "$RC" -ne 0 ] && echo "$OUT" | grep -q "::error::"; then
+if [ "$RC" -ne 0 ] && grep -q "::error::" <<< "$OUT"; then
   pass "fails (non-zero exit) when a target is missing in --strict mode"
 else
   fail "fails (non-zero exit) when a target is missing in --strict mode" "exit=$RC out=$OUT"
@@ -151,28 +151,28 @@ fi
 
 # ─── Case 4: STRICT=1 env var behaves the same as --strict. ───
 OUT=$(cd "$FIXTURE1" && STRICT=1 bash "$SUT" "$WORK/missing_b.yml" pkg cmd 2>&1) && RC=0 || RC=$?
-if [ "$RC" -ne 0 ] && echo "$OUT" | grep -q "::error::"; then
+if [ "$RC" -ne 0 ] && grep -q "::error::" <<< "$OUT"; then
   pass "STRICT=1 env var enables hard-gate mode"
 else
   fail "STRICT=1 env var enables hard-gate mode" "exit=$RC out=$OUT"
 fi
 
 # ─── Case 5: a non-fuzz test func must NOT be reported as a target. ───
-if ! echo "$OUT" | grep -q "TestNotAFuzzTarget"; then
+if ! grep -q "TestNotAFuzzTarget" <<< "$OUT"; then
   pass "non-fuzz test functions are not treated as fuzz targets"
 else
   fail "non-fuzz test functions are not treated as fuzz targets" "unexpected mention: $OUT"
 fi
 
 # ─── Case 6: vendor/ subtree must be pruned, even if unlisted. ───
-if ! echo "$OUT" | grep -q "FuzzVendored"; then
+if ! grep -q "FuzzVendored" <<< "$OUT"; then
   pass "vendor/ subtree is pruned"
 else
   fail "vendor/ subtree is pruned" "vendor target mentioned in output: $OUT"
 fi
 
 # ─── Case 7: testdata/ subtree must be pruned, even if unlisted. ───
-if ! echo "$OUT" | grep -q "FuzzTestdata"; then
+if ! grep -q "FuzzTestdata" <<< "$OUT"; then
   pass "testdata/ subtree is pruned"
 else
   fail "testdata/ subtree is pruned" "testdata target mentioned in output: $OUT"
@@ -180,7 +180,7 @@ fi
 
 # ─── Case 8: no arguments -> usage error, exit 2. ───
 OUT=$(bash "$SUT" 2>&1) && RC=0 || RC=$?
-if [ "$RC" -eq 2 ] && echo "$OUT" | grep -q "Usage:"; then
+if [ "$RC" -eq 2 ] && grep -q "Usage:" <<< "$OUT"; then
   pass "usage error (exit 2) when no arguments passed"
 else
   fail "usage error (exit 2) when no arguments passed" "exit=$RC out=$OUT"
@@ -188,7 +188,7 @@ fi
 
 # ─── Case 9: missing workflow file -> exit 2 with clear message. ───
 OUT=$(bash "$SUT" "$WORK/does-not-exist.yml" 2>&1) && RC=0 || RC=$?
-if [ "$RC" -eq 2 ] && echo "$OUT" | grep -q "not found"; then
+if [ "$RC" -eq 2 ] && grep -q "not found" <<< "$OUT"; then
   pass "exits 2 with clear message when workflow file is missing"
 else
   fail "exits 2 with clear message when workflow file is missing" "exit=$RC out=$OUT"
@@ -216,7 +216,7 @@ fi
 # ─── Case 11: default roots pick up pkg + cmd + internal when none passed. ───
 OUT=$(cd "$FIXTURE1" && bash "$SUT" "$WORK/complete.yml" 2>&1)
 RC=$?
-if [ $RC -eq 0 ] && echo "$OUT" | grep -q "All Go fuzz targets"; then
+if [ $RC -eq 0 ] && grep -q "All Go fuzz targets" <<< "$OUT"; then
   pass "default roots (pkg, cmd, internal) find every target"
 else
   fail "default roots (pkg, cmd, internal) find every target" "exit=$RC out=$OUT"

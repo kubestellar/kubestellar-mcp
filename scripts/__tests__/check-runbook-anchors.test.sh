@@ -87,8 +87,8 @@ OUT=$(python3 "$SUT" --alerts-dir "$D/alerts" --runbooks-dir "$D/runbooks" 2>&1)
 EXIT=$?
 set -e
 if [ "$EXIT" -eq 0 ] \
-  && echo "$OUT" | grep -q "3 reference(s) OK" \
-  && echo "$OUT" | grep -q "using-the-metrics-endpoint"; then
+  && grep -q "3 reference(s) OK" <<< "$OUT" \
+  && grep -q "using-the-metrics-endpoint" <<< "$OUT"; then
   pass "Case 1: all anchors resolve — exit 0"
 else
   fail "Case 1: all anchors resolve — exit 0" "exit=$EXIT out=$OUT"
@@ -119,7 +119,7 @@ OUT=$(python3 "$SUT" --alerts-dir "$D/alerts" --runbooks-dir "$D/runbooks" 2>&1)
 EXIT=$?
 set -e
 if [ "$EXIT" -ne 0 ] \
-  && echo "$OUT" | grep -q "MISSING ANCHOR runbooks/ops.md#diagnosing-silent-failures"; then
+  && grep -q "MISSING ANCHOR runbooks/ops.md#diagnosing-silent-failures" <<< "$OUT"; then
   pass "Case 2: missing anchor — exit non-zero and reported"
 else
   fail "Case 2: missing anchor — exit non-zero and reported" "exit=$EXIT out=$OUT"
@@ -146,7 +146,7 @@ OUT=$(python3 "$SUT" --alerts-dir "$D/alerts" --runbooks-dir "$D/runbooks" 2>&1)
 EXIT=$?
 set -e
 if [ "$EXIT" -ne 0 ] \
-  && echo "$OUT" | grep -q "MISSING FILE runbooks/gone.md"; then
+  && grep -q "MISSING FILE runbooks/gone.md" <<< "$OUT"; then
   pass "Case 3: missing runbook file — exit non-zero and reported"
 else
   fail "Case 3: missing runbook file — exit non-zero and reported" "exit=$EXIT out=$OUT"
@@ -172,7 +172,7 @@ set +e
 OUT=$(python3 "$SUT" --alerts-dir "$D/alerts" --runbooks-dir "$D/runbooks" 2>&1)
 EXIT=$?
 set -e
-if [ "$EXIT" -eq 0 ] && echo "$OUT" | grep -q "no runbook refs found"; then
+if [ "$EXIT" -eq 0 ] && grep -q "no runbook refs found" <<< "$OUT"; then
   pass "Case 4: alert file with no runbook refs — exit 0 no-op"
 else
   fail "Case 4: alert file with no runbook refs — exit 0 no-op" "exit=$EXIT out=$OUT"
@@ -187,7 +187,7 @@ if [ -d "$REPO_ALERTS" ] && [ -d "$REPO_RUNBOOKS" ]; then
   OUT=$(python3 "$SUT" --alerts-dir "$REPO_ALERTS" --runbooks-dir "$REPO_RUNBOOKS" 2>&1)
   EXIT=$?
   set -e
-  if [ "$EXIT" -eq 0 ] && echo "$OUT" | grep -q "reference(s) OK"; then
+  if [ "$EXIT" -eq 0 ] && grep -q "reference(s) OK" <<< "$OUT"; then
     pass "Case 5: live docs/alerts + runbooks resolve — exit 0"
   else
     fail "Case 5: live docs/alerts + runbooks resolve — exit 0" "exit=$EXIT out=$OUT"
