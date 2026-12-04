@@ -68,7 +68,7 @@ find_go_dirs() {
 
 while IFS= read -r pkg_dir; do
   [ -z "$pkg_dir" ] && continue
-  if ! printf '%s\n' "$TRACKED" | grep -qxF "$pkg_dir"; then
+  if ! grep -qxF "$pkg_dir" <<< "$TRACKED"; then
     MISSING="${MISSING}${pkg_dir}"$'\n'
     MISSING_COUNT=$((MISSING_COUNT + 1))
   fi

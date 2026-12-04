@@ -24,7 +24,7 @@
 14. [Diagnosing Blocked-IP (SSRF Guard) Attempts](#diagnosing-blocked-ip-ssrf-guard-attempts)
 15. [Diagnosing Protocol Errors (Parse, Unknown Method, Invalid Params)](#diagnosing-protocol-errors-parse-unknown-method-invalid-params)
 16. [Detecting a Failed Scheduled Workflow (Security Scans, Stale Triage, Release, Build/Test)](#detecting-a-failed-scheduled-workflow-security-scans-stale-triage-release-buildtest)
-17. [Detecting a Broken PR-Gating Check (pull_request_target startup_failure)](#detecting-a-broken-pr-gating-check-pull_request_target-startup_failure)
+17. [Detecting a Broken PR-Gating Check (pull_request_target startup_failure)](#detecting-a-broken-pr-gating-check-pull_request_target-startup_failure), including [correlated startup_failure bursts across all pull_request_target workflows](#incident-class-correlated-startup_failure-bursts-across-all-pull_request_target-workflows)
 18. [Escalation](#escalation)
 19. [Release Rollback](release-rollback.md) (separate runbook, for a bad automated nightly/weekly release)
 
@@ -801,11 +801,15 @@ self-contained, fork-guarded check in
 `kubestellar/infra/.github/workflows/reusable-pr-verifier.yml` entirely —
 the workflow no longer has a `uses:` reference that can go missing
 upstream. Recent runs are `success`, not `startup_failure`. This section is
-kept because the failure mode below has recurred twice already
-([#567](https://github.com/kubestellar/kubestellar-mcp/issues/567),
-[#877](https://github.com/kubestellar/kubestellar-mcp/issues/877)); if
-`pr-verifier.yml` is ever changed back to call a reusable workflow, the
-same class of outage can reoccur.
+kept because two distinct failure modes produce the same `startup_failure`
+conclusion here: a repo-local one (the historical
+[#567](https://github.com/kubestellar/kubestellar-mcp/issues/567) /
+[#877](https://github.com/kubestellar/kubestellar-mcp/issues/877) class,
+recurring if `pr-verifier.yml` is ever changed back to call a reusable
+workflow) and a correlated cross-repo one (the
+[incident class](#incident-class-correlated-startup_failure-bursts-across-all-pull_request_target-workflows)
+first observed 2026-12-04). Triage must tell them apart before anything is
+changed — see "Diagnosis steps" below.
 
 **Symptom:** Every PR shows a red X on the **PR Verifier** check
 (`.github/workflows/pr-verifier.yml`), but the failure is a
@@ -815,8 +819,8 @@ fires on *every* PR (making it highly visible), yet because it fails before
 any job starts, reviewers can misread the red X as "the check ran and the
 title is wrong" when in fact the check never ran.
 
-**Root cause (of the past occurrences):** `pr-verifier.yml`'s only job
-called a reusable workflow —
+**Root cause (of the past repo-local occurrences):** `pr-verifier.yml`'s
+only job called a reusable workflow —
 `uses: kubestellar/infra/.github/workflows/reusable-pr-verifier.yml@<sha>` —
 that did not exist in `kubestellar/infra` at the pinned SHA or at `main`.
 This recurred at least twice: first reported and closed via
@@ -826,7 +830,10 @@ re-pinning the `uses:` SHA), then found broken again by the same symptom in
 re-pinning the SHA did not help because the target file still didn't exist
 at that revision in `infra`. [#923](https://github.com/kubestellar/kubestellar-mcp/pull/923)
 resolved this by dropping the reusable-workflow dependency altogether
-rather than re-pinning it again.
+rather than re-pinning it again. A second, externally caused failure mode
+produces the identical conclusion and is documented in the
+[incident class](#incident-class-correlated-startup_failure-bursts-across-all-pull_request_target-workflows)
+subsection below.
 
 ### Diagnosis steps
 
@@ -836,10 +843,17 @@ gh run view <run-id> --repo kubestellar/kubestellar-mcp --log-failed
 ```
 
 A `startup_failure` conclusion (not `failure`) with "This run likely failed
-because of a workflow file issue" means the reusable workflow reference is
-broken again — check whether
-`kubestellar/infra/.github/workflows/reusable-pr-verifier.yml` exists at the
-SHA/ref `pr-verifier.yml` currently points to.
+because of a workflow file issue" means one of two things. **First, check
+for the correlated burst class** (see
+[Incident class: correlated `startup_failure` bursts across all `pull_request_target` workflows](#incident-class-correlated-startup_failure-bursts-across-all-pull_request_target-workflows)
+below): if sibling `kubestellar/*` repositories show the same signature in
+the same window, the cause is external and no repository change is needed.
+**Only if this repository is failing alone** does the repo-local
+reusable-workflow explanation apply — but note `pr-verifier.yml` has called
+no reusable workflow since #923, so that check only applies if it has since
+been changed back; in that case check whether
+`kubestellar/infra/.github/workflows/reusable-pr-verifier.yml` exists at
+the SHA/ref `pr-verifier.yml` currently points to.
 
 ### Interim manual safeguards (if this recurs)
 
@@ -856,6 +870,133 @@ SHA/ref `pr-verifier.yml` currently points to.
    this is exactly how the #567 fix silently stopped working again. The
    more durable fix, applied in #923, is to keep the check self-contained
    instead of depending on `kubestellar/infra` at all.
+
+### Incident class: correlated `startup_failure` bursts across all `pull_request_target` workflows
+
+Added after the 2026-12-04 burst on PR
+[#1379](https://github.com/kubestellar/kubestellar-mcp/pull/1379) (see
+[#1380](https://github.com/kubestellar/kubestellar-mcp/issues/1380) for the
+finding and evidence).
+
+**Not covered by any alert in this repository.** The `notify` jobs in
+`build-test.yml`, `release.yml`, `fuzz.yml`, `codeql.yml`, `scorecard.yml`,
+and `stale.yml` gate on a `failure` conclusion of *scheduled* runs, and
+`alert-canary.yml` watches only those `notify` jobs — none of the watched
+workflows triggers on `pull_request_target` at all. A run that GitHub
+rejects before creating any job concludes `startup_failure`, not
+`failure`, so this class is invisible to every automated signal in the
+repository and is found only by looking at the Actions tab. Four workflows
+in this repository trigger on `pull_request_target`: `pr-verifier.yml`,
+`greetings.yml`, `ai-fix.yml`, and `copilot-automation.yml` (the
+`scripts/__tests__/pr-target-burst-doc-drift.test.sh` drift test pins this
+list against the actual workflow files).
+
+#### Observed instance (2026-12-04)
+
+At 03:33:29-30Z on 2026-12-04, all four `pull_request_target` workflows
+failed `startup_failure` simultaneously on PR
+[#1379](https://github.com/kubestellar/kubestellar-mcp/pull/1379)'s head
+`6d9b41a` (branch `telemetry/protocol-error-metrics-1378`):
+
+| Run | Workflow | Created | Conclusion | Jobs |
+|-----|----------|---------|------------|------|
+| [47260084130](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47260084130) | PR Verifier | 03:33:29Z | `startup_failure` | 0 |
+| [47260085580](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47260085580) | Greetings | 03:33:29Z | `startup_failure` | 0 |
+| [47260086916](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47260086916) | Copilot PR Automation | 03:33:30Z | `startup_failure` | 0 |
+| [47260088221](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47260088221) | AI Fix with Copilot | 03:33:30Z | `startup_failure` | 0 |
+
+Every `pull_request`-triggered workflow on the identical head SHA in the
+same minute was green: `build-test.yml`
+([47260083621](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47260083621)),
+`codeql.yml` (47260083485), `integration-test.yml` (47260083496),
+`dashboard-alert-lint.yml` (47260083492); `copilot-dco.yml` (47260083881)
+was skipped by its guard. All four failing runs share the burst signature:
+zero jobs (`GET /actions/runs/<id>/jobs` is empty), zero check runs, and
+404 on the run-logs endpoint — the run was rejected at parse/dispatch time,
+not at a step.
+
+Why this is external, not repo-local:
+
+- `pr-verifier.yml` has been self-contained since #923 (no `uses:` at all),
+  so the historical missing-reusable-workflow cause cannot explain its
+  `startup_failure`.
+- The `kubestellar/infra` pins used by the other three workflows
+  (`220beeeb8dae67e2fd8e89338ada8144609fc6ef`) still resolve and still
+  contain `reusable-greetings.yml`, `reusable-ai-fix.yml`, and
+  `reusable-copilot-automation.yml` with `workflow_call:` triggers
+  (verified 2026-12-04).
+- The workflow files are byte-identical to the last known-good runs:
+  `greetings.yml` last changed in `97a7d74` (#941, 2026-09-18),
+  `ai-fix.yml` and `copilot-automation.yml` in `19a108d` (#1258,
+  2026-10-11), and `pr-verifier.yml` in `b7caa1a` (#1363, 2026-11-11);
+  PR Verifier run 46406463928 (2026-11-30) and Greetings run
+  46548532340 (2026-12-01) were both `success` on those exact files.
+- Sibling repositories showed the same class in the same window, including
+  workflows with no `kubestellar/infra` pin at all: `kubestellar/docs` from
+  02:54:36Z (five workflows), `kubestellar/console` from 03:09Z through at
+  least 05:41Z (self-contained `hold-issue-guard.yml`,
+  `tier-classifier.yml`, `new-contributor-pr-gate.yml`),
+  `kubestellar/console-kb` from 02:55:46Z, and
+  `kubestellar/console-marketplace` at 04:12:39Z. No `pull_request_target`
+  run in any of the five affected repositories has succeeded since
+  2026-12-02, while `pull_request`-triggered runs stayed green throughout.
+
+The same incident class is documented for the sibling repositories in
+[console-kb PR #3966](https://github.com/kubestellar/console-kb/pull/3966)
+and [console-marketplace PR #1072](https://github.com/kubestellar/console-marketplace/pull/1072).
+
+#### Triage and response
+
+1. **Correlate across sibling repositories before changing anything.** The
+   discriminator between this external class and the repo-local classes of
+   #567/#877 (and the #940/#968 permission classes) is *same-minute
+   correlation across repositories*, not duration or recurrence count:
+
+   ```bash
+   for repo in kubestellar-mcp docs console console-kb console-marketplace homebrew-tap; do
+     gh api "repos/kubestellar/$repo/actions/runs?per_page=100" \
+       --jq '.workflow_runs[] | select(.conclusion=="startup_failure") |
+             [.name, .event, .created_at] | @tsv' | sed "s/^/$repo /"
+   done
+   ```
+
+   Two or more repositories showing `startup_failure` on
+   `pull_request_target` workflows in the same window means external:
+   **do not churn `.github/workflows/` in response** — there is nothing
+   repo-local to fix, and a repin/reguard would add real risk against a
+   transient. The repo-local startup_failure classes this repository has
+   hit before were permanent (every run for days) and repo-unique (no
+   sibling showed the same signature at the same time); a cross-repo
+   correlated burst is not that, and duration alone does not convert one
+   into the other — the 2026-12-04 window ran for hours across five
+   repositories and was still ongoing (no repository change made anywhere)
+   at the time this section was written; it is therefore not evidence of a
+   repo-local fault either way, only of an incident that outlasts a normal
+   triage session.
+2. **Verify the burst signature** on the failing runs: zero jobs, zero
+   check runs, 404 on `gh run view <run-id> --log-failed`. A run with jobs
+   and logs that failed at a step is a different problem (use the
+   scheduled-workflow section above).
+3. **Impact is limited to the privileged-trigger conveniences.** Merge
+   safety is unaffected: every merge-gating check in this repository
+   (`build-test.yml`, `codeql.yml`, `integration-test.yml`,
+   `dashboard-alert-lint.yml`) runs on the `pull_request` event and was
+   green on the affected head SHA. What is lost during a burst is the PR
+   title-format gate's enforcement, the greeting comment on new PRs, and
+   the Copilot PR-automation/ai-fix conveniences; the manual safeguards
+   above cover the title gate, and the others re-run on the next matching
+   PR event after the transient clears.
+4. **Escalate as repo-local only if the sibling check is clean** and the
+   same workflows keep failing `startup_failure` on later, different PRs
+   while `pull_request`-triggered workflows stay green — then re-triage
+   from the #567/#877 playbook (check that any `uses:` pin resolves and the
+   caller file parses), or the #940/#968 playbook if the failure follows a
+   permissions change.
+5. If bursts recur at a rate that materially delays PR processing, an
+   automated `startup_failure` detector would need a new workflow or an
+   arm in an existing `.github/workflows/` monitor — both need the
+   `workflows` permission to land, so park that with an issue rather than
+   a direct edit.
 
 ## Escalation
 

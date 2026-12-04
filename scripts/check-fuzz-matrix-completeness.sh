@@ -68,7 +68,7 @@ find_fuzz_targets() {
 
 while IFS= read -r target; do
   [ -z "$target" ] && continue
-  if ! printf '%s\n' "$WIRED" | grep -qxF "$target"; then
+  if ! grep -qxF "$target" <<< "$WIRED"; then
     MISSING="${MISSING}${target}"$'\n'
     MISSING_COUNT=$((MISSING_COUNT + 1))
   fi
