@@ -1,33 +1,236 @@
-# Changelog
-
-All notable changes to this project will be documented in this file.
-
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-This changelog focuses on stable operator-facing releases. Nightly prereleases remain available in [GitHub Releases](https://github.com/kubestellar/kubestellar-mcp/releases).
-
 ## [Unreleased]
 
-### Added
-- Added formal SLO 6 (GitOps Sync Reliability) and SLO 7 (Multi-Cluster Fan-Out Reliability) definitions to `docs/slo.md`, tying the existing `MCPServerHighGitOpsSyncFailureRate` and `MCPServerHighMulticlusterOperationFailureRate` alerts to error budgets instead of a general operational threshold.
-- Added `trace_id`/`span_id` fields to the tool-call structured log lines in `pkg/mcp/rpcloop.InstrumentToolCall`, so an operator who wires a real `TracerProvider` can correlate these logs with the matching exported span.
-- Added a dedicated `blocked_ip` `error_kind` label value: Helm and GitOps SSRF rejections (`pkg/security/netguard.ErrBlockedIP`) are now classified by `pkg/metrics.ClassifyError` instead of falling into the generic `unknown` bucket, so `mcpserver_tool_errors_total{error_kind="blocked_ip"}` surfaces the rate of blocked outbound-URL attempts.
-- Added `--metrics-addr` and a `/metrics` endpoint to `kubestellar-deploy`, matching `kubestellar-ops`; see `docs/slo.md` and `docs/alerts/README.md` for the shared-registry scraping guidance this requires.
-- Added `commands/TEMPLATE.md` to standardize future command reference documentation.
-- Added operator documentation for multi-client MCP setup, `kubestellar-deploy` CLI usage, architecture, troubleshooting, environment variables, and integration testing.
-- Added broader unit test coverage and ratcheted the repository coverage threshold.
-- Added envtest integration coverage for `pkg/deploy/mcp/gitops`'s `sync_from_git`/`reconcile`/`preview_changes` tools, exercising the real `gitops.Syncer` apply path against a live apiserver via a local `file://` git source.
+## [v0.9.25] - 2026-11-23
 
 ### Changed
-- Switched API discovery from static GVR maps to dynamic discovery and synced CI workflows from `kubestellar/infra`.
-- Introduced the `pkg/mcp/server/handlers` leaf package (`Deps`, `ToolHandler`, `Registry`); ops tool handlers now receive `*handlers.Deps` instead of `*server.Server`, unblocking per-domain sub-packages (#1002).
+- Dependency updates only: `sigs.k8s.io/controller-runtime` 0.25.2 to 0.25.3 (#1372) and the `golang` Docker builder image (#1373).
+
+## [v0.9.24] - 2026-11-16
+
+### Changed
+- Dependency updates only: `alpine` base image (#1371), `docker/login-action` (#1370), `sigstore/cosign-installer` (#1369), and the `codeql-action` group (#1368).
+
+## [v0.9.23] - 2026-11-11
+
+### Added
+- Added `timeout-minutes` to 22 jobs across 13 workflows so a hung job fails instead of running to the 360-minute default (#1363).
+- Added advisory shellcheck lint for `scripts/*.sh`, jscpd duplication-check, and the fuzz-matrix completeness check to `build-test` (#1358).
 
 ### Fixed
-- Fixed apply-method handling, resource kind handling, path traversal checks, and the `tempDir` leak.
-- Fixed nil panics in `scaleApp` and `findAppInCluster`, plus cluster discovery source handling.
-- Fixed a goroutine and `signal.Notify` registration leak in the `--mcp-server` entry points of `kubestellar-ops` and `kubestellar-deploy` when the server stops without a signal.
+- Fixed Go toolchain to 1.27.4 to resolve GO-2026-6859, and bumped the Dockerfile builder image to `golang:1.27.4-alpine` (#1365, #1367).
+- Fixed GoReleaser to release the calculated tag instead of selecting a nightly tag during a stable release (root cause documented in `runbooks/release-rollback.md`).
+- Fixed CI to enable the Go build cache in the integration-test workflow (#1361).
+
+## [v0.9.22] - 2026-11-07
+
+### Added
+- Added an actionlint gate for `.github/workflows/` and a jscpd duplication-check configuration plus `make` target (#1323).
+
+### Changed
+- Deduplicated cluster+namespace+client bootstrap across diagnostics/RBAC/workloads handlers (#1336) and locked in stale Go coverage-ratchet floors (#1350).
+
+### Fixed
+- Fixed `golang.org/x/net` to v0.62.0 for GO-2026-6866 and GO-2026-6860 (#1344).
+
+## [v0.9.21] - 2026-10-31
+
+### Changed
+- Deduplicated cluster/namespace argument extraction across pod-listing diagnostics handlers (#1342), the Node Versions table between upgrades status.go and version.go (#1339), and pod namespace/name tool-schema literals into protocol helpers (#1337).
+
+### Fixed
+- Fixed Codecov coverage upload to use OIDC (#1333).
+
+## [v0.9.20] - 2026-10-23
+
+### Added
+- Added envtest integration coverage exercising the real multicluster ClientManager/Executor fan-out (#1316).
+
+### Changed
+- Deduplicated event-listing client+ListOptions boilerplate across diagnostics and workloads (#1329), upgrades-handler client creation (#1327), not-found/failed result classification across kubectl and labels (#1322), and Helm release-resolution and result-aggregation logic (#1318).
+- Stopped the signal-notification and shutdown goroutine when the MCP server stops without a signal (leak fix in both `--mcp-server` entry points) (#1313).
+
+### Fixed
+- Fixed Go toolchain to 1.27.3 for the compromised-intermediate-cert distrust (GO-2026-6809) (#1320).
+- Fixed jscpd to a pinned version in the duplication-check target (#1324).
+
+## [v0.9.19] - 2026-10-17
+
+### Changed
+- Refactored the labels handlers to extract shared orchestration and kind-dispatch (#1299), kustomize apply/delete to a shared `handleKustomizeOperation` (#1294), and RBAC `audit_kubeconfig` to the `handlers.Deps` seam (#1292).
+- Refreshed the stale ROADMAP.md technical-debt checklist (#1301), added package-level doc comments to `multicluster` and `mcp/server` (#1290), and bumped stale coverage floors (#1297).
+
+### Fixed
+- Fixed missing namespace guardrail in helm/OLM upgrade-check tools (#1296) and bumped the Go toolchain to 1.27.2 for stdlib CVEs (#1287).
+
+## [v0.9.18] - 2026-10-11
+
+### Added
+- Added formal SLO 6 (GitOps Sync Reliability) and SLO 7 (Multi-Cluster Fan-Out Reliability) definitions to `docs/slo.md`, tying the existing `MCPServerHighGitOpsSyncFailureRate` and `MCPServerHighMulticlusterOperationFailureRate` alerts to error budgets instead of a general operational threshold (#1233).
+- Added a dedicated `blocked_ip` `error_kind` label value: Helm and GitOps SSRF rejections (`pkg/security/netguard.ErrBlockedIP`) are now classified by `pkg/metrics.ClassifyError` instead of falling into the generic `unknown` bucket, so `mcpserver_tool_errors_total{error_kind="blocked_ip"}` surfaces the rate of blocked outbound-URL attempts (#1151).
+- Added a fuzz target for the `pkg/security/netguard` SSRF predicate (#1235) and a notify alert plus alert-canary workflow for fuzz failures (#1248).
+
+### Changed
+- Unified `ClusterInfo` discovery across `pkg/cluster` and `pkg/multicluster` (#1244) and delegated Helm identifier validation to `sanitize.ValidateK8sName` (#1252).
+- Documented the fuzz.yml scheduled-run and notify-job alerting gaps in the operations runbook (#1242, #1246).
+
+### Fixed
+- Fixed silent per-cluster executor failures in the multicluster path to log via klog (#1250).
+
+## [v0.9.17] - 2026-10-04
+
+### Added
+- Added `trace_id`/`span_id` fields to the tool-call structured log lines in `pkg/mcp/rpcloop.InstrumentToolCall`, so an operator who wires a real `TracerProvider` can correlate these logs with the matching exported span (#1123).
+- Added envtest integration coverage for `pkg/deploy/mcp/gitops`'s `sync_from_git`/`reconcile`/`preview_changes` tools, exercising the real `gitops.Syncer` apply path against a live apiserver via a local `file://` git source (#1126), and for `audit_kubeconfig`/`find_resource_owners` (#1129).
+
+### Changed
+- Removed the dead Bar/MultiBar progress-bar code in favor of the LiveBar implementation (#1122).
+
+### Fixed
+- Fixed a build break on main introduced by #1110 (#1120).
+- Fixed the sensitive-kinds blocklist to also cover ValidatingAdmissionPolicy/Binding (#1116) and MutatingAdmissionPolicy/Binding (#1119) in the kubectl tools.
+
+## [v0.9.16] - 2026-09-26
+
+### Added
+- Added `--metrics-addr` and a `/metrics` endpoint to `kubestellar-deploy`, matching `kubestellar-ops`; see `docs/slo.md` and `docs/alerts/README.md` for the shared-registry scraping guidance this requires (#1026).
+
+### Changed
+- Introduced the `pkg/mcp/server/handlers` leaf package (`Deps`, `ToolHandler`, `Registry`); ops tool handlers now receive `*handlers.Deps` instead of `*server.Server`, unblocking per-domain sub-packages (#1002, #1009).
+- Unified `ToolDef` into the shared `pkg/deploy/mcp/tooldef` leaf package (#1001, #1008) and retired the root compatibility scaffolding after domain extraction (#997, #1007).
+
+### Fixed
+- Fixed the `mcpserver_active_clusters` gauge update dropped from `executeAll` (#1011), the `--help` chaining in the Homebrew brews test template (#1003), the `inputs.tag` pass-through in the publish-mcp-registry workflow (#1013), and a script-injection vector in fuzz.yml dispatch input handling (#1006).
+
+## [v0.9.15] - 2026-09-20
 
 ### Security
-- Pinned workflow references, removed `secrets:inherit`, and added fork guards for workflow execution.
+- Fixed host-file exfiltration via symlinks in `pkg/gitops` `ReadFromPath`: symlinked paths are now skipped (#946).
+
+### Fixed
+- Fixed cluster discovery to log skipped clusters in `multicluster.DiscoverClusters` instead of failing silently (#944), an invalid pinned SHA for `anchore/sbom-action` in the release workflow (#935), greetings-workflow startup failures (#936, #941), and release-alert label auto-creation (#939).
+
+## [v0.9.14] - 2026-09-13
+
+### Added
+- Added OpenTelemetry tracing to the MCP tool-dispatch path (#708), `scripts/check-go-coverage-ratchet.sh` as a per-package enforcer (#864), and `scripts/check-go-ratchet-completeness.sh` with tests (#853).
+
+### Changed
+- Documented manual detection steps for silently-failed release runs and scheduled-workflow-failure detection in `runbooks/release-rollback.md` (#772, #770), an Operations pointer section in README and docs/index (#768), and repointed stale tracker references in the runbooks (#784, #852).
+
+## [v0.9.13] - 2026-09-06
+
+### Changed
+- Refactored the labels handlers' shared orchestration and expanded test coverage across handler error branches (#764-#774).
+
+## [v0.9.12] - 2026-08-30
+
+### Fixed
+- Fixed `applyManifestDynamic` to accumulate all results on multi-document validation failure instead of stopping at the first (#628), and resolved the Build and Test lint job failure (#621).
+
+## [v0.9.11] - 2026-08-22
+
+### Changed
+- Added coverage for `watchUpgrade` error paths (#581) and previously uncovered helper functions (#579).
+
+## [v0.9.10] - 2026-08-15
+
+### Security
+- Fixed Go 1.26.6 upgrade for GO-2026-6089/6090/6091/6218 in both `go.mod` (#573) and the Dockerfile builder image (#575).
+
+## [v0.9.9] - 2026-08-08
+
+### Security
+- Hardened the Helm chart ref against path traversal and flag injection, blocked Secrets in `add_labels`/`remove_labels` (#564), blocked system-Namespace deletes via `kubectl_delete` (#562), and enforced `deploy_app` manifest validation (#558).
+
+### Fixed
+- Fixed the PR verifier reusable workflow (#568).
+
+## [v0.9.8] - 2026-07-27
+
+### Changed
+- Dependency updates only (`k8s.io/cli-runtime`, `codeql-action` group, `docker/login-action`, `actions/checkout`).
+
+## [v0.9.7] - 2026-07-24
+
+### Security
+- Fixed `golang.org/x/text` to v0.39.0 (GO-2026-5970) (#549).
+
+### Changed
+- Added tests covering gitops constructors and `ReadFromGit` validation (#547).
+
+## [v0.9.6] - 2026-07-18
+
+### Changed
+- Expanded unit-test coverage across the app/dispatch/multicluster handler surface (fan-out, patch paths, log aggregation, capability matching) (#534-#542).
+
+## [v0.9.5] - 2026-07-10
+
+### Added
+- Added OpenCode integration support to the client docs (#491).
+
+### Security
+- Fixed sensitive-kind and namespace validation enforcement in `kustomize_apply`/`kustomize_delete` (#492), and bumped Go to 1.26.5 for GO-2026-5856 (CVE-2026-42505) (#487).
+
+### Changed
+- Hardened workflow token permissions to job-level scopes (#472-#485) and added fork guards to `copilot-automation.yml` and `greetings.yml` (#479).
+
+### Fixed
+- Fixed CodeQL to run on all commits via `workflow_dispatch` (#501, #498) and resolved the Copilot PR Automation startup failure (#483).
+
+## [v0.9.4] - 2026-07-04
+
+### Changed
+- Added top-level read-only permissions across workflows (#436, #433), inline fixes for the greetings and CodeQL jobs (#427, #429), `go mod tidy` before the CodeQL build step (#427), and the `go.mod` go-directive update the release workflow requires (#431).
+- Added tests for the sensitiveKinds blocklist in kubectl tools (#390) and the RFC 1123 namespace validation behavior change (#384).
+
+### Fixed
+- Fixed the remaining unpinned `@main` workflow references to SHAs (#419), the codecov-action SHA and go.mod format (#422), and removed an invalid bare `read-all` from permissions blocks (#438).
+
+## [v0.9.3] - 2026-06-27
+
+### Security
+- Fixed namespace arguments to prevent prompt injection (#377, #379): `ValidateNamespace` now uses an RFC 1123 allowlist regex instead of a blocklist (#383).
+- Fixed MCP tool inputs to be validated before Kubernetes API calls (#378) and cluster names sanitized before AI prompt use (#370).
+
+### Changed
+- Added `server.json` schema validation to CI (#372), explicit token permissions to workflows (#374), and expanded protocol-layer and RBAC-handler test coverage (#357, #363).
+
+## [v0.9.2] - 2026-06-20
+
+### Changed
+- Synced workflows from `kubestellar/infra` (#295, #333), added a fork guard to the `ai-fix.yml` `pull_request_target` (#323) and `copilot-automation` (#330), removed the unused PR verifier workflow (#331), and fixed the Homebrew formula test blocks to use `bin/"name"` syntax (#322).
+- Updated the README console card count from 160+ to 300+ (#18719).
+
+## [v0.9.1] - 2026-06-11
+
+### Added
+- Added MCP Registry submission infrastructure (`server.json`, publish workflow) (#279) with comprehensive registry validation tests (#274).
+
+### Security
+- Fixed Helm `release_name`/`namespace` against DNS label rules to prevent flag injection (#269, #270), `--set` keys/values and cluster names against injection (#288, #289, #290), and cluster-name validation in kustomize tools (#293, #294).
+- Fixed DNS-rebinding TOCTOU gaps in the Helm SSRF protection (#278) and the GitOps repo URL validation (#277).
+- Upgraded the Dockerfile base from Alpine 3.20 (EOL Apr 2026) to Alpine 3.22 (#285).
+
+### Changed
+- Extracted the upgrade tools into `pkg/mcp/tools/upgrades` (#262), shared MCP protocol types into `pkg/mcp/protocol` (#261), and co-located tool schemas with implementations via the registry pattern (#256); added unit tests for the tool registry and policy/RBAC/upgrade tools (#258, #254, #273).
+
+### Fixed
+- Fixed the PR Verifier and Copilot PR Automation workflows (#292), scorecard.yml permissions (#264), golangci-lint errcheck/staticcheck failures (#282), test assertions aligned to current behavior (#286), and the re-exported `MCPVersion` constant (#281).
+
+## [v0.9.0] - 2026-06-08
+
+### Security
+- Upgraded Go to 1.26.4 for CVE-2026-32283 (TLS DoS) and CVE-2026-42507 (textproto injection) (#188).
+- Blocked the `file://` and other unsafe schemes in Helm `--repo` URLs to prevent SSRF and local file disclosure (#184, #204), and blocked the HTTP scheme in GitOps repo URL validation.
+- Pinned workflow references, removed `secrets:inherit`, and added fork guards for workflow execution (#129, #138).
+
+### Added
+- Added ROADMAP.md (#182), SECURITY.md (#165), CHANGELOG.md (#166), `commands/TEMPLATE.md` (#158), architecture docs (#96), multi-client MCP setup docs for VS Code/Cursor/Windsurf/generic clients (#128, #131), a README troubleshooting section (#132), `kubestellar-deploy` CLI usage documentation (#146), Homebrew availability guidance for former kubectl-claude users (#143), and integration-test guidance in CONTRIBUTING.md (#117).
+- Added a coverage threshold gate to the CI pipeline (#113) and ratcheted the coverage threshold.
+
+### Changed
+- Switched API discovery from static GVR maps to dynamic discovery (#136) and synced CI workflows from `kubestellar/infra` (#106).
+- Fixed apply-method handling, resource kind handling, path traversal checks, and the `tempDir` leak (#156); nil panics in `scaleApp` and bounded goroutine fan-out (#155); the nil pointer panic in `findAppInCluster` (#134); cluster discovery source handling (#135); and `syncResource` dry-run to detect unchanged resources (#168).
 
 ## [v0.8.21] - 2026-05-31
 
@@ -275,7 +478,33 @@ This changelog focuses on stable operator-facing releases. Nightly prereleases r
 ### Removed
 - Removed the image-scanning workflow that did not apply to the CLI binary release flow.
 
-[Unreleased]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.8.21...HEAD
+[Unreleased]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.25...HEAD
+[v0.9.0]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.8.21...v0.9.0
+[v0.9.1]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.0...v0.9.1
+[v0.9.2]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.1...v0.9.2
+[v0.9.3]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.2...v0.9.3
+[v0.9.4]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.3...v0.9.4
+[v0.9.5]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.4...v0.9.5
+[v0.9.6]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.5...v0.9.6
+[v0.9.7]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.6...v0.9.7
+[v0.9.8]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.7...v0.9.8
+[v0.9.9]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.8...v0.9.9
+[v0.9.10]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.9...v0.9.10
+[v0.9.11]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.10...v0.9.11
+[v0.9.12]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.11...v0.9.12
+[v0.9.13]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.12...v0.9.13
+[v0.9.14]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.13...v0.9.14
+[v0.9.15]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.14...v0.9.15
+[v0.9.16]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.15...v0.9.16
+[v0.9.17]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.16...v0.9.17
+[v0.9.18]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.17...v0.9.18
+[v0.9.19]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.18...v0.9.19
+[v0.9.20]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.19...v0.9.20
+[v0.9.21]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.20...v0.9.21
+[v0.9.22]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.21...v0.9.22
+[v0.9.23]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.22...v0.9.23
+[v0.9.24]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.23...v0.9.24
+[v0.9.25]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.24...v0.9.25
 [v0.8.21]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.8.20...v0.8.21
 [v0.8.20]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.8.19...v0.8.20
 [v0.8.19]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.8.18...v0.8.19
