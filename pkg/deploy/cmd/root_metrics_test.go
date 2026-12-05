@@ -284,8 +284,11 @@ func TestDeployRootCommandRunE_RegistersSIGPIPEForEpipeDelivery(t *testing.T) {
 // goroutine: a registered-but-never-drained channel still delivers the
 // first EPIPE as an error, but once its single buffered slot fills,
 // subsequent deliveries are dropped and the default death-on-EPIPE
-// behavior silently returns mid-loop. Proves the goroutine is alive and
-// consuming deliveries, not merely registered.
+// behavior silently returns mid-loop. The test fills the channel's single
+// buffered slot and then requires a second send to eventually succeed -
+// only a live drain goroutine consuming the buffered delivery frees the
+// slot. A lone send into the empty channel would succeed with the
+// goroutine deleted, passing the test vacuously.
 func TestDeployRootCommandRunE_DrainsSIGPIPEChannel(t *testing.T) {
 	oldMCPServer, oldMetricsAddr := mcpServer, metricsAddr
 	oldRunMCPServer, oldSignalNotify, oldSignalStop := runMCPServer, signalNotify, signalStop
@@ -316,6 +319,17 @@ func TestDeployRootCommandRunE_DrainsSIGPIPEChannel(t *testing.T) {
 	require.NoError(t, cmd.RunE(cmd, nil))
 
 	require.NotNil(t, pipeCh, "expected a dedicated SIGPIPE channel to be registered")
+	// The channel is buffered (capacity 1). Fill its single slot first: a
+	// send into the empty channel succeeds even with the drain goroutine
+	// deleted, so only the second send proves anything. The drain goroutine
+	// must consume the buffered delivery for a second send to eventually
+	// succeed; if nothing drains, the channel stays full and the poll below
+	// times out.
+	select {
+	case pipeCh <- syscall.SIGPIPE:
+	default:
+		t.Fatal("sanity: first send into the empty buffered channel must not block")
+	}
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		select {
