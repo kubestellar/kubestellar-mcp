@@ -145,6 +145,21 @@ Alert rules aligned with the SLOs in [`../slo.md`](../slo.md):
   no registered tool (client/registry version skew, or an LLM-driven
   client hallucinating a tool name), which is similarly invisible to the
   tool-call counters.
+- `MCPServerResponseWriteFailures` - at least one JSON-RPC response
+  failed to write to the stdio transport in the last 15m
+  (`mcpserver_response_write_failures_total`, counted by
+  `rpcloop.SendResponse` itself, the single shared write point in both
+  binaries). Like `MCPServerProtocolErrors` it fires on any non-zero
+  count, but for the
+  mirror-image reason: these requests *did* reach tool dispatch and
+  completed successfully, so `mcpserver_tool_calls_total` keeps
+  recording `status="success"` while every response is lost - a server
+  whose stdio client exited (closed pipe / EPIPE, often under a
+  supervisor that only restarts on process exit) looks perfectly healthy
+  in every other `mcpserver_*` series. The failure mode is "the client
+  is gone", not "N% of calls failed", so a ratio threshold would be the
+  wrong shape; see `runbooks/mcp-server-operations.md` for triage
+  (issue #1425).
 - `MCPServerHighExecFanoutFailureRate` — per-cluster failure rate of the
   exec-based fan-out tools (`mcpserver_exec_fanout_total{status="error"}`,
   recorded by `pkg/deploy/mcp/helm`'s `aggregateHelmResults` and

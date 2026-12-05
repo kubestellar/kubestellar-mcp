@@ -2,11 +2,16 @@ package server
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"strings"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
+	"github.com/stretchr/testify/assert"
 	"k8s.io/klog/v2"
+
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 )
 
 // TestServerSendMarshalError covers the json.Marshal error branch in
@@ -93,3 +98,36 @@ func TestServerSendHappyPathWritesNewlineDelimitedJSON(t *testing.T) {
 		t.Errorf("missing result field: %q", line)
 	}
 }
+
+// TestServerSendWriteFailureRecordsMetric covers the write-failure path of
+// (*Server).send end to end: the counting itself lives in
+// rpcloop.SendResponse (kubestellar-mcp#1425), and this test pins that the
+// server's own send helper - the write wire point every ops-server
+// response goes through, including handler replies written directly rather
+// than returned to the Loop - still lands in the counter when the
+// transport is broken. A dead client otherwise left this server reporting
+// status="success" for every tool call in mcpserver_tool_calls_total
+// while losing each response.
+func TestServerSendWriteFailureRecordsMetric(t *testing.T) {
+	// A writer that always fails, standing in for the broken transport.
+	s := &Server{writer: failingWriter{err: errors.New("broken pipe")}}
+
+	before := testutil.ToFloat64(metrics.ResponseWriteFailuresTotal)
+
+	s.send(Response{
+		JSONRPC: "2.0",
+		ID:      1,
+		Result:  map[string]string{"ok": "yes"},
+	})
+
+	after := testutil.ToFloat64(metrics.ResponseWriteFailuresTotal)
+	assert.Equal(t, before+1, after, "a failed response write must record exactly one increment")
+}
+
+// failingWriter is an io.Writer whose Write always fails. It mirrors
+// pkg/mcp/rpcloop's test stub for the same condition; it is defined once
+// here because the server package writes responses through its own send
+// helper rather than the Loop's.
+type failingWriter struct{ err error }
+
+func (w failingWriter) Write(_ []byte) (int, error) { return 0, w.err }
