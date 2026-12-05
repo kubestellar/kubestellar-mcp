@@ -290,6 +290,126 @@ func TestExecutorExecuteOnSelectedBoundsConcurrency(t *testing.T) {
 	}
 }
 
+// TestExecutorExecuteOnSelectedUpdatesActiveClusters guards the
+// explicit-cluster fan-out leg's gauge publication (kubestellar-mcp#1422):
+// ExecuteOnSelected must publish the discovered reachable-cluster count to
+// mcpserver_active_clusters, so a session whose traffic is entirely
+// explicit-cluster (deploy_app/helm/kustomize/gitops/labels with a clusters
+// list, the pin-everything operating mode) keeps the gauge current instead
+// of leaving it at whatever the last all-clusters fan-out recorded. Without
+// this wire point a real all-clusters-lost event observed only through
+// explicit-cluster calls leaves the gauge at its stale non-zero value and
+// MCPServerActiveClustersDroppedToZero stays silent.
+func TestExecutorExecuteOnSelectedUpdatesActiveClusters(t *testing.T) {
+	// Seed a stale prior value, as a real earlier all-clusters call would
+	// have left (mirroring TestExecutorExecuteAllRecordsZeroActiveClusters
+	// OnEmptyDiscovery's seeding of the opposite direction).
+	metrics.SetActiveClusters(3)
+
+	manager := newTestManager(t, []string{"alpha", "beta"})
+	executor := NewExecutor(manager)
+
+	if _, err := executor.ExecuteOnSelected(context.Background(), []string{"alpha"}, func(ctx context.Context, client *kubernetes.Clientset, clusterName string) (interface{}, error) {
+		return "ok", nil
+	}); err != nil {
+		t.Fatalf("ExecuteOnSelected() error = %v", err)
+	}
+
+	if got := testutil.ToFloat64(metrics.ActiveClusters); got != 2 {
+		t.Errorf("mcpserver_active_clusters = %v after ExecuteOnSelected, want 2 (the discovered count, not the selected-list length)", got)
+	}
+}
+
+// TestExecutorExecuteOnSelectedPublishesDiscoveredCountNotSelectionLength
+// guards which number the explicit-cluster leg publishes: the gauge's
+// documented meaning is the reachable-cluster count from discovery, so an
+// operator selecting 1 of 5 discovered clusters must still see 5 - a
+// caller-supplied list length would make the gauge flap with every
+// selection rather than track reachability.
+func TestExecutorExecuteOnSelectedPublishesDiscoveredCountNotSelectionLength(t *testing.T) {
+	manager := newTestManager(t, []string{"alpha", "beta", "gamma", "delta", "epsilon"})
+	executor := NewExecutor(manager)
+
+	if _, err := executor.ExecuteOnSelected(context.Background(), []string{"alpha"}, func(ctx context.Context, client *kubernetes.Clientset, clusterName string) (interface{}, error) {
+		return "ok", nil
+	}); err != nil {
+		t.Fatalf("ExecuteOnSelected() error = %v", err)
+	}
+
+	if got := testutil.ToFloat64(metrics.ActiveClusters); got != 5 {
+		t.Errorf("mcpserver_active_clusters = %v, want 5 (discovered count) even though only 1 cluster was selected", got)
+	}
+}
+
+// TestExecutorExecuteOnSelectedRecordsZeroOnEmptyDiscovery covers the #888
+// all-clusters-lost shape through the explicit-cluster wire point: a fan-out
+// call against a kubeconfig whose discovery yields zero clusters must drive
+// the gauge to 0 even when the caller selected specific names, so
+// MCPServerActiveClustersDroppedToZero can fire from this path too.
+func TestExecutorExecuteOnSelectedRecordsZeroOnEmptyDiscovery(t *testing.T) {
+	metrics.SetActiveClusters(3)
+
+	manager := &ClientManager{clients: map[string]*kubernetes.Clientset{}}
+	executor := NewExecutor(manager)
+
+	if _, err := executor.ExecuteOnSelected(context.Background(), []string{"alpha"}, func(ctx context.Context, client *kubernetes.Clientset, clusterName string) (interface{}, error) {
+		t.Fatal("fn should not run when discovery finds no clusters")
+		return nil, nil
+	}); err != nil {
+		t.Fatalf("ExecuteOnSelected() error = %v", err)
+	}
+
+	if got := testutil.ToFloat64(metrics.ActiveClusters); got != 0 {
+		t.Errorf("mcpserver_active_clusters = %v, want 0 after empty discovery via ExecuteOnSelected", got)
+	}
+}
+
+// TestExecutorExecuteSingleUpdatesActiveClusters guards the single-cluster
+// leg (Execute with an explicit clusterName, e.g. list_cluster_capabilities
+// with cluster set): it must publish the discovered count too, so a session
+// that only ever names one cluster still refreshes the gauge.
+func TestExecutorExecuteSingleUpdatesActiveClusters(t *testing.T) {
+	metrics.SetActiveClusters(7)
+
+	manager := newTestManager(t, []string{"alpha", "beta", "gamma"})
+	executor := NewExecutor(manager)
+
+	if _, err := executor.Execute(context.Background(), "alpha", func(ctx context.Context, client *kubernetes.Clientset, clusterName string) (interface{}, error) {
+		return "ok", nil
+	}); err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+
+	if got := testutil.ToFloat64(metrics.ActiveClusters); got != 3 {
+		t.Errorf("mcpserver_active_clusters = %v after single-cluster Execute, want 3 (the discovered count)", got)
+	}
+}
+
+// TestExecutorDiscoveryErrorLeavesGaugeUnchanged guards the failure arm of
+// the new publication points: when DiscoverClusters itself errors, the
+// gauge must keep its last value rather than being overwritten (there is no
+// new observation to publish), matching executeAll's pre-existing
+// error-return behavior.
+func TestExecutorDiscoveryErrorLeavesGaugeUnchanged(t *testing.T) {
+	metrics.SetActiveClusters(4)
+
+	// A manager whose kubeconfig path cannot be loaded makes
+	// DiscoverClusters fail before returning any cluster set.
+	manager := &ClientManager{kubeconfig: "/does/not/exist"}
+	executor := NewExecutor(manager)
+
+	if _, err := executor.ExecuteOnSelected(context.Background(), []string{"alpha"}, func(ctx context.Context, client *kubernetes.Clientset, clusterName string) (interface{}, error) {
+		t.Fatal("fn should not run when discovery errors")
+		return nil, nil
+	}); err != nil {
+		t.Fatalf("ExecuteOnSelected() error = %v", err)
+	}
+
+	if got := testutil.ToFloat64(metrics.ActiveClusters); got != 4 {
+		t.Errorf("mcpserver_active_clusters = %v, want 4 (unchanged) when discovery errors", got)
+	}
+}
+
 func newTestManager(t *testing.T, clusters []string) *ClientManager {
 	t.Helper()
 

@@ -50,8 +50,35 @@ func (e *Executor) Execute(ctx context.Context, clusterName string, fn ExecuteFu
 	return e.executeAll(ctx, fn)
 }
 
+// publishDiscoveredClusterCount records the reachable-cluster count behind
+// mcpserver_active_clusters from the discovery result itself. It is the
+// single gauge-publishing wire point for this package: every executor entry
+// that resolves cluster names against discovery calls it, so a session whose
+// traffic is entirely explicit-cluster (ExecuteOnSelected / executeSingle -
+// the pin-everything operating mode the helm/kustomize/gitops tools are built
+// around) keeps the gauge fresh instead of leaving it at whatever the last
+// all-clusters fan-out recorded. Publishing the discovery count, not the
+// selected-list length, preserves the gauge's documented meaning ("Number of
+// clusters reachable in the most recent multi-cluster discovery", see
+// pkg/metrics) and keeps the label space untouched (no label at all).
+// Every outcome is recorded, including zero, so a genuine all-clusters-lost
+// event is reflected regardless of which entry point observed it
+// (kubestellar-mcp#888, #1422).
+func (e *Executor) publishDiscoveredClusterCount(clusters []ClusterInfo) {
+	metrics.SetActiveClusters(len(clusters))
+}
+
 // executeSingle runs the operation on a single cluster
 func (e *Executor) executeSingle(ctx context.Context, clusterName string, fn ExecuteFunc) ([]ClusterResult, error) {
+	// An explicit single-cluster call still observes the reachable-cluster
+	// set: GetClient resolves the name against the same kubeconfig-backed
+	// discovery the all-clusters fan-out uses, so publishing the discovered
+	// count here keeps mcpserver_active_clusters current for sessions that
+	// never issue an all-clusters call (kubestellar-mcp#1422).
+	if clusters, err := e.manager.DiscoverClusters(); err == nil {
+		e.publishDiscoveredClusterCount(clusters)
+	}
+
 	client, err := e.manager.GetClient(clusterName)
 	if err != nil {
 		klog.ErrorS(err, "multicluster operation failed to get client", "cluster", clusterName)
@@ -86,7 +113,7 @@ func (e *Executor) executeAll(ctx context.Context, fn ExecuteFunc) ([]ClusterRes
 	// Record every discovery outcome, including zero, so
 	// mcpserver_active_clusters reflects a genuine all-clusters-lost event
 	// instead of only ever being set on a non-empty result.
-	metrics.SetActiveClusters(len(clusters))
+	e.publishDiscoveredClusterCount(clusters)
 
 	clusterNames := make([]string, 0, len(clusters))
 	for _, cluster := range clusters {
@@ -98,6 +125,16 @@ func (e *Executor) executeAll(ctx context.Context, fn ExecuteFunc) ([]ClusterRes
 
 // ExecuteOnSelected runs the operation on selected clusters
 func (e *Executor) ExecuteOnSelected(ctx context.Context, clusterNames []string, fn ExecuteFunc) ([]ClusterResult, error) {
+	// The selected list is caller-supplied and may name clusters that no
+	// longer resolve, so the gauge publishes the discovered count (see
+	// publishDiscoveredClusterCount), not len(clusterNames): the same
+	// discovery the all-clusters leg runs, consulted on every explicit-
+	// cluster fan-out so the reachable-cluster count stays current for
+	// sessions that never issue an all-clusters call (kubestellar-mcp#1422).
+	if clusters, err := e.manager.DiscoverClusters(); err == nil {
+		e.publishDiscoveredClusterCount(clusters)
+	}
+
 	return e.executeAcrossClusters(ctx, clusterNames, fn), nil
 }
 
