@@ -28,6 +28,7 @@ Overview of MCP tool-dispatch traffic for the metrics defined in
 - `mcpserver_exec_fanout_total` — per-cluster outcomes of the exec-based fan-out tools (`helm`/`kustomize` domains, `kubestellar-deploy` only, see `pkg/deploy/mcp/helm` and `pkg/deploy/mcp/kustomize`)
 - `mcpserver_exec_fanout_duration_seconds` — per-cluster exec fan-out latency p50/p95/p99 (`kubestellar-deploy` only, same scope as `mcpserver_exec_fanout_total`)
 - `mcpserver_protocol_errors_total` - JSON-RPC protocol errors replied before tool dispatch, by closed `kind` (`parse_error`/`unknown_method`/`invalid_params`/`unknown_tool`); these never reach `mcpserver_tool_calls_total`, so this panel is the only metrics-visible trace of a client that is connected but cannot make a single valid request
+- `mcpserver_response_write_failures_total` - JSON-RPC responses that failed to write to the stdio transport (closed pipe after the client exited, EPIPE), counted by `rpcloop.SendResponse` itself, the single shared write point in both binaries; a broken transport leaves every `mcpserver_tool_*` series reporting success while each response is lost, so this panel is the only metrics-visible trace of a server whose client is gone (issue #1425)
 
 Import via Grafana's "Import dashboard" flow (paste JSON or upload the file)
 and select a Prometheus datasource that scrapes the MCP server's `/metrics`

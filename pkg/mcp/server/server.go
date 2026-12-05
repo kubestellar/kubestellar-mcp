@@ -311,7 +311,11 @@ func (s *Server) sendError(id interface{}, code int, message string, data interf
 // send writes resp to the transport, serialized against every other writer
 // (including the rpcloop Loop's own parse-error replies) by s.mu. A response
 // that cannot be marshaled is logged and dropped rather than emitting a
-// partial frame.
+// partial frame. A response that cannot be written is counted inside
+// rpcloop.SendResponse itself (mcpserver_response_write_failures_total,
+// kubestellar-mcp#1425), so a broken stdio transport - the one failure mode
+// in which every other mcpserver_* series keeps reporting success - is
+// visible as a metric as well as this log line.
 func (s *Server) send(resp Response) {
 	if err := rpcloop.SendResponse(&s.mu, s.writer, &resp); err != nil {
 		klog.Errorf("Failed to marshal MCP response: %v", err)

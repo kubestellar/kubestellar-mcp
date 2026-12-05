@@ -173,7 +173,10 @@ func (l *Loop) Run(ctx context.Context, handler Handler) error {
 }
 
 // send marshals and writes resp followed by a newline, serialized by l's
-// internal mutex.
+// internal mutex. Write failures are counted inside SendResponse itself
+// (mcpserver_response_write_failures_total, kubestellar-mcp#1425), so this
+// caller - like every other SendResponse caller - gets the broken-transport
+// signal for free.
 func (l *Loop) send(resp *protocol.Response) {
 	_ = SendResponse(l.writeMu, l.writer, resp)
 }
@@ -185,6 +188,18 @@ func (l *Loop) send(resp *protocol.Response) {
 // synchronous error reply built outside Run) and Loop.Run's own writes by
 // passing the same *sync.Mutex to both, though most callers only need one
 // or the other.
+//
+// A write failure is counted in mcpserver_response_write_failures_total
+// (metrics.RecordResponseWriteFailure, kubestellar-mcp#1425) here, at the
+// single shared wire point every response passes through: a broken stdio
+// transport (closed pipe after the MCP client exited, EPIPE from a crashed
+// client) is the one failure mode in which every other mcpserver_* series
+// keeps reporting success - the server keeps reading and dispatching
+// requests, so mcpserver_tool_calls_total keeps recording status="success"
+// while each response is lost - and without this counter no alert in
+// docs/alerts/mcpserver-rules.yaml can see it. Marshal failures are a
+// distinct class (a response that never became bytes at all) and stay
+// uncounted here; callers log them, as pkg/mcp/server's send does.
 func SendResponse(mu *sync.Mutex, w io.Writer, resp *protocol.Response) error {
 	mu.Lock()
 	defer mu.Unlock()
@@ -194,5 +209,8 @@ func SendResponse(mu *sync.Mutex, w io.Writer, resp *protocol.Response) error {
 		return fmt.Errorf("rpcloop: failed to marshal response: %w", err)
 	}
 	_, err = fmt.Fprintf(w, "%s\n", data)
+	if err != nil {
+		metrics.RecordResponseWriteFailure()
+	}
 	return err
 }

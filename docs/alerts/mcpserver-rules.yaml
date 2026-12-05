@@ -371,6 +371,40 @@ spec:
               to identify which kind is firing and which client is
               sending it.
 
+        # Broken-transport detector. mcpserver_response_write_failures_total
+        # is incremented by rpcloop.SendResponse itself (the single shared
+        # write point every response in both binaries passes through)
+        # whenever a JSON-RPC response cannot be written to the transport -
+        # a closed pipe after the MCP client exited, EPIPE from a crashed
+        # client, or a transport-level write failure (kubestellar-mcp#1425).
+        # This is the only
+        # metrics-visible signal of the condition: the server keeps reading
+        # and dispatching requests, so every mcpserver_tool_calls_total
+        # series keeps recording status="success" while each response is
+        # lost, and every ratio-based SLO 1 alert stays silent by
+        # construction (the numerator never moves). Count-based, like
+        # MCPServerProtocolErrors, rather than a rate over tool-call
+        # volume: the failure mode is "the client is gone", not "N% of
+        # calls failed". Applies to both binaries - the write path is the
+        # shared rpcloop stdio loop.
+        - alert: MCPServerResponseWriteFailures
+          expr: increase(mcpserver_response_write_failures_total[15m]) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "kubestellar-mcp cannot write JSON-RPC responses to the stdio transport"
+            description: >-
+              At least one response failed to write in the last 15m.
+              This usually means the MCP client process exited or
+              crashed while the server kept running (closed pipe /
+              EPIPE), so the server is dispatching tool calls whose
+              responses are lost - every mcpserver_tool_calls_total
+              series still shows success. Check whether the client
+              process that spawned this server is still alive, and
+              whether a supervisor is holding the server up with no
+              client attached; see
+              runbooks/mcp-server-operations.md#diagnosing-response-write-failures.
+
         # Exec-based fan-out failure rate. mcpserver_exec_fanout_total is
         # recorded by pkg/deploy/mcp/helm (aggregateHelmResults, covering
         # helm_install/helm_uninstall/helm_rollback) and
