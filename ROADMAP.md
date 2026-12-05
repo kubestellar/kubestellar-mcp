@@ -87,7 +87,7 @@ File an issue or comment here to influence what gets prioritized.
 
 ## Long-term — v1.x+ (2027+)
 
-- **CNCF alignment**: pursue inclusion in CNCF landscape under "Multi-Cluster Management" + "AI/MLOps" categories
+- **CNCF alignment**: pursue inclusion in CNCF landscape under the "AI Agent" category (subcategories "Agent Tool" or "Protocol"), the natural fit for an MCP server exposing multi-cluster Kubernetes operations; the umbrella project is already listed as a Sandbox project under "Orchestration & Management" > "Scheduling & Orchestration", so this entry would sit alongside it. Category names verified against `cncf/landscape` `landscape.yml` (the file that renders landscape.cncf.io).
 - **Additional AI runtimes**: Gemini, Claude API (direct), OpenAI function calling
 - **Web UI**: lightweight dashboard for cluster operations (complements console project)
 - **Plugin SDK**: public API for third-party tool contributions
