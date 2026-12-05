@@ -407,6 +407,16 @@ instant-vector queries, so the ratio/gauge-based alerts above cannot fire —
 this is the only alert that still pages when the process is fully down or
 unreachable.
 
+The alert's job matcher (`up{job=~"kubestellar-(ops|deploy)"}`) pins the
+two `job_name` values of the `scrape_configs` example in
+[`docs/alerts/README.md`](../docs/alerts/README.md). If the alert fired
+while the server was demonstrably up, or never fires during a confirmed
+outage, check first that the Prometheus scrape config actually names the
+jobs `kubestellar-ops` / `kubestellar-deploy`; a differently named job
+leaves the matcher selecting zero series, which looks exactly like
+silence. A quick `up` query in Prometheus shows the job labels the
+scrape config produced.
+
 ### Steps
 
 1. Confirm the process/container state first, since this alert means the

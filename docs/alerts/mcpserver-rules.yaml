@@ -443,11 +443,20 @@ spec:
         # visible than a degraded one. `up` is the standard
         # Prometheus-maintained metric for the scrape target itself, so
         # it still reports 0 even when every mcpserver_* series is gone.
-        # Adjust the job/instance selector below to match your scrape
-        # config (see docs/alerts/README.md and
+        # The job regex matches exactly the two job_name values in the
+        # copy-pasteable scrape_configs example in docs/alerts/README.md
+        # (kubestellar-ops, kubestellar-deploy), so the rule applies
+        # as-is to a Prometheus configured per that example and stays
+        # silent for unrelated jobs in the same instance. If your scrape
+        # config uses different job_name values, edit the selector to
+        # match them (see docs/alerts/README.md and
         # runbooks/mcp-server-operations.md#using-the-metrics-endpoint).
+        # scripts/__tests__/scrape-down-job-drift.test.sh fails CI if
+        # this selector and the README's job_name list drift apart
+        # (kubestellar-mcp#1420: the alert previously selected a job no
+        # documented scrape config ever creates, so it could not fire).
         - alert: MCPServerScrapeTargetDown
-          expr: up{job="kubestellar-mcp"} == 0
+          expr: up{job=~"kubestellar-(ops|deploy)"} == 0
           for: 5m
           labels:
             severity: critical
@@ -455,8 +464,11 @@ spec:
             summary: "kubestellar-mcp /metrics scrape target is down"
             description: >-
               Prometheus has been unable to scrape the kubestellar-mcp
-              /metrics endpoint for 5m. This means the server process is
-              unreachable, crashed, or hung - none of the other alerts in
-              this file can fire once this happens, since they all
-              depend on live mcpserver_* series. See
+              /metrics endpoint for 5m (job kubestellar-ops or
+              kubestellar-deploy, per the scrape_configs example in
+              docs/alerts/README.md; adjust the job matcher if your
+              scrape config names them differently). This means the
+              server process is unreachable, crashed, or hung - none of
+              the other alerts in this file can fire once this happens,
+              since they all depend on live mcpserver_* series. See
               runbooks/mcp-server-operations.md#diagnosing-a-scrape-target-outage.

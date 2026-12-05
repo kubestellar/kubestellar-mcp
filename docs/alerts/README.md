@@ -163,9 +163,12 @@ Alert rules aligned with the SLOs in [`../slo.md`](../slo.md):
   `MCPServerHighMulticlusterOperationLatencyP95`'s pattern.
 - `MCPServerScrapeTargetDown` — the `/metrics` scrape target itself is
   unreachable (standard Prometheus `up` metric), independent of the
-  `mcpserver_*` series the other rules depend on. Adjust the
-  `job`/`instance` selector in the expression to match your scrape
-  config.
+  `mcpserver_*` series the other rules depend on. The rule's job matcher
+  (`up{job=~"kubestellar-(ops|deploy)"}`) pins exactly the two `job_name`
+  values of the `scrape_configs` example above, so it applies as-is to a
+  Prometheus configured per this README and stays silent for unrelated
+  jobs in the same instance; if your scrape config names the binaries
+  differently, edit the matcher to match.
 
 ## Applying
 
