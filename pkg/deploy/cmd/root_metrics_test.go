@@ -157,7 +157,15 @@ func TestDeployRootCommandRunE_SignalCancelsContext(t *testing.T) {
 
 	var capturedCh chan<- os.Signal
 	signalNotify = func(c chan<- os.Signal, sig ...os.Signal) {
-		capturedCh = c
+		// Capture only the shutdown-signal registration (SIGINT/SIGTERM);
+		// the SIGPIPE registration is a separate channel whose deliveries
+		// must not cancel the server, covered by the dedicated SIGPIPE
+		// tests.
+		for _, s := range sig {
+			if s == syscall.SIGINT {
+				capturedCh = c
+			}
+		}
 	}
 
 	ctxCanceled := make(chan struct{})
@@ -198,7 +206,14 @@ func TestDeployRootCommandRunE_StopsSignalNotificationOnNormalReturn(t *testing.
 
 	var notifiedCh chan<- os.Signal
 	signalNotify = func(c chan<- os.Signal, sig ...os.Signal) {
-		notifiedCh = c
+		// Capture only the shutdown-signal registration (SIGINT/SIGTERM);
+		// the SIGPIPE registration is a separate channel with its own
+		// signalStop pairing, covered by the dedicated SIGPIPE tests.
+		for _, s := range sig {
+			if s == syscall.SIGINT {
+				notifiedCh = c
+			}
+		}
 	}
 
 	var stoppedCh chan<- os.Signal

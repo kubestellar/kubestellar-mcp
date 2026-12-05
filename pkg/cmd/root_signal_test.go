@@ -31,8 +31,15 @@ func TestRootRunMCPServerCancelsContextOnShutdownSignal(t *testing.T) {
 
 	// Deliver the shutdown signal synchronously through the buffered
 	// channel so the goroutine that awaits it can run and call cancel().
+	// Only the shutdown registration (SIGINT/SIGTERM) delivers; the
+	// SIGPIPE registration is a separate channel and must never receive
+	// a shutdown signal.
 	signalNotify = func(c chan<- os.Signal, sig ...os.Signal) {
-		c <- syscall.SIGINT
+		for _, s := range sig {
+			if s == syscall.SIGINT {
+				c <- s
+			}
+		}
 	}
 
 	ctxCanceled := make(chan struct{})
@@ -80,7 +87,14 @@ func TestRootRunMCPServerStopsSignalNotificationOnNormalReturn(t *testing.T) {
 
 	var notifiedCh chan<- os.Signal
 	signalNotify = func(c chan<- os.Signal, sig ...os.Signal) {
-		notifiedCh = c
+		// Capture only the shutdown-signal registration (SIGINT/SIGTERM);
+		// the SIGPIPE registration is a separate channel with its own
+		// signalStop pairing, covered by the dedicated SIGPIPE tests.
+		for _, s := range sig {
+			if s == syscall.SIGINT {
+				notifiedCh = c
+			}
+		}
 	}
 
 	var stoppedCh chan<- os.Signal
