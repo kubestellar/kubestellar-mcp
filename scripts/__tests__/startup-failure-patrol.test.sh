@@ -1,0 +1,342 @@
+#!/bin/bash
+# scripts/__tests__/startup-failure-patrol.test.sh
+#
+# Regression tests for scripts/startup_failure_patrol.sh, the tested
+# half of the scheduled Actions-API patrol for the correlated
+# `pull_request_target` `startup_failure` burst class the runbook's
+# incident-class section documents. The runbook proves a
+# workflow_run-triggered arm can never observe this class, so the
+# scheduled Actions-API patrol is the only viable detector; a silent
+# regression in its query, window filter, pagination or body rendering
+# would file a wrong or empty burst report with nothing else to catch
+# it.
+#
+# Guards:
+#   list-runs:
+#     1. calls `gh api repos/<REPOSITORY>/actions/runs` with the
+#        status=startup_failure filter, the event=pull_request_target
+#        filter, the server-side created=<since>..* window, per_page
+#        and page numbering - dropping any of them would widen or
+#        narrow the burst class, or silently cap the window at one
+#        page (the homebrew-tap lesson: the 2026-12-04/05 bursts
+#        exceed a single 100-run page);
+#     2. paginates: a full page followed by a partial page yields all
+#        runs from both pages, and a page=2 request is actually made;
+#     3. a partial first page stops pagination (no second request);
+#     4. the client-side lookback filter drops old runs, keeps fresh
+#        ones, and skips malformed created_at lines rather than dying;
+#     5. an empty window prints nothing and exits 0 (clean window);
+#     6. a failed gh query exits 1 with a diagnostic naming the repo,
+#        so a dead patrol fails the job instead of a false all-clear;
+#     7. missing REPOSITORY exits 1 with the required-env-var message.
+#   patrol-body:
+#     8. renders the detail table, one row per TSV line with a run
+#        link, the run/branch counts, and the runbook incident-class
+#        link;
+#     9. empty input renders zero counts, not a broken table;
+#    10. workflow-name and branch cells are markdown-escaped: hostile
+#        values (backtick, pipe, brackets, &, angle brackets) cannot
+#        break out of the inline-code span, split the table row, or
+#        plant live link syntax; benign values render unchanged;
+#    11. missing REPOSITORY exits 1 with the required-env-var message.
+#   error contract:
+#    12. unknown or missing mode exits 1 with the expected message.
+
+set -uo pipefail
+
+TESTS_RUN=0
+TESTS_PASSED=0
+TESTS_FAILED=0
+
+pass() {
+  TESTS_RUN=$((TESTS_RUN + 1))
+  TESTS_PASSED=$((TESTS_PASSED + 1))
+  echo "  ✓ $1"
+}
+
+fail() {
+  TESTS_RUN=$((TESTS_RUN + 1))
+  TESTS_FAILED=$((TESTS_FAILED + 1))
+  echo "  ✗ $1"
+  echo "    → $2"
+}
+
+assert_contains() {
+  local name="$1" haystack="$2" needle="$3"
+  if printf '%s' "$haystack" | grep -qF -- "$needle"; then
+    pass "$name"
+  else
+    fail "$name" "expected output to contain: $needle
+--- output ---
+$haystack
+--------------"
+  fi
+}
+
+assert_not_contains() {
+  local name="$1" haystack="$2" needle="$3"
+  if printf '%s' "$haystack" | grep -qF -- "$needle"; then
+    fail "$name" "expected output to NOT contain: $needle
+--- output ---
+$haystack
+--------------"
+  else
+    pass "$name"
+  fi
+}
+
+assert_exit_code() {
+  local name="$1" expected="$2" actual="$3"
+  if [ "$expected" -eq "$actual" ]; then
+    pass "$name"
+  else
+    fail "$name" "expected exit $expected, got $actual"
+  fi
+}
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+SCRIPT="$ROOT/scripts/startup_failure_patrol.sh"
+work_dir="$(mktemp -d)"
+trap 'rm -rf "$work_dir"' EXIT
+
+# make_stub_gh <dir> <tsv> <exit_code> [stub_name]
+# Writes a fake gh that prints <tsv> and exits <exit_code>, recording
+# argv to <dir>/<stub_name>.argv (default gh.argv).
+make_stub_gh() {
+  local dir="$1" tsv="$2" exit_code="$3" name="${4:-gh}"
+  mkdir -p "$dir"
+  cat > "$dir/$name" <<STUB
+#!/bin/bash
+printf '%s\n' "\$*" > "$dir/$name.argv"
+if [ "\$1" != "api" ]; then
+  echo "unexpected gh invocation: \$*" >&2
+  exit 99
+fi
+printf '%s' "$tsv"
+exit $exit_code
+STUB
+  chmod +x "$dir/$name"
+}
+
+# make_page_stub_gh <dir> <page1_file> <page2_file>
+# Serves page1 for the first gh api call and page2 for the second,
+# recording each argv as <dir>/gh.argv.<n>. A third call fails the
+# stub so a runaway loop is caught.
+make_page_stub_gh() {
+  local dir="$1" page1="$2" page2="$3"
+  mkdir -p "$dir"
+  cat > "$dir/gh" <<STUB
+#!/bin/bash
+count="\$(ls "$dir" 2>/dev/null | grep -c '^gh\.argv\.' || true)"
+n=\$((count + 1))
+printf '%s\n' "\$*" > "$dir/gh.argv.\$n"
+if [ "\$1" != "api" ]; then
+  echo "unexpected gh invocation: \$*" >&2
+  exit 99
+fi
+if [ "\$n" -eq 1 ]; then
+  cat "$page1"
+  exit 0
+elif [ "\$n" -eq 2 ]; then
+  cat "$page2"
+  exit 0
+fi
+echo "unexpected extra gh api call #\${n}: \$*" >&2
+exit 99
+STUB
+  chmod +x "$dir/gh"
+}
+
+echo ""
+
+# --- 1. query shape ---
+stub_query="$work_dir/stub_query"
+make_stub_gh "$stub_query" "111	PR Verifier	2026-12-05T02:01:12Z	branch-a
+112	Greetings	2026-12-05T02:01:11Z	branch-a
+113	AI Fix with Copilot	2026-10-01T00:00:00Z	branch-old
+" 0
+output=$(GH="$stub_query/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  LOOKBACK_HOURS=20000 "$SCRIPT" list-runs 2>&1)
+code=$?
+assert_exit_code "list-runs base exit" 0 "$code"
+assert_contains "list-runs fresh run kept" "$output" \
+  $'111\tPR Verifier\t2026-12-05T02:01:12Z\tbranch-a'
+assert_contains "list-runs second run kept" "$output" \
+  $'112\tGreetings\t2026-12-05T02:01:11Z\tbranch-a'
+argv="$(cat "$stub_query/gh.argv")"
+assert_contains "list-runs argv api endpoint" "$argv" \
+  "repos/kubestellar/kubestellar-mcp/actions/runs?status=startup_failure"
+assert_contains "list-runs argv event filter server-side" "$argv" "event=pull_request_target"
+assert_contains "list-runs argv created window filter" "$argv" "created="
+assert_contains "list-runs argv created open-ended" "$argv" "..*"
+assert_contains "list-runs argv page size" "$argv" "per_page=100"
+
+# --- 2. pagination concatenates pages past the 100-run cap ---
+stub_pages="$work_dir/stub_pages"
+mkdir -p "$stub_pages"
+{
+  for i in $(seq 1 100); do
+    printf '%s\tPR Verifier\t2026-12-05T02:00:00Z\tbranch-a\n' "$i"
+  done
+} > "$stub_pages/page1.tsv"
+{
+  for i in $(seq 101 107); do
+    printf '%s\tGreetings\t2026-12-04T13:00:00Z\tbranch-b\n' "$i"
+  done
+} > "$stub_pages/page2.tsv"
+make_page_stub_gh "$stub_pages" "$stub_pages/page1.tsv" "$stub_pages/page2.tsv"
+output=$(GH="$stub_pages/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  LOOKBACK_HOURS=20000 "$SCRIPT" list-runs 2>&1)
+code=$?
+assert_exit_code "list-runs pagination exit" 0 "$code"
+assert_contains "list-runs pagination keeps page-1 tail" "$output" \
+  $'100\tPR Verifier\t2026-12-05T02:00:00Z\tbranch-a'
+assert_contains "list-runs pagination keeps page-2 head" "$output" \
+  $'101\tGreetings\t2026-12-04T13:00:00Z\tbranch-b'
+assert_contains "list-runs pagination keeps page-2 tail" "$output" \
+  $'107\tGreetings\t2026-12-04T13:00:00Z\tbranch-b'
+run_total="$(printf '%s\n' "$output" | grep -c . || true)"
+if [ "$run_total" -eq 107 ]; then
+  pass "list-runs pagination total count (107 across both pages)"
+else
+  fail "list-runs pagination total count" "expected 107 runs across both pages, got $run_total (the patrol is capped at one page of 100)"
+fi
+second_argv="$(cat "$stub_pages/gh.argv.2")"
+assert_contains "list-runs pagination requests page 2" "$second_argv" "page=2"
+
+# --- 3. a partial first page stops pagination ---
+stub_partial="$work_dir/stub_partial"
+mkdir -p "$stub_partial"
+printf '111\tPR Verifier\t2026-12-05T02:01:12Z\tbranch-a\n' > "$stub_partial/page1.tsv"
+: > "$stub_partial/page2.tsv"
+make_page_stub_gh "$stub_partial" "$stub_partial/page1.tsv" "$stub_partial/page2.tsv"
+output=$(GH="$stub_partial/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  LOOKBACK_HOURS=20000 "$SCRIPT" list-runs 2>&1)
+code=$?
+assert_exit_code "list-runs partial-page exit" 0 "$code"
+assert_contains "list-runs partial-page keeps run" "$output" \
+  $'111\tPR Verifier\t2026-12-05T02:01:12Z\tbranch-a'
+if [ -e "$stub_partial/gh.argv.2" ]; then
+  fail "list-runs partial-page stops paginating" \
+    "a page with fewer than per_page results is the last page; a second gh api call was made anyway"
+else
+  pass "list-runs partial-page stops paginating"
+fi
+
+# --- 4. lookback filter drops old runs; bad dates are skipped ---
+output=$(GH="$stub_query/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  LOOKBACK_HOURS=0 "$SCRIPT" list-runs 2>&1)
+code=$?
+assert_exit_code "list-runs lookback-0 exit" 0 "$code"
+assert_not_contains "list-runs lookback-0 drops old" "$output" "branch-old"
+
+stub_bad_date="$work_dir/stub_bad_date"
+make_stub_gh "$stub_bad_date" "111	PR Verifier	not-a-date	branch-a
+222	Greetings	2026-12-05T02:01:11Z	branch-b
+" 0
+output=$(GH="$stub_bad_date/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  LOOKBACK_HOURS=20000 "$SCRIPT" list-runs 2>&1)
+code=$?
+assert_exit_code "list-runs bad-date exit" 0 "$code"
+assert_not_contains "list-runs bad-date skipped" "$output" "not-a-date"
+assert_contains "list-runs bad-date keeps parseable" "$output" \
+  $'222\tGreetings\t2026-12-05T02:01:11Z\tbranch-b'
+
+# --- 5. clean window is exit 0 with empty stdout ---
+stub_empty="$work_dir/stub_empty"
+make_stub_gh "$stub_empty" "" 0
+output=$(GH="$stub_empty/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" list-runs 2>&1)
+code=$?
+assert_exit_code "list-runs clean-window exit" 0 "$code"
+assert_not_contains "list-runs clean-window empty stdout" "$output" $'\t'
+
+# --- 6. failed query is exit 1, never a false all-clear ---
+stub_fail="$work_dir/stub_fail"
+make_stub_gh "$stub_fail" "" 1
+output=$(GH="$stub_fail/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" list-runs 2>&1)
+code=$?
+assert_exit_code "list-runs failed-query exit" 1 "$code"
+assert_contains "list-runs failed-query diagnostic" "$output" \
+  "gh api failed for repo=kubestellar/kubestellar-mcp"
+
+# --- 7. missing REPOSITORY ---
+output=$("$SCRIPT" list-runs 2>&1)
+code=$?
+assert_exit_code "list-runs missing env exit" 1 "$code"
+assert_contains "list-runs missing env message" "$output" \
+  'missing required env var REPOSITORY'
+
+# --- 8. patrol-body base case ---
+input=$'111\tPR Verifier\t2026-12-05T02:01:12Z\tbranch-a\n112\tGreetings\t2026-12-05T02:01:11Z\tbranch-a\n113\tAI Fix with Copilot\t2026-12-05T01:30:58Z\tbranch-b\n'
+output=$(printf '%s\n' "$input" | NOW="2026-12-05 04:00 UTC" \
+  LOOKBACK_HOURS=26 REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_RUN_URL="https://github.com/kubestellar/kubestellar-mcp/actions/runs/999" \
+  "$SCRIPT" patrol-body 2>&1)
+code=$?
+assert_exit_code "patrol-body base exit" 0 "$code"
+assert_contains "patrol-body heading" "$output" \
+  '## pull_request_target startup_failure burst'
+assert_contains "patrol-body lookback line" "$output" 'in the last 26 hours'
+assert_contains "patrol-body repository row" "$output" \
+  '| **Repository** | `kubestellar/kubestellar-mcp` |'
+assert_contains "patrol-body detected row" "$output" '| **Detected** | 2026-12-05 04:00 UTC |'
+assert_contains "patrol-body patrol-run row" "$output" \
+  '| **Patrol run** | https://github.com/kubestellar/kubestellar-mcp/actions/runs/999 |'
+assert_contains "patrol-body run link" "$output" \
+  '[111](https://github.com/kubestellar/kubestellar-mcp/actions/runs/111)'
+assert_contains "patrol-body run row branch" "$output" '`branch-a`'
+assert_contains "patrol-body counts" "$output" '**3 run(s) across 2 branch(es).**'
+assert_contains "patrol-body runbook link" "$output" \
+  'runbooks/mcp-server-operations.md#incident-class-correlated-startup_failure-bursts-across-all-pull_request_target-workflows'
+assert_contains "patrol-body footer" "$output" \
+  'automatically created by the startup-failure patrol workflow'
+
+# --- 9. patrol-body empty input ---
+output=$(printf '' | NOW="2026-12-05 04:00 UTC" \
+  REPOSITORY="kubestellar/kubestellar-mcp" "$SCRIPT" patrol-body 2>&1)
+code=$?
+assert_exit_code "patrol-body empty exit" 0 "$code"
+assert_contains "patrol-body empty counts" "$output" '**0 run(s) across 0 branch(es).**'
+assert_not_contains "patrol-body empty no table header" "$output" '| Run | Workflow |'
+
+# --- 10. hostile branch/workflow fields are escaped ---
+hostile_input=$'111\tPR Verifier\t2026-12-05T02:01:12Z\tev`il|[b](https://evil.example/x)&<i>\n112\tGr`eetings | [x](y)\t2026-12-05T02:01:11Z\tplain-branch\n'
+output=$(printf '%s' "$hostile_input" | NOW="2026-12-05 04:00 UTC" \
+  REPOSITORY="kubestellar/kubestellar-mcp" "$SCRIPT" patrol-body 2>&1)
+code=$?
+assert_exit_code "patrol-body hostile exit" 0 "$code"
+assert_contains "patrol-body hostile branch escaped" "$output" \
+  '`ev&#96;il\|&#91;b&#93;(https://evil.example/x)&amp;&lt;i&gt;`'
+assert_contains "patrol-body hostile workflow escaped" "$output" \
+  '| Gr&#96;eetings \| &#91;x&#93;(y) |'
+assert_contains "patrol-body benign branch unchanged" "$output" \
+  '`plain-branch`'
+assert_not_contains "patrol-body hostile no live link" "$output" '[b](https://evil.example/x)'
+assert_not_contains "patrol-body hostile no raw pipe in code span" "$output" '`ev`il'
+
+# --- 11. patrol-body missing REPOSITORY ---
+output=$(printf '' | "$SCRIPT" patrol-body 2>&1)
+code=$?
+assert_exit_code "patrol-body missing env exit" 1 "$code"
+assert_contains "patrol-body missing env message" "$output" \
+  'missing required env var REPOSITORY'
+
+# --- 12. error contract ---
+output=$("$SCRIPT" bogus-mode 2>&1)
+code=$?
+assert_exit_code "unknown mode exit" 1 "$code"
+assert_contains "unknown mode message" "$output" "unknown mode 'bogus-mode'"
+
+output=$("$SCRIPT" 2>&1)
+code=$?
+assert_exit_code "no mode exit" 1 "$code"
+assert_contains "no mode message" "$output" "unknown mode ''"
+
+echo ""
+if [ "$TESTS_FAILED" -ne 0 ]; then
+  echo "✗ $TESTS_FAILED of $TESTS_RUN patrol checks failed"
+  exit 1
+fi
+echo "✓ $TESTS_RUN patrol checks passed"
