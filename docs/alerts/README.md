@@ -111,9 +111,14 @@ Alert rules aligned with the SLOs in [`../slo.md`](../slo.md):
   mirrors `MCPServerHighGitOpsSyncLatencyP95`'s pattern.
 - `MCPServerActiveClustersDroppedToZero` — reachable-cluster count drop,
   cross-referenced with the connectivity-loss runbook section.
-  **`kubestellar-deploy`-only:** `mcpserver_active_clusters` is set solely
-  by `multicluster.Executor.executeAll` (`pkg/multicluster/executor.go`),
-  which only `kubestellar-deploy` constructs (`pkg/deploy/mcp/server.go`).
+  **`kubestellar-deploy`-only:** `mcpserver_active_clusters` is set by
+  `multicluster.Executor`'s entry points (`pkg/multicluster/executor.go`)
+  from the result of cluster discovery — the all-clusters fan-out
+  (`executeAll`), the explicit-cluster fan-out (`ExecuteOnSelected`), and
+  the single-cluster leg (`executeSingle`) all publish the discovered
+  count, so explicit-cluster-only sessions keep it current (issue #1422).
+  Only `kubestellar-deploy` constructs an Executor
+  (`pkg/deploy/mcp/server.go`).
   `kubestellar-ops` never calls `metrics.SetActiveClusters`, so applying
   this rule to a `kubestellar-ops` scrape target makes it fire
   permanently (the gauge never leaves its zero default), not on an actual

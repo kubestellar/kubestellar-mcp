@@ -77,7 +77,11 @@ var (
 	}, []string{"tool", "cluster", "error_kind"})
 
 	// ActiveClusters reports the number of clusters reachable in the most
-	// recent multi-cluster discovery.
+	// recent multi-cluster discovery. Published by every
+	// multicluster.Executor entry point that resolves cluster names
+	// (all-clusters fan-out, explicit-cluster fan-out, and single-cluster
+	// leg), so explicit-cluster-only sessions keep it current
+	// (kubestellar-mcp#1422).
 	ActiveClusters = prometheus.NewGauge(prometheus.GaugeOpts{
 		Name: "mcpserver_active_clusters",
 		Help: "Number of clusters reachable in the most recent multi-cluster discovery.",

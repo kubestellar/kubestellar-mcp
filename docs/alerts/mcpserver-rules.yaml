@@ -209,9 +209,14 @@ spec:
 
         # kubestellar-deploy ONLY - do not apply this alert to a
         # kubestellar-ops scrape target. mcpserver_active_clusters is set
-        # exclusively by multicluster.Executor.executeAll
-        # (pkg/multicluster/executor.go), which only kubestellar-deploy
-        # constructs (pkg/deploy/mcp/server.go). kubestellar-ops never calls
+        # by multicluster.Executor's entry points
+        # (pkg/multicluster/executor.go) from the result of cluster
+        # discovery: the all-clusters fan-out (executeAll), the
+        # explicit-cluster fan-out (ExecuteOnSelected), and the
+        # single-cluster leg (executeSingle) all publish the discovered
+        # count, so explicit-cluster-only sessions keep it current
+        # (kubestellar-mcp#1422). Only kubestellar-deploy constructs an
+        # Executor (pkg/deploy/mcp/server.go). kubestellar-ops never calls
         # metrics.SetActiveClusters, so on a kubestellar-ops target this
         # gauge sits at its zero default forever and this alert would fire
         # permanently from startup, not on a real connectivity regression.
