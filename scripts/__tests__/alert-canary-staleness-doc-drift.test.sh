@@ -1,0 +1,175 @@
+#!/bin/bash
+# scripts/__tests__/alert-canary-staleness-doc-drift.test.sh
+#
+# Drift tests for the alert-canary.yml gaps documented in
+# runbooks/mcp-server-operations.md's "Detecting a Failed Scheduled
+# Workflow" item 8 (kubestellar-mcp#1432). The canary as merged checks only
+# the conclusion of the newest scheduled run's notify job, so two failure
+# modes are invisible to it: a watched workflow that stops triggering
+# entirely (staleness) and a run whose notify job is renamed or dropped
+# (empty conclusion). The runbook documents both gaps plus the exact
+# replacement text tracked in #1432; these tests fail if the repository and
+# the runbook drift apart, mirroring pr-target-burst-doc-drift.test.sh's
+# role for the startup_failure incident class. Specifically:
+#
+#   - the runbook's item 8 must keep describing both gaps (staleness and
+#     the no-notify-job case) for exactly the six workflows the canary
+#     actually watches, so the manual backstop cannot silently shrink;
+#   - the canary's watched list must keep matching the runbook's pinned
+#     set, in both the `for WORKFLOW in` form (current) and the
+#     `WATCHED="...:PERIOD"` form (#1432's replacement), so adding a
+#     workflow to one without the other is caught;
+#   - while #1432 is open, the canary must NOT already contain the
+#     staleness leg's markers (GRACE, createdAt fetch, overdue) - the
+#     runbook's "as merged" claim must stay true. When the replacement
+#     lands, update this test and the runbook paragraph together;
+#   - the runbook's fuzz-target prose must defer to the authoritative
+#     matrix rather than pinning a stale list: every `target:` name in
+#     .github/workflows/fuzz.yml must be named in the runbook's section
+#     intro, and the runbook must point at
+#     check-fuzz-matrix-completeness.sh as the sync mechanism.
+
+set -euo pipefail
+
+TESTS_RUN=0
+TESTS_PASSED=0
+TESTS_FAILED=0
+
+pass() {
+  TESTS_RUN=$((TESTS_RUN + 1))
+  TESTS_PASSED=$((TESTS_PASSED + 1))
+  echo "  ✓ $1"
+}
+
+fail() {
+  TESTS_RUN=$((TESTS_RUN + 1))
+  TESTS_FAILED=$((TESTS_FAILED + 1))
+  echo "  ✗ $1"
+  echo "    → $2"
+}
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+RUNBOOK="$ROOT/runbooks/mcp-server-operations.md"
+CANARY="$ROOT/.github/workflows/alert-canary.yml"
+FUZZ_WF="$ROOT/.github/workflows/fuzz.yml"
+
+if [ ! -f "$RUNBOOK" ]; then
+  echo "alert-canary-staleness-doc-drift.test.sh: runbook not found at $RUNBOOK" >&2
+  exit 2
+fi
+if [ ! -f "$CANARY" ]; then
+  echo "alert-canary-staleness-doc-drift.test.sh: canary not found at $CANARY" >&2
+  exit 2
+fi
+if [ ! -f "$FUZZ_WF" ]; then
+  echo "alert-canary-staleness-doc-drift.test.sh: fuzz workflow not found at $FUZZ_WF" >&2
+  exit 2
+fi
+
+echo ""
+echo "alert-canary-staleness-doc-drift (runbook vs canary vs fuzz matrix)"
+echo ""
+
+# The exact set of workflows the canary watches. Must stay in sync with the
+# `for WORKFLOW in ...` line in alert-canary.yml and with the six workflows
+# the runbook's item 8 names.
+PINNED_WATCHED=(build-test.yml release.yml fuzz.yml codeql.yml scorecard.yml stale.yml)
+
+# Case 1: the runbook's item 8 names every watched workflow, so the manual
+# backstop it documents covers the whole watched set.
+unnamed=""
+for w in "${PINNED_WATCHED[@]}"; do
+  if ! grep -qF "$w" "$RUNBOOK"; then
+    unnamed="$unnamed $w"
+  fi
+done
+if [ -z "$unnamed" ]; then
+  pass "runbook item 8 names every canary-watched workflow"
+else
+  fail "runbook no longer names watched workflows:$unnamed" \
+    "a workflow added to alert-canary.yml must also be added to the runbook's item 8 paragraph in the same PR"
+fi
+
+# Case 2: the canary's watched list matches the pinned set exactly, in
+# either the current `for WORKFLOW in a b c` form or #1432's
+# `WATCHED="a:24 b:24 ..."` form. Extract every <name>.yml token from both
+# shapes and compare sets.
+canary_tokens=$(grep -oE '[a-z-]+\.yml' "$CANARY" | sort -u)
+pinned_tokens=$(printf '%s\n' "${PINNED_WATCHED[@]}" | sort -u)
+if [ "$canary_tokens" = "$pinned_tokens" ]; then
+  pass "canary's referenced workflow set matches the pinned watched set"
+else
+  fail "canary workflow set and pinned set differ" \
+    "canary references: $(echo "$canary_tokens" | tr '\n' ' '); update this test's PINNED_WATCHED and the runbook's item 8 together with the canary edit"
+fi
+
+# Case 3: while #1432 is open, the runbook's "checks only the conclusion
+# ... as merged" claim must stay true: the canary must not yet contain the
+# staleness leg's markers. If it does, the replacement landed and the
+# runbook paragraph (plus this case) must be updated in the same PR.
+if grep -qE 'GRACE=|createdAt|overdue' "$CANARY"; then
+  fail "canary now contains the staleness leg" \
+    "the #1432 replacement appears to have landed; update the runbook's item 8 gap paragraph and flip this test to pin the staleness leg's presence in the same PR"
+else
+  pass "canary still lacks the staleness leg, as the runbook's 'as merged' claim states"
+fi
+
+# Case 4: the runbook documents both gaps by name: the staleness leg and
+# the no-notify-job case. Either keyword disappearing means the manual
+# backstop text was rewritten without the gap coverage.
+if grep -q 'Staleness\.' "$RUNBOOK"; then
+  pass "runbook item 8 documents the staleness gap"
+else
+  fail "runbook no longer documents the staleness gap" \
+    "item 8's staleness bullet (kubestellar-mcp#1432) was removed; restore it or update this test together with the runbook edit"
+fi
+if grep -q 'no-notify-job' "$RUNBOOK"; then
+  pass "runbook item 8 documents the no-notify-job gap"
+else
+  fail "runbook no longer documents the no-notify-job gap" \
+    "item 8's no-notify-job bullet (kubestellar-mcp#1432) was removed; restore it or update this test together with the runbook edit"
+fi
+
+# Case 5: the runbook cites #1432 as the tracking issue for the
+# replacement text, so the gap paragraph cannot float free of its spec.
+if grep -q 'kubestellar-mcp#1432' "$RUNBOOK"; then
+  pass "runbook cites the #1432 replacement-tracking issue"
+else
+  fail "runbook no longer cites kubestellar-mcp#1432" \
+    "the gap paragraph must keep pointing at the issue carrying the exact replacement text, or name its successor if the issue is renumbered"
+fi
+
+# Case 6: the runbook's fuzz-target prose stays in sync with the
+# authoritative matrix. Every target: name in fuzz.yml must appear in the
+# runbook's "Detecting a Failed Scheduled Workflow" section, and the
+# runbook must name the script that enforces matrix/source sync.
+section_start=$(grep -n '^## Detecting a Failed Scheduled Workflow' "$RUNBOOK" | head -1 | cut -d: -f1)
+section_end=$(awk -v s="$section_start" 'NR > s && /^## /{print NR; exit}' "$RUNBOOK")
+if [ -z "$section_end" ]; then section_end=$(wc -l < "$RUNBOOK"); fi
+missing_targets=""
+while read -r target; do
+  [ -z "$target" ] && continue
+  if ! sed -n "${section_start},${section_end}p" "$RUNBOOK" | grep -qF "$target"; then
+    missing_targets="$missing_targets $target"
+  fi
+done < <(grep -oE '^\s+target: Fuzz[A-Za-z]+' "$FUZZ_WF" | awk '{print $2}' | sort -u)
+if [ -z "$missing_targets" ]; then
+  pass "runbook names every fuzz matrix target"
+else
+  fail "fuzz matrix targets missing from the runbook:$missing_targets" \
+    "a target added to .github/workflows/fuzz.yml must also be added to the runbook's fuzz list (or the list reworded to defer to the matrix) in the same PR"
+fi
+if grep -q 'check-fuzz-matrix-completeness' "$RUNBOOK"; then
+  pass "runbook points at the matrix/source sync mechanism"
+else
+  fail "runbook no longer names check-fuzz-matrix-completeness.sh" \
+    "the fuzz list's authority pointer was dropped; restore it so readers know which artifact is authoritative"
+fi
+
+echo ""
+if [ "$TESTS_FAILED" -eq 0 ]; then
+  echo "✅ alert-canary-staleness-doc-drift: ${TESTS_PASSED} / ${TESTS_RUN} checks passed"
+else
+  echo "❌ alert-canary-staleness-doc-drift: ${TESTS_FAILED} of ${TESTS_RUN} checks failed"
+  exit 1
+fi

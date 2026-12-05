@@ -790,10 +790,15 @@ Guidance", it is the only automated check that re-validates SLO 2
 environmental drift during windows with no commits — a silent failure
 there would mean that drift-detection signal goes dark with no one aware
 of it. `fuzz.yml`'s weekly run is similarly the only automated check
-continuously exercising `FuzzValidateRepoURL`, `FuzzValidateBranchName`,
+continuously exercising every `FuzzXxx` target the fuzz matrix pins
+(`FuzzValidateRepoURL`, `FuzzValidateBranchName`,
 `FuzzValidateHelmIdentifier`, `FuzzValidateHelmSetKey`,
-`FuzzValidateHelmSetValue`, `FuzzValidateNamespace`, and
-`FuzzSanitizeControlChars` against newly generated inputs — a silent
+`FuzzValidateHelmSetValue`, `FuzzValidateHelmVersion`,
+`FuzzValidateHelmTimeout`, `FuzzValidateNamespace`,
+`FuzzSanitizeControlChars`, and `FuzzIsBlockedIP`; the authoritative list
+is the matrix in `.github/workflows/fuzz.yml`, kept in sync with the Go
+source by `scripts/check-fuzz-matrix-completeness.sh --strict` in
+`build-test.yml`) against newly generated inputs - a silent
 failure there means that input-validation/sanitization regression net is
 down with no one aware, for an unbounded number of weeks.
 
@@ -874,11 +879,40 @@ down with no one aware, for an unbounded number of weeks.
    ```
    A `failure` conclusion on `notify` itself (not just on `build`/`lint`/etc.)
    means the alert step broke, not just the thing it was watching.
+   The canary as merged checks only the *conclusion* of the newest
+   scheduled run's `notify` job, whichever run that happens to be
+   (kubestellar-mcp#1432). Two gaps follow from that, both tracked in #1432
+   with the exact replacement text for `alert-canary.yml`:
+   - **Staleness.** If a watched workflow stops triggering entirely -
+     disabled via the Actions UI, its `schedule:` trigger dropped in a
+     refactor, or GitHub's 60-day inactivity auto-disable of scheduled
+     workflows - its newest run stays the last one before the stop, that
+     run's `notify` conclusion stays `success` forever, and the canary
+     keeps exiting green while the safety net is dark. The canary's own
+     log makes this easy to miss: on 2026-12-05 it printed
+     `fuzz.yml ... notify job conclusion: success` for a run created
+     2026-11-29 (legitimately, the weekly cron had not come due yet), and
+     nothing in the output distinguishes "expected weekly cadence" from
+     "stopped two weeks ago". #1432's replacement adds a per-workflow
+     staleness leg: the newest scheduled run's age is compared against
+     that workflow's cron period plus a 36h grace window, and an overdue
+     workflow files a distinct `Alert canary: scheduled run overdue for
+     ...` issue.
+   - **A run with no `notify` job.** The job-matching expression selects
+     `.jobs[] | select(.name == "notify")`, which returns nothing when the
+     job is renamed or dropped; the conclusion variable is then empty and
+     the failure gate (which tests only for `failure`) treats that as
+     healthy. #1432's replacement treats an empty conclusion as a
+     `no-notify-job` failure.
+   Until that replacement lands, the manual backstop for both gaps is the
+   `gh run list --workflow <wf> --event schedule --limit 5` check in
+   safeguard 2 above: look at the *created* timestamps, not only the
+   conclusions, and confirm each workflow's newest scheduled run is no
+   older than its cron period plus a day or two.
 9. **If `fuzz.yml`'s weekly run has failed** (auto-alerted via a `fuzz-alert`
-   issue, [#1241](https://github.com/kubestellar/kubestellar-mcp/issues/1241)): the `FuzzValidateRepoURL`, `FuzzValidateBranchName`,
-   `FuzzValidateHelmIdentifier`, `FuzzValidateHelmSetKey`,
-   `FuzzValidateHelmSetValue`, `FuzzValidateNamespace`, and
-   `FuzzSanitizeControlChars` targets have stopped being exercised against
+   issue, [#1241](https://github.com/kubestellar/kubestellar-mcp/issues/1241)): every target in the
+   fuzz matrix (`.github/workflows/fuzz.yml`; see the list in the section
+   intro above) has stopped being exercised against
    new inputs for at least a week. A `failure` conclusion can mean either a
    genuine crasher was found (check the uploaded `fuzz-crashers-*` artifact
    on the failed run) or an environmental issue (Go toolchain update,
