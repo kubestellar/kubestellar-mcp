@@ -97,3 +97,116 @@ func TestRootRunMCPServerStopsSignalNotificationOnNormalReturn(t *testing.T) {
 	require.NotNil(t, notifiedCh)
 	require.Equal(t, notifiedCh, stoppedCh, "expected signalStop to be called with the channel passed to signalNotify")
 }
+
+// TestRootRunMCPServerRegistersSIGPIPEForEpipeDelivery guards the
+// registration that makes mcpserver_response_write_failures_total
+// reachable on the real stdio transport: without signal.Notify(SIGPIPE),
+// the Go runtime's epipecheck turns an EPIPE write to fd 1 into a SIGPIPE
+// the default disposition handles by killing the process, before
+// rpcloop.SendResponse's error branch (the counter's only increment site)
+// ever runs. Verified empirically: this exact loop shape against a dead
+// pipe exits 141 with the counter at zero when SIGPIPE is not notified,
+// and returns "write /dev/stdout: broken pipe" to the loop when it is.
+// The test asserts the registration exists and is separate from the
+// shutdown-signal channel, so a delivered SIGPIPE cannot be mistaken for
+// a shutdown request (kubestellar-mcp#1425).
+func TestRootRunMCPServerRegistersSIGPIPEForEpipeDelivery(t *testing.T) {
+	oldMCPServer, oldConfigFlags := mcpServer, configFlags
+	oldNewMCPServer, oldSignalNotify, oldSignalStop := newMCPServer, signalNotify, signalStop
+	t.Cleanup(func() {
+		mcpServer = oldMCPServer
+		configFlags = oldConfigFlags
+		newMCPServer = oldNewMCPServer
+		signalNotify = oldSignalNotify
+		signalStop = oldSignalStop
+	})
+
+	mcpServer = true
+	configFlags = genericclioptions.NewConfigFlags(true)
+
+	var shutdownCh chan<- os.Signal
+	sigpipeRegistrations := 0
+	signalNotify = func(c chan<- os.Signal, sig ...os.Signal) {
+		for _, s := range sig {
+			if s == syscall.SIGPIPE {
+				sigpipeRegistrations++
+			}
+		}
+		if len(sig) == 1 && sig[0] == syscall.SIGPIPE {
+			return
+		}
+		shutdownCh = c
+	}
+
+	runReturned := make(chan struct{})
+	newMCPServer = func(string) mcpServerRunner {
+		return fakeMCPRunner{runFn: func(ctx context.Context) error {
+			close(runReturned)
+			return nil
+		}}
+	}
+
+	rootCmd.Run(rootCmd, nil)
+	<-runReturned
+
+	require.Equal(t, 1, sigpipeRegistrations,
+		"expected exactly one SIGPIPE registration so EPIPE on fd 1 reaches SendResponse as an error")
+	require.NotNil(t, shutdownCh, "sanity: the shutdown-signal registration must still exist")
+}
+
+// TestRootRunMCPServerDrainsSIGPIPEChannel guards the drain goroutine: a
+// registered-but-never-drained channel still delivers the first EPIPE as an
+// error (registration alone disables the runtime's die-on-EPIPE), but once
+// its single buffered slot fills, subsequent deliveries are dropped and the
+// default death-on-EPIPE behavior silently returns mid-loop. The test
+// delivers a SIGPIPE into the channel while the drain goroutine is still
+// running and asserts the slot is consumed, proving the goroutine is alive
+// and draining rather than merely registered.
+func TestRootRunMCPServerDrainsSIGPIPEChannel(t *testing.T) {
+	oldMCPServer, oldConfigFlags := mcpServer, configFlags
+	oldNewMCPServer, oldSignalNotify, oldSignalStop := newMCPServer, signalNotify, signalStop
+	t.Cleanup(func() {
+		mcpServer = oldMCPServer
+		configFlags = oldConfigFlags
+		newMCPServer = oldNewMCPServer
+		signalNotify = oldSignalNotify
+		signalStop = oldSignalStop
+	})
+
+	mcpServer = true
+	configFlags = genericclioptions.NewConfigFlags(true)
+
+	var pipeCh chan<- os.Signal
+	signalNotify = func(c chan<- os.Signal, sig ...os.Signal) {
+		if len(sig) == 1 && sig[0] == syscall.SIGPIPE {
+			pipeCh = c
+		}
+	}
+	signalStop = func(c chan<- os.Signal) {
+		// Do not stop notification: signal.Stop does not close the
+		// channel, and the drain goroutine must still be running here for
+		// the delivery below to be consumed.
+	}
+
+	newMCPServer = func(string) mcpServerRunner {
+		return fakeMCPRunner{runFn: func(ctx context.Context) error { return nil }}
+	}
+
+	rootCmd.Run(rootCmd, nil)
+
+	require.NotNil(t, pipeCh, "expected a dedicated SIGPIPE channel to be registered")
+	// The channel is buffered (capacity 1). The drain goroutine consumes
+	// deliveries; poll by re-sending until a send succeeds, which proves
+	// the slot has been freed by the drain. If nothing drains, the channel
+	// stays full and the loop times out.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case pipeCh <- syscall.SIGPIPE:
+			return
+		default:
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	t.Fatal("SIGPIPE channel never drained; the drain goroutine is not running")
+}

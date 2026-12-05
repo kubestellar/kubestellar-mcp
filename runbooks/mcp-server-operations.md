@@ -769,7 +769,9 @@ handler ran.
 [`docs/alerts/mcpserver-rules.yaml`](../docs/alerts/mcpserver-rules.yaml)
 has fired. At least one JSON-RPC response could not be written to the
 stdio transport: a closed pipe after the MCP client exited, or EPIPE
-from a crashed client.
+from a crashed client. (The same incident on a build that predates the
+SIGPIPE registration surfaces instead as exit code 141 / signal 13 under
+a process supervisor - see step 5.)
 
 ### Steps
 
@@ -782,10 +784,19 @@ from a crashed client.
    curl -s http://127.0.0.1:9090/metrics | grep mcpserver_response_write_failures_total
    ```
    A count that keeps rising while the process serves requests means
-   every response is being lost; a count that rose once and stopped
-   usually marks the moment the client exited (writes to a closed pipe
-   fail immediately and consistently, so the loop typically stops
-   failing once `Run` returns - see step 4).
+   every response is being lost. The counter is reachable because both
+   binaries register SIGPIPE notification while the MCP server runs: on
+   fd 1 an EPIPE write would otherwise be turned into a SIGPIPE the Go
+   runtime handles by killing the process, before the counter's
+   increment site ever runs - so without that registration the observable
+   shape of a dead client is a process that exits 141 (signal 13) with
+   the counter still at zero, which no `mcpserver_*` metric sees because
+   the process is gone. With the registration, the write returns
+   `write /dev/stdout: broken pipe` to the loop, each lost response is
+   counted, and the loop keeps running until stdin reaches EOF (the
+   client closing its write side) or a read error ends `Run` - the
+   counter usually stops rising around then, not because writes started
+   succeeding.
 
 3. Check whether the MCP client process that spawned this server is
    still alive. The stdio transport has the server and the client as the
@@ -822,7 +833,12 @@ from a crashed client.
      cannot serve any client on a broken pipe, and its state is
      stateless between requests (see [Diagnosing Silent
      Failures](#diagnosing-silent-failures)), so a restart is safe.
-   - **In a container:** restart the container; same reasoning.
+     If the supervisor instead records the server exiting with code 141
+     (or `SIGPIPE`/signal 13) in a restart loop, the process predates
+     the SIGPIPE registration (both binaries register it only while the
+     MCP server runs): upgrade to a build that registers it, and treat
+     those restart-loop exits as the same dead-client incident this
+     section triages - the counter was simply not reachable yet.
 
 6. This alert fires on any non-zero count in a 15m window (not a ratio),
    mirroring `MCPServerProtocolErrors`: the failure mode is "the client
