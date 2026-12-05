@@ -368,10 +368,7 @@ func (d Deps) Tools() []tooldef.ToolDef {
 			InputSchema: map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
-					"path": map[string]interface{}{
-						"type":        "string",
-						"description": "Path to directory containing kustomization.yaml",
-					},
+					"path": tooldef.StringProperty("Path to directory containing kustomization.yaml"),
 				},
 				"required": []string{"path"},
 			},
@@ -383,10 +380,7 @@ func (d Deps) Tools() []tooldef.ToolDef {
 			InputSchema: map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
-					"path": map[string]interface{}{
-						"type":        "string",
-						"description": "Path to directory containing kustomization.yaml",
-					},
+					"path":     tooldef.StringProperty("Path to directory containing kustomization.yaml"),
 					"dry_run":  tooldef.DryRunProperty(),
 					"clusters": tooldef.ClustersProperty("Target clusters (all clusters if not specified)"),
 				},
@@ -400,10 +394,7 @@ func (d Deps) Tools() []tooldef.ToolDef {
 			InputSchema: map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
-					"path": map[string]interface{}{
-						"type":        "string",
-						"description": "Path to directory containing kustomization.yaml",
-					},
+					"path":     tooldef.StringProperty("Path to directory containing kustomization.yaml"),
 					"dry_run":  tooldef.DryRunProperty(),
 					"clusters": tooldef.ClustersProperty("Target clusters (all clusters if not specified)"),
 				},

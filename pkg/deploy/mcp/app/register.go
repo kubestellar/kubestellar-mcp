@@ -19,14 +19,8 @@ func Tools(executor Executor) []tooldef.ToolDef {
 			InputSchema: map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
-					"app": map[string]interface{}{
-						"type":        "string",
-						"description": "App name to search for (matches label app=<name> or name contains <name>)",
-					},
-					"namespace": map[string]interface{}{
-						"type":        "string",
-						"description": "Namespace to search in (all namespaces if not specified)",
-					},
+					"app":       tooldef.AppNameProperty(),
+					"namespace": tooldef.NamespaceProperty("Namespace to search in (all namespaces if not specified)"),
 				},
 				"required": []string{"app"},
 			},
@@ -40,14 +34,8 @@ func Tools(executor Executor) []tooldef.ToolDef {
 			InputSchema: map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
-					"app": map[string]interface{}{
-						"type":        "string",
-						"description": "App name",
-					},
-					"namespace": map[string]interface{}{
-						"type":        "string",
-						"description": "Namespace (all namespaces if not specified)",
-					},
+					"app":       tooldef.AppNameProperty(),
+					"namespace": tooldef.NamespaceProperty("Namespace (all namespaces if not specified)"),
 				},
 				"required": []string{"app"},
 			},
@@ -61,14 +49,8 @@ func Tools(executor Executor) []tooldef.ToolDef {
 			InputSchema: map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
-					"app": map[string]interface{}{
-						"type":        "string",
-						"description": "App name",
-					},
-					"namespace": map[string]interface{}{
-						"type":        "string",
-						"description": "Namespace (all namespaces if not specified)",
-					},
+					"app":       tooldef.AppNameProperty(),
+					"namespace": tooldef.NamespaceProperty("Namespace (all namespaces if not specified)"),
 					"tail": map[string]interface{}{
 						"type":        "integer",
 						"description": "Number of lines from end (default 100)",

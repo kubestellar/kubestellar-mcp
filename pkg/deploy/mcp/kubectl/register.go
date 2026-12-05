@@ -19,20 +19,11 @@ func (d Deps) Tools() []tooldef.ToolDef {
 			InputSchema: map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
-					"kind": map[string]interface{}{
-						"type":        "string",
-						"description": "Resource kind (e.g., Deployment, Service, Pod, ConfigMap, Secret, StatefulSet, DaemonSet, Job, CronJob, Ingress, PVC, Namespace, ServiceAccount, Role, RoleBinding, ClusterRole, ClusterRoleBinding)",
-					},
-					"name": map[string]interface{}{
-						"type":        "string",
-						"description": "Resource name",
-					},
-					"namespace": map[string]interface{}{
-						"type":        "string",
-						"description": "Namespace (default: default, ignored for cluster-scoped resources)",
-					},
-					"dry_run":  tooldef.DryRunProperty(),
-					"clusters": tooldef.ClustersProperty("Target clusters (all clusters if not specified)"),
+					"kind":      tooldef.ResourceKindProperty("Resource kind (e.g., Deployment, Service, Pod, ConfigMap, Secret, StatefulSet, DaemonSet, Job, CronJob, Ingress, PVC, Namespace, ServiceAccount, Role, RoleBinding, ClusterRole, ClusterRoleBinding)"),
+					"name":      tooldef.ResourceNameProperty(),
+					"namespace": tooldef.NamespaceProperty("Namespace (default: default, ignored for cluster-scoped)"),
+					"dry_run":   tooldef.DryRunProperty(),
+					"clusters":  tooldef.ClustersProperty("Target clusters (all clusters if not specified)"),
 				},
 				"required": []string{"kind", "name"},
 			},

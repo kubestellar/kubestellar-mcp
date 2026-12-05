@@ -19,18 +19,9 @@ func Tools(d Deps) []tooldef.ToolDef {
 			InputSchema: map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
-					"kind": map[string]interface{}{
-						"type":        "string",
-						"description": "Resource kind (e.g., Deployment, Service, Pod, Node)",
-					},
-					"name": map[string]interface{}{
-						"type":        "string",
-						"description": "Resource name",
-					},
-					"namespace": map[string]interface{}{
-						"type":        "string",
-						"description": "Namespace (default: default, ignored for cluster-scoped)",
-					},
+					"kind":      tooldef.ResourceKindProperty("Resource kind (e.g., Deployment, Service, Pod, Node)"),
+					"name":      tooldef.ResourceNameProperty(),
+					"namespace": tooldef.NamespaceProperty("Namespace (default: default, ignored for cluster-scoped)"),
 					"labels": map[string]interface{}{
 						"type":        "object",
 						"description": "Labels to add (key-value pairs)",
@@ -48,18 +39,9 @@ func Tools(d Deps) []tooldef.ToolDef {
 			InputSchema: map[string]interface{}{
 				"type": "object",
 				"properties": map[string]interface{}{
-					"kind": map[string]interface{}{
-						"type":        "string",
-						"description": "Resource kind (e.g., Deployment, Service, Pod, Node)",
-					},
-					"name": map[string]interface{}{
-						"type":        "string",
-						"description": "Resource name",
-					},
-					"namespace": map[string]interface{}{
-						"type":        "string",
-						"description": "Namespace (default: default, ignored for cluster-scoped)",
-					},
+					"kind":      tooldef.ResourceKindProperty("Resource kind (e.g., Deployment, Service, Pod, Node)"),
+					"name":      tooldef.ResourceNameProperty(),
+					"namespace": tooldef.NamespaceProperty("Namespace (default: default, ignored for cluster-scoped)"),
 					"labels": map[string]interface{}{
 						"type":        "array",
 						"items":       map[string]interface{}{"type": "string"},
