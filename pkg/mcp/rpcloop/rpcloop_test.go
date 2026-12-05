@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"strings"
 	"sync"
@@ -368,4 +369,88 @@ func TestLoopSetWriteMutexIgnoresNil(t *testing.T) {
 	loop.SetWriteMutex(nil)
 
 	assert.Same(t, original, loop.writeMu, "a nil mutex must not clear the Loop's own")
+}
+
+// failingWriter is an io.Writer whose Write always fails, standing in for
+// the broken stdio transport the response-write-failure counter exists to
+// observe: a closed pipe after the MCP client exits, or EPIPE from a
+// crashed client.
+type failingWriter struct{ err error }
+
+func (w failingWriter) Write(_ []byte) (int, error) { return 0, w.err }
+
+// TestSendResponseRecordsWriteFailureMetric covers the metrics half of the
+// write-failure branch in SendResponse: until the
+// mcpserver_response_write_failures_total counter existed, every caller
+// dropped SendResponse's write error, so a server whose stdio transport
+// broke kept reading and dispatching requests while every response was
+// silently lost - every mcpserver_tool_calls_total series kept recording
+// status="success" and no alert could see the broken transport
+// (kubestellar-mcp#1425). Red-first: without the RecordResponseWriteFailure
+// call in SendResponse, the counter does not move.
+func TestSendResponseRecordsWriteFailureMetric(t *testing.T) {
+	before := testutil.ToFloat64(metrics.ResponseWriteFailuresTotal)
+
+	var mu sync.Mutex
+	require.Error(t, SendResponse(&mu, failingWriter{err: errors.New("broken pipe")}, protocol.NewResult(1, "result")))
+
+	after := testutil.ToFloat64(metrics.ResponseWriteFailuresTotal)
+	assert.Equal(t, before+1, after, "a failed response write must record exactly one increment")
+}
+
+// TestSendResponseDoesNotRecordWriteFailureOnSuccess guards the counter
+// against over-counting: a successful write must leave
+// mcpserver_response_write_failures_total untouched, so the counter only
+// ever counts responses actually lost to the transport.
+func TestSendResponseDoesNotRecordWriteFailureOnSuccess(t *testing.T) {
+	before := testutil.ToFloat64(metrics.ResponseWriteFailuresTotal)
+
+	var output bytes.Buffer
+	var mu sync.Mutex
+	require.NoError(t, SendResponse(&mu, &output, protocol.NewResult(1, "result")))
+
+	after := testutil.ToFloat64(metrics.ResponseWriteFailuresTotal)
+	assert.Equal(t, before, after, "a successful write must not record a response-write failure")
+
+	assert.NotEmpty(t, output.String(), "sanity: the write must have landed")
+}
+
+// TestSendResponseDoesNotRecordWriteFailureOnMarshalError keeps the two
+// failure classes distinct: a response that never became bytes (marshal
+// failure) is SendResponse's caller's to log, not a transport failure, and
+// must leave the counter untouched - the counter's meaning is "responses
+// lost to a broken transport", which a channel-valued Result never was.
+func TestSendResponseDoesNotRecordWriteFailureOnMarshalError(t *testing.T) {
+	before := testutil.ToFloat64(metrics.ResponseWriteFailuresTotal)
+
+	var mu sync.Mutex
+	// A channel value is not JSON-marshalable (mirrors pkg/mcp/server's
+	// TestServerSendMarshalError), so SendResponse returns before writing.
+	require.Error(t, SendResponse(&mu, &bytes.Buffer{}, &protocol.Response{
+		JSONRPC: "2.0",
+		ID:      1,
+		Result:  make(chan int),
+	}))
+
+	after := testutil.ToFloat64(metrics.ResponseWriteFailuresTotal)
+	assert.Equal(t, before, after, "a marshal failure must not be counted as a transport write failure")
+}
+
+// TestLoopRunRecordsResponseWriteFailureMetric proves the counter moves on
+// the end-to-end request path, not only through a direct SendResponse call:
+// a client request dispatched to a handler whose response cannot be written
+// back increments the counter exactly once per response. The deploy server
+// routes every response through Loop.send, so this is its only write wire
+// point.
+func TestLoopRunRecordsResponseWriteFailureMetric(t *testing.T) {
+	before := testutil.ToFloat64(metrics.ResponseWriteFailuresTotal)
+
+	var input bytes.Buffer
+	input.WriteString(marshalLine(t, protocol.Request{JSONRPC: "2.0", ID: 1, Method: "ping"}))
+
+	loop := NewLoop(&input, failingWriter{err: errors.New("broken pipe")})
+	require.NoError(t, loop.Run(context.Background(), echoHandler(t)))
+
+	after := testutil.ToFloat64(metrics.ResponseWriteFailuresTotal)
+	assert.Equal(t, before+1, after, "one dispatched request with a broken transport must record exactly one increment")
 }

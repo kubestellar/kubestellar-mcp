@@ -235,6 +235,26 @@ var (
 		Name: "mcpserver_protocol_errors_total",
 		Help: "Total number of JSON-RPC protocol errors replied before tool dispatch, by kind.",
 	}, []string{"kind"})
+
+	// ResponseWriteFailuresTotal counts JSON-RPC responses that could
+	// not be written to the transport. Counted by rpcloop.SendResponse
+	// itself (the single shared write point every response in both
+	// binaries passes through) on every write error - a closed pipe after
+	// the MCP client exits, EPIPE from a crashed client, or a
+	// transport-level write failure.
+	//
+	// This is the only metrics-visible signal of a broken stdio
+	// transport: the server keeps reading and dispatching requests, so
+	// every mcpserver_tool_calls_total series keeps recording
+	// status="success" while each response is silently lost, and SLO 1's
+	// ratio-based alerts stay silent by construction (the numerator
+	// never moves). A single series per process, no labels: the
+	// transport is stdio-only and per-server, so there is nothing
+	// bounded to subdivide by (kubestellar-mcp#1425).
+	ResponseWriteFailuresTotal = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "mcpserver_response_write_failures_total",
+		Help: "Total number of JSON-RPC responses that failed to write to the transport.",
+	})
 )
 
 func init() {
@@ -256,6 +276,7 @@ func init() {
 		ExecFanoutDurationSeconds,
 		DiscoveryLatencySeconds,
 		ProtocolErrorsTotal,
+		ResponseWriteFailuresTotal,
 	)
 }
 
@@ -519,6 +540,17 @@ func RecordProtocolError(kind ProtocolErrorKind) {
 		return
 	}
 	ProtocolErrorsTotal.WithLabelValues(string(kind)).Inc()
+}
+
+// RecordResponseWriteFailure records that a JSON-RPC response could not be
+// written to the transport. Called by rpcloop.SendResponse itself, the
+// single shared write point every response in both binaries passes through,
+// so a server whose stdio client has exited (closed pipe, EPIPE) remains
+// visible in metrics instead of looking healthy in every mcpserver_tool_*
+// series while losing each response (kubestellar-mcp#1425). No labels: one
+// series per process.
+func RecordResponseWriteFailure() {
+	ResponseWriteFailuresTotal.Inc()
 }
 
 // StartServer starts an HTTP server exposing the /metrics endpoint on addr
