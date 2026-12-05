@@ -107,7 +107,7 @@ File an issue or comment here to influence what gets prioritized.
 1. **Upvote issues** using 👍 reactions
 2. **Comment** on items you depend on
 3. **Open a PR** — contributions accelerate everything
-4. **Join the community**: [Slack #kubestellar](https://cloud-native.slack.com/archives/C097094RZ3M)
+4. **Join the community**: [Slack #kubestellar-dev](https://cloud-native.slack.com/archives/C097094RZ3M) on CNCF Slack
 
 ---
 
