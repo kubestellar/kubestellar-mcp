@@ -1,6 +1,9 @@
 ## [Unreleased]
 
 ### Added
+- Added `mcpserver_response_write_failures_total` and the `MCPServerResponseWriteFailures` alert (#1425): a JSON-RPC response that cannot be written to the stdio transport (closed pipe after the MCP client exited, EPIPE from a crashed client) is now counted by `rpcloop.SendResponse` itself, the single shared write point, where previously every caller dropped its write error. A broken transport is the one failure mode in which `mcpserver_tool_calls_total` keeps recording `status="success"` while each response is lost, so every ratio-based SLO 1 alert stayed silent by construction and no rule in `docs/alerts/mcpserver-rules.yaml` could see a server whose client is gone. The new alert is count-based like `MCPServerProtocolErrors` (the failure mode is "the client is gone", not "N% of calls failed"), applies to both binaries via the shared `rpcloop` write point, and ships with a dashboard panel and a runbook triage section (`runbooks/mcp-server-operations.md#diagnosing-response-write-failures`).
+
+### Fixed
 - Marked ROADMAP.md's discovery checkboxes done with live evidence (#1409): the MCP Registry has carried `io.github.kubestellar/kubestellar-mcp` since 2026-09-25 (published by every release run via `publish-mcp-registry.yml`, #951; the one-off 422 description-length failure fixed by #979), glama.ai's listing is live and auto-ingested, and modelcontextprotocol/servers' README now routes community servers to the Registry instead of accepting directory PRs. `scripts/__tests__/registry-discovery-drift.test.sh` pins those rows to the repository facts (workflow wiring, citations, and server.json's 100-char description cap) so the ticked state cannot silently rot.
 
 ### Fixed

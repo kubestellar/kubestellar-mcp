@@ -376,6 +376,22 @@
           "legendFormat": "p99"
         }
       ]
+    },
+    {
+      "id": 19,
+      "title": "Response write failures",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 76},
+      "targets": [
+        {
+          "expr": "rate(mcpserver_response_write_failures_total[5m])",
+          "legendFormat": "responses lost"
+        }
+      ]
     }
   ]
 }

@@ -651,3 +651,27 @@ func (w *discardResponseWriter) Write(b []byte) (int, error) {
 	return io.Discard.Write(b)
 }
 func (w *discardResponseWriter) WriteHeader(statusCode int) { w.status = statusCode }
+
+func TestRecordResponseWriteFailure(t *testing.T) {
+	// A single, unlabeled series is the whole contract: the transport is
+	// stdio-only and per-server, so unlike the protocol-error counter
+	// there is no kind/cluster/tool dimension to keep closed. What must
+	// hold is that the recording function exists and moves the one
+	// series, so rpcloop's write-failure arm has something to call
+	// (kubestellar-mcp#1425).
+	before := gather(t)["mcpserver_response_write_failures_total"]
+	if before == nil {
+		t.Fatal("expected mcpserver_response_write_failures_total to be registered")
+	}
+
+	RecordResponseWriteFailure()
+	RecordResponseWriteFailure()
+
+	after := gather(t)["mcpserver_response_write_failures_total"].GetMetric()
+	if len(after) != 1 {
+		t.Fatalf("expected exactly one series (no labels), got %d", len(after))
+	}
+	if after[0].GetCounter().GetValue() < 2 {
+		t.Errorf("expected counter >= 2 after two recordings, got %v", after[0].GetCounter().GetValue())
+	}
+}
