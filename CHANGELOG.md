@@ -1,6 +1,9 @@
 ## [Unreleased]
 
 ### Added
+- Added the tested half of the startup-failure patrol (the folded finding on #1425): `scripts/startup_failure_patrol.sh` with `list-runs` (Actions-API query for `pull_request_target` runs concluded `startup_failure`, server-side `created=<since>..*` window, pagination past the 100-run page cap - the 2026-12-05 window in this repository held 102 such runs, so a single page silently truncates) and `patrol-body` (markdown issue-body rendering with escaped workflow-name/branch fields via the new shared `scripts/md_escape.sh`), plus `scripts/__tests__/startup-failure-patrol.test.sh` (54 checks). The workflow half (`.github/workflows/startup-failure-patrol.yml`) is exact replacement text on the tracker issue for a workflows-capable lane, since the runbook proves a `workflow_run` arm can never observe a `startup_failure` source run.
+
+### Fixed
 - Marked ROADMAP.md's discovery checkboxes done with live evidence (#1409): the MCP Registry has carried `io.github.kubestellar/kubestellar-mcp` since 2026-09-25 (published by every release run via `publish-mcp-registry.yml`, #951; the one-off 422 description-length failure fixed by #979), glama.ai's listing is live and auto-ingested, and modelcontextprotocol/servers' README now routes community servers to the Registry instead of accepting directory PRs. `scripts/__tests__/registry-discovery-drift.test.sh` pins those rows to the repository facts (workflow wiring, citations, and server.json's 100-char description cap) so the ticked state cannot silently rot.
 
 ### Fixed
