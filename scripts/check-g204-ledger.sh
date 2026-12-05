@@ -106,12 +106,16 @@ done < <(find_exec_sites)
 # Stale entries: a ledger line whose file:line no longer carries an exec
 # call (site moved or deleted). Stale lines make the ledger lie about what
 # is enforced, so they are reported (and fail --strict) alongside missing
-# sites.
+# sites. The site list is captured once here and reused for the total count
+# below: piping find_exec_sites into grep -q per entry both re-runs the
+# find sweep per ledger line and trips SC2337 (grep -q's early exit can
+# SIGPIPE the producer under pipefail).
 STALE=""
 STALE_COUNT=0
+SITES="$(find_exec_sites)"
 while IFS= read -r entry; do
   [ -z "$entry" ] && continue
-  if ! find_exec_sites | grep -qxF "$entry"; then
+  if ! grep -qxF "$entry" <<< "$SITES"; then
     STALE="${STALE}${entry}"$'\n'
     STALE_COUNT=$((STALE_COUNT + 1))
   fi
@@ -121,7 +125,7 @@ TOTAL_COUNT=0
 while IFS= read -r site; do
   [ -z "$site" ] && continue
   TOTAL_COUNT=$((TOTAL_COUNT + 1))
-done < <(find_exec_sites)
+done <<< "$SITES"
 
 echo "G204 exec-site ledger: ${TOTAL_COUNT} site(s) found, ${MISSING_COUNT} missing, ${STALE_COUNT} stale."
 

@@ -112,7 +112,7 @@ unmatched=""
 # whitespace hazard exists.
 # shellcheck disable=SC2086
 for name in $readme_job_names; do
-  if ! printf '%s\n' "$name" | grep -qE "^($job_matcher)\$"; then
+  if ! grep -qE "^($job_matcher)\$" <<< "$name"; then
     unmatched="$unmatched $name"
   fi
 done
@@ -126,7 +126,7 @@ fi
 # Case 3: the job matcher stays anchored to kubestellar- and keeps both
 # branches, so it neither widens to unrelated jobs in a shared Prometheus nor
 # narrows to a single binary.
-if printf '%s' "$expr_line" | grep -qE 'job=~"kubestellar-\(ops\|deploy\)"'; then
+if grep -qE 'job=~"kubestellar-\(ops\|deploy\)"' <<< "$expr_line"; then
   pass "job matcher stays the anchored two-branch regex kubestellar-(ops|deploy)"
 else
   fail "job matcher is no longer the anchored two-branch regex" \
@@ -137,8 +137,9 @@ fi
 # source of the pinned job names and this test as the drift gate, so a reader
 # editing either file finds the coupling before breaking it.
 comment_ok=1
-grep -A 30 '# Scrape-target-down detector' "$RULES" | head -20 | grep -q 'scrape_configs example in docs/alerts/README.md' || comment_ok=0
-grep -A 30 '# Scrape-target-down detector' "$RULES" | head -20 | grep -q 'scrape-down-job-drift.test.sh' || comment_ok=0
+comment_block="$(grep -A 30 '# Scrape-target-down detector' "$RULES" | head -20)"
+grep -q 'scrape_configs example in docs/alerts/README.md' <<< "$comment_block" || comment_ok=0
+grep -q 'scrape-down-job-drift.test.sh' <<< "$comment_block" || comment_ok=0
 if [ "$comment_ok" -eq 1 ]; then
   pass "rule comment still cites the README example and this drift test"
 else

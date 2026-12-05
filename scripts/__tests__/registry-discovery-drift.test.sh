@@ -81,8 +81,8 @@ discovery_section="$(sed -n '/^### Discovery and distribution/,/^### /p' "$ROADM
 registry_row="$(printf '%s\n' "$discovery_section" | grep -F 'registry.modelcontextprotocol.io' | head -1)"
 glama_row="$(printf '%s\n' "$discovery_section" | grep -F 'glama.ai/mcp/servers' | head -1)"
 
-if printf '%s' "$registry_row" | grep -qE '^- \[x\] Publish to the' && \
-   printf '%s' "$glama_row" | grep -qE '^- \[x\] List on'; then
+if grep -qE '^- \[x\] Publish to the' <<< "$registry_row" && \
+   grep -qE '^- \[x\] List on' <<< "$glama_row"; then
   pass "both discovery rows (Registry publish, glama listing) are ticked"
 else
   fail "a discovery row is no longer ticked" \
@@ -90,8 +90,8 @@ else
 fi
 
 # Case 2: the registry row still cites the publish workflow and #951.
-if printf '%s' "$registry_row" | grep -q 'publish-mcp-registry.yml' && \
-   printf '%s' "$registry_row" | grep -q '#951'; then
+if grep -q 'publish-mcp-registry.yml' <<< "$registry_row" && \
+   grep -q '#951' <<< "$registry_row"; then
   pass "registry row still cites publish-mcp-registry.yml and #951"
 else
   fail "registry row no longer cites the publish workflow or #951" \
@@ -99,7 +99,7 @@ else
 fi
 
 # Case 3: the registry row still cites #979 (the description-length fix).
-if printf '%s' "$registry_row" | grep -q '#979'; then
+if grep -q '#979' <<< "$registry_row"; then
   pass "registry row still cites #979 for the one publish failure"
 else
   fail "registry row no longer cites #979" \
@@ -107,7 +107,7 @@ else
 fi
 
 # Case 4: the glama row still carries the live listing URL.
-if printf '%s' "$glama_row" | grep -qF 'https://glama.ai/mcp/servers/kubestellar/kubestellar-mcp'; then
+if grep -qF 'https://glama.ai/mcp/servers/kubestellar/kubestellar-mcp' <<< "$glama_row"; then
   pass "glama row still carries the live listing URL"
 else
   fail "glama row no longer links the live listing" \
