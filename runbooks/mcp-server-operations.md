@@ -23,10 +23,11 @@
 13. [Diagnosing High GitOps Sync Failure Rate or Multi-Cluster Fan-Out Failures/Latency](#diagnosing-high-gitops-sync-failure-rate-or-multi-cluster-fan-out-failureslatency)
 14. [Diagnosing Blocked-IP (SSRF Guard) Attempts](#diagnosing-blocked-ip-ssrf-guard-attempts)
 15. [Diagnosing Protocol Errors (Parse, Unknown Method, Invalid Params)](#diagnosing-protocol-errors-parse-unknown-method-invalid-params)
-16. [Detecting a Failed Scheduled Workflow (Security Scans, Stale Triage, Release, Build/Test)](#detecting-a-failed-scheduled-workflow-security-scans-stale-triage-release-buildtest)
-17. [Detecting a Broken PR-Gating Check (pull_request_target startup_failure)](#detecting-a-broken-pr-gating-check-pull_request_target-startup_failure), including [correlated startup_failure bursts across all pull_request_target workflows](#incident-class-correlated-startup_failure-bursts-across-all-pull_request_target-workflows)
-18. [Escalation](#escalation)
-19. [Release Rollback](release-rollback.md) (separate runbook, for a bad automated nightly/weekly release)
+16. [Diagnosing Response Write Failures](#diagnosing-response-write-failures)
+17. [Detecting a Failed Scheduled Workflow (Security Scans, Stale Triage, Release, Build/Test)](#detecting-a-failed-scheduled-workflow-security-scans-stale-triage-release-buildtest)
+18. [Detecting a Broken PR-Gating Check (pull_request_target startup_failure)](#detecting-a-broken-pr-gating-check-pull_request_target-startup_failure), including [correlated startup_failure bursts across all pull_request_target workflows](#incident-class-correlated-startup_failure-bursts-across-all-pull_request_target-workflows)
+19. [Escalation](#escalation)
+20. [Release Rollback](release-rollback.md) (separate runbook, for a bad automated nightly/weekly release)
 
 ---
 
@@ -759,6 +760,90 @@ handler ran.
    so a single occurrence does not necessarily indicate an ongoing
    problem - confirm via step 2 whether the count keeps rising before
    escalating.
+
+---
+
+## Diagnosing Response Write Failures
+
+**Symptom:** The `MCPServerResponseWriteFailures` alert in
+[`docs/alerts/mcpserver-rules.yaml`](../docs/alerts/mcpserver-rules.yaml)
+has fired. At least one JSON-RPC response could not be written to the
+stdio transport: a closed pipe after the MCP client exited, or EPIPE
+from a crashed client. (The same incident on a build that predates the
+SIGPIPE registration surfaces instead as exit code 141 / signal 13 under
+a process supervisor - see step 5.)
+
+### Steps
+
+1. Enable the metrics endpoint if it is not already running for this
+   deployment (see [Using the Metrics Endpoint](#using-the-metrics-endpoint)
+   above).
+
+2. Confirm the counter and its trend:
+   ```bash
+   curl -s http://127.0.0.1:9090/metrics | grep mcpserver_response_write_failures_total
+   ```
+   A count that keeps rising while the process serves requests means
+   every response is being lost. The counter is reachable because both
+   binaries register SIGPIPE notification while the MCP server runs: on
+   fd 1 an EPIPE write would otherwise be turned into a SIGPIPE the Go
+   runtime handles by killing the process, before the counter's
+   increment site ever runs - so without that registration the observable
+   shape of a dead client is a process that exits 141 (signal 13) with
+   the counter still at zero, which no `mcpserver_*` metric sees because
+   the process is gone. With the registration, the write returns
+   `write /dev/stdout: broken pipe` to the loop, each lost response is
+   counted, and the loop keeps running until stdin reaches EOF (the
+   client closing its write side) or a read error ends `Run` - the
+   counter usually stops rising around then, not because writes started
+   succeeding.
+
+3. Check whether the MCP client process that spawned this server is
+   still alive. The stdio transport has the server and the client as the
+   two pipe endpoints; a write failure on this side almost always means
+   the other endpoint went away:
+   ```bash
+   # server side: who is holding stdin/stdout open?
+   ps -o pid,ppid,stat,cmd -p $(pidof kubestellar-ops)
+   # is the parent (the client that spawned us) still running?
+   ps -p $(ps -o ppid= -p $(pidof kubestellar-ops))
+   ```
+   A parent that has exited while the server is held up by a supervisor
+   that only restarts on process exit is the canonical shape of this
+   alert: the server looks perfectly healthy in every `mcpserver_tool_*`
+   series (it is still reading and dispatching requests successfully
+   from its own point of view) while serving zero clients.
+
+4. Why this is a separate alert from every other rule in the file: a
+   broken transport is the one failure mode in which
+   `mcpserver_tool_calls_total` keeps recording `status="success"` -
+   the tool handler ran and returned; only the response write failed -
+   so every ratio-based SLO 1 alert stays silent by construction (the
+   numerator never moves). `MCPServerScrapeTargetDown` cannot see it
+   either: it watches the `/metrics` HTTP listener, not the stdio
+   transport. Treat this alert as the "the client is gone" signal.
+
+5. Recovery depends on how the server is being run:
+   - **Directly by an MCP client (the documented mode):** the client
+     exiting normally also closes the pipe; if the server keeps running
+     afterward, the wrapper that spawned it did not tie its lifetime to
+     the client's. Fix the wrapper (tie the server's lifetime to the
+     client process) rather than the server.
+   - **Under a process supervisor:** stop or restart the server; it
+     cannot serve any client on a broken pipe, and its state is
+     stateless between requests (see [Diagnosing Silent
+     Failures](#diagnosing-silent-failures)), so a restart is safe.
+     If the supervisor instead records the server exiting with code 141
+     (or `SIGPIPE`/signal 13) in a restart loop, the process predates
+     the SIGPIPE registration (both binaries register it only while the
+     MCP server runs): upgrade to a build that registers it, and treat
+     those restart-loop exits as the same dead-client incident this
+     section triages - the counter was simply not reachable yet.
+
+6. This alert fires on any non-zero count in a 15m window (not a ratio),
+   mirroring `MCPServerProtocolErrors`: the failure mode is "the client
+   is gone", not "N% of calls failed", so a ratio over tool-call volume
+   would be the wrong shape (and would stay silent at low traffic).
 
 ---
 
