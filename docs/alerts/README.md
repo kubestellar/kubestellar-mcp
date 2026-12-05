@@ -156,7 +156,11 @@ Alert rules aligned with the SLOs in [`../slo.md`](../slo.md):
   recording `status="success"` while every response is lost - a server
   whose stdio client exited (closed pipe / EPIPE, often under a
   supervisor that only restarts on process exit) looks perfectly healthy
-  in every other `mcpserver_*` series. The failure mode is "the client
+  in every other `mcpserver_*` series. Reachable because both binaries
+  register SIGPIPE notification while the MCP server runs and drain it on
+  a dedicated goroutine: without that registration, an EPIPE write to fd 1
+  kills the process before the counter increments, so the incident would
+  surface as exit 141 under a supervisor rather than as this alert. The failure mode is "the client
   is gone", not "N% of calls failed", so a ratio threshold would be the
   wrong shape; see `runbooks/mcp-server-operations.md` for triage
   (issue #1425).

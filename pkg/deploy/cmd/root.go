@@ -103,8 +103,36 @@ Examples:
 				defer cancel()
 
 				sigCh := make(chan os.Signal, 1)
+				// SIGPIPE is registered alongside the shutdown signals so
+				// that a write to a dead stdout (the MCP client exited and
+				// closed its read end of the stdio pipe) returns EPIPE as
+				// an ordinary error instead of killing the process: the Go
+				// runtime's epipecheck turns EPIPE on fd 1/2 into a SIGPIPE
+				// that the default disposition handles by dying, before the
+				// error ever reaches rpcloop.SendResponse's error branch -
+				// so without this registration
+				// mcpserver_response_write_failures_total
+				// (kubestellar-mcp#1425) can never increment on the primary
+				// stdio transport, and the loop dies mid-response with no
+				// metric and no log. SIGPIPE is drained separately below:
+				// it is a transport symptom, not a shutdown request, and
+				// must not cancel the server the way SIGINT/SIGTERM do.
 				signalNotify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 				defer signalStop(sigCh)
+
+				pipeCh := make(chan os.Signal, 1)
+				signalNotify(pipeCh, syscall.SIGPIPE)
+				defer signalStop(pipeCh)
+				go func() {
+					// Draining keeps the channel from filling once its
+					// single buffered slot is taken; registration alone (no
+					// drain) also delivers EPIPE as an error, but a full
+					// channel would drop subsequent SIGPIPE deliveries on
+					// the floor and silently restore the default
+					// death-on-EPIPE behavior mid-loop.
+					for range pipeCh {
+					}
+				}()
 
 				go func() {
 					select {
