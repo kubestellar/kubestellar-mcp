@@ -40,8 +40,8 @@ File an issue or comment here to influence what gets prioritized.
 ## Near-term - v0.9.x close-out (Q1 2027)
 
 ### Discovery and distribution
-- [ ] Submit `kubestellar-ops` and `kubestellar-deploy` to [modelcontextprotocol/servers](https://github.com/modelcontextprotocol/servers)
-- [ ] List on [glama.ai/mcp/servers](https://glama.ai/mcp/servers)
+- [x] Publish to the [MCP Registry](https://registry.modelcontextprotocol.io) — [listed as `io.github.kubestellar/kubestellar-mcp`](https://registry.modelcontextprotocol.io/v0/servers?search=kubestellar), active since 2026-09-25 and republished by every release run (`publish-mcp-registry.yml`, wired into `release.yml` by #951; the one-off 422 from the over-100-char description was fixed by #979). A direct `modelcontextprotocol/servers` PR is superseded: that repository's README now routes community servers to the Registry instead of accepting directory PRs, so the Registry entry this repo already ships is the current submission channel.
+- [x] List on [glama.ai/mcp/servers](https://glama.ai/mcp/servers) — [listed as `kubestellar/kubestellar-mcp`](https://glama.ai/mcp/servers/kubestellar/kubestellar-mcp) with the README, LICENSE, and release-download links (auto-ingested from the GitHub repository and the MCP Registry; no manual form submission was needed)
 - [x] Add GitHub topics: `mcp`, `model-context-protocol`, `kubernetes`, `multi-cluster`, `ai-agents` - set 2026-12-04 in the org-wide settings pass (this repo now carries `ai`, `kubernetes`, `kubernetes-operator`, `kubestellar`, `llm`, `mcp`, `model-context-protocol`)
 - [x] Link from main `kubestellar/kubestellar` README ecosystem section - linked in the ecosystem table and the AI-native stack callout
 
