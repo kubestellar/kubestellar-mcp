@@ -385,28 +385,29 @@ func TestExecutorExecuteSingleUpdatesActiveClusters(t *testing.T) {
 	}
 }
 
-// TestExecutorDiscoveryErrorLeavesGaugeUnchanged guards the failure arm of
-// the new publication points: when DiscoverClusters itself errors, the
-// gauge must keep its last value rather than being overwritten (there is no
-// new observation to publish), matching executeAll's pre-existing
-// error-return behavior.
-func TestExecutorDiscoveryErrorLeavesGaugeUnchanged(t *testing.T) {
+// TestExecutorExecuteOnSelectedPublishesEmptyKubeconfigAsZero covers the
+// empty-rawConfig arm of the explicit-cluster publication point: a manager
+// whose kubeconfig loaded but contains no contexts (an empty or fully
+// stripped kubeconfig, distinct from the clients-only zero-value manager in
+// TestExecutorExecuteOnSelectedRecordsZeroOnEmptyDiscovery) discovers zero
+// clusters, and the fan-out must still drive the gauge to 0 - the #888
+// all-clusters-lost shape - rather than leaving the stale seeded value.
+func TestExecutorExecuteOnSelectedPublishesEmptyKubeconfigAsZero(t *testing.T) {
 	metrics.SetActiveClusters(4)
 
-	// A manager whose kubeconfig path cannot be loaded makes
-	// DiscoverClusters fail before returning any cluster set.
-	manager := &ClientManager{kubeconfig: "/does/not/exist"}
+	// rawConfig parses (no discovery error) but has no Contexts entries.
+	manager := &ClientManager{clients: map[string]*kubernetes.Clientset{}}
 	executor := NewExecutor(manager)
 
 	if _, err := executor.ExecuteOnSelected(context.Background(), []string{"alpha"}, func(ctx context.Context, client *kubernetes.Clientset, clusterName string) (interface{}, error) {
-		t.Fatal("fn should not run when discovery errors")
+		t.Fatal("fn should not run when discovery finds no clusters")
 		return nil, nil
 	}); err != nil {
 		t.Fatalf("ExecuteOnSelected() error = %v", err)
 	}
 
-	if got := testutil.ToFloat64(metrics.ActiveClusters); got != 4 {
-		t.Errorf("mcpserver_active_clusters = %v, want 4 (unchanged) when discovery errors", got)
+	if got := testutil.ToFloat64(metrics.ActiveClusters); got != 0 {
+		t.Errorf("mcpserver_active_clusters = %v, want 0 after empty-kubeconfig discovery via ExecuteOnSelected", got)
 	}
 }
 
