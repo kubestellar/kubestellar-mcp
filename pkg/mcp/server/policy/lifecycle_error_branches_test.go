@@ -225,8 +225,9 @@ func TestToolUninstallOwnershipPolicy_ConstraintDeleteError(t *testing.T) {
 // TestToolUninstallOwnershipPolicy_TemplateDeleteError covers the
 // non-"not found" Delete arm on the ConstraintTemplate: the constraint
 // deletes cleanly, the template delete fails, and the tool must bail out
-// with "Failed to delete ConstraintTemplate" instead of reporting a
-// completed uninstall that left the template behind.
+// with the bare "Failed to delete ConstraintTemplate" error string; the
+// string builder holding the constraint's "Deleted ✓" line is discarded,
+// so the caller gets no partial-success banner.
 func TestToolUninstallOwnershipPolicy_TemplateDeleteError(t *testing.T) {
 	constraint := &unstructured.Unstructured{
 		Object: map[string]interface{}{
@@ -263,9 +264,11 @@ func TestToolUninstallOwnershipPolicy_TemplateDeleteError(t *testing.T) {
 	if !strings.Contains(result.Content[0].Text, "Failed to delete ConstraintTemplate: crd still in use") {
 		t.Errorf("unexpected error message: %s", result.Content[0].Text)
 	}
-	// The constraint half of the uninstall must still have completed and
-	// been reported before the failure.
-	if !strings.Contains(result.Content[0].Text, "**Constraint:** Deleted ✓") {
-		t.Errorf("expected the constraint deletion to be reported before the failure, got: %s", result.Content[0].Text)
+	// The mid-operation failure discards the string builder: the result is
+	// the bare error string, with no partial-success banner at all. Pin
+	// that contract too, so a future change that returns the accumulated
+	// "Deleted ✓" banner alongside the error is a deliberate decision.
+	if strings.Contains(result.Content[0].Text, "Deleted") {
+		t.Errorf("expected the bare error string without the partial-success banner, got: %s", result.Content[0].Text)
 	}
 }
