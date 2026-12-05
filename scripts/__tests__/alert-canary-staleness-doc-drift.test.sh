@@ -76,18 +76,33 @@ echo ""
 PINNED_WATCHED=(build-test.yml release.yml fuzz.yml codeql.yml scorecard.yml stale.yml)
 
 # Case 1: the runbook's item 8 names every watched workflow, so the manual
-# backstop it documents covers the whole watched set.
-unnamed=""
-for w in "${PINNED_WATCHED[@]}"; do
-  if ! grep -qF "$w" "$RUNBOOK"; then
-    unnamed="$unnamed $w"
-  fi
-done
-if [ -z "$unnamed" ]; then
-  pass "runbook item 8 names every canary-watched workflow"
+# backstop it documents covers the whole watched set. The check is scoped to
+# the item 8 block itself (the way case 6 scopes to the section): all six
+# workflow names also appear in the section intro and earlier safeguards, so
+# grepping the whole runbook would stay green even if item 8's own
+# enumeration were dropped. The heading anchor is the item-8 text, not a bare
+# `^8\. `, because the Table of Contents above the section also starts a
+# line with "8. ".
+item8_start=$(grep -nF '8. **The `notify` jobs' "$RUNBOOK" | head -1 | cut -d: -f1)
+if [ -z "$item8_start" ]; then
+  fail "runbook's item 8 heading not found" \
+    "the manual-safeguards list was renumbered or item 8's opening was rewritten; update this test's heading anchor together with the runbook edit"
 else
-  fail "runbook no longer names watched workflows:$unnamed" \
-    "a workflow added to alert-canary.yml must also be added to the runbook's item 8 paragraph in the same PR"
+  item8_end=$(awk -v s="$item8_start" 'NR > s && /^[0-9]+\. /{print NR; exit}' "$RUNBOOK")
+  if [ -z "$item8_end" ]; then item8_end=$(wc -l < "$RUNBOOK"); fi
+  item8_block="$(sed -n "${item8_start},${item8_end}p" "$RUNBOOK")"
+  unnamed=""
+  for w in "${PINNED_WATCHED[@]}"; do
+    if ! grep -qF "$w" <<< "$item8_block"; then
+      unnamed="$unnamed $w"
+    fi
+  done
+  if [ -z "$unnamed" ]; then
+    pass "runbook item 8 names every canary-watched workflow"
+  else
+    fail "runbook item 8 no longer names watched workflows:$unnamed" \
+      "a workflow added to alert-canary.yml must also be added to the runbook's item 8 paragraph in the same PR"
+  fi
 fi
 
 # Case 2: the canary's watched list matches the pinned set exactly, in
@@ -146,10 +161,15 @@ fi
 section_start=$(grep -n '^## Detecting a Failed Scheduled Workflow' "$RUNBOOK" | head -1 | cut -d: -f1)
 section_end=$(awk -v s="$section_start" 'NR > s && /^## /{print NR; exit}' "$RUNBOOK")
 if [ -z "$section_end" ]; then section_end=$(wc -l < "$RUNBOOK"); fi
+# Capture the section once and grep the herestring, per the SC2337/SIGPIPE
+# convention from 0988e4b and #1431: piping sed into grep -q races grep's
+# early exit against sed's write under set -o pipefail and can fail the
+# check on an unmodified runbook.
+section_block="$(sed -n "${section_start},${section_end}p" "$RUNBOOK")"
 missing_targets=""
 while read -r target; do
   [ -z "$target" ] && continue
-  if ! sed -n "${section_start},${section_end}p" "$RUNBOOK" | grep -qF "$target"; then
+  if ! grep -qF "$target" <<< "$section_block"; then
     missing_targets="$missing_targets $target"
   fi
 done < <(grep -oE '^\s+target: Fuzz[A-Za-z]+' "$FUZZ_WF" | awk '{print $2}' | sort -u)

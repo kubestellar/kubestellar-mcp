@@ -798,7 +798,7 @@ continuously exercising every `FuzzXxx` target the fuzz matrix pins
 `FuzzSanitizeControlChars`, and `FuzzIsBlockedIP`; the authoritative list
 is the matrix in `.github/workflows/fuzz.yml`, kept in sync with the Go
 source by `scripts/check-fuzz-matrix-completeness.sh --strict` in
-`build-test.yml`) against newly generated inputs - a silent
+`build-test.yml`) against newly generated inputs — a silent
 failure there means that input-validation/sanitization regression net is
 down with no one aware, for an unbounded number of weeks.
 
@@ -883,10 +883,10 @@ down with no one aware, for an unbounded number of weeks.
    scheduled run's `notify` job, whichever run that happens to be
    (kubestellar-mcp#1432). Two gaps follow from that, both tracked in #1432
    with the exact replacement text for `alert-canary.yml`:
-   - **Staleness.** If a watched workflow stops triggering entirely -
+   - **Staleness.** If a watched workflow stops triggering entirely —
      disabled via the Actions UI, its `schedule:` trigger dropped in a
      refactor, or GitHub's 60-day inactivity auto-disable of scheduled
-     workflows - its newest run stays the last one before the stop, that
+     workflows — its newest run stays the last one before the stop, that
      run's `notify` conclusion stays `success` forever, and the canary
      keeps exiting green while the safety net is dark. The canary's own
      log makes this easy to miss: on 2026-12-05 it printed
