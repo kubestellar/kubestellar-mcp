@@ -524,6 +524,19 @@ kubestellar-deploy completion bash
 - [KubeStellar](https://kubestellar.io) - Multi-cluster orchestration platform
 - [KubeStellar Console](https://console.kubestellar.io) - AI-powered web dashboard for multi-cluster management
 
+## Community
+
+KubeStellar is a CNCF sandbox project with an active community, and this repository is part of it. The channels below are the parent project's; they are where kubestellar-mcp development is discussed too.
+
+- Instantly get access to our documents and meeting invites at [kubestellar.io/joinus](http://kubestellar.io/joinus)
+- The [`#kubestellar-dev` channel](https://cloud-native.slack.com/archives/C097094RZ3M) in the [CNCF Slack workspace](https://slack.cncf.io/)
+- The [kubestellar-dev](https://groups.google.com/g/kubestellar-dev) mailing list for development discussions and the [kubestellar-users](https://groups.google.com/g/kubestellar-users) mailing list for user discussions
+- The [community meeting calendar](https://calendar.google.com/calendar/event?action=TEMPLATE&tmeid=MWM4a2loZDZrOWwzZWQzZ29xanZwa3NuMWdfMjAyMzA1MThUMTQwMDAwWiBiM2Q2NWM5MmJlZDdhOTg4NGVmN2ZlOWUzZjZjOGZlZDE2ZjZmYjJmODExZjU3NTBmNTQ3NTY3YTVkZDU4ZmVkQGc&tmsrc=b3d65c92bed7a9884ef7fe9e3f6c8fed16f6fb2f811f5750f547567a5dd58fed%40group.calendar.google.com&scp=ALL) for community meetings and events
+- Recordings of past community meetings on [YouTube](https://www.youtube.com/@kubestellar)
+- The [KubeStellar governance](https://github.com/kubestellar/kubestellar/blob/main/GOVERNANCE.md) and [roadmap](ROADMAP.md) for how decisions are made here
+
+Questions about using these tools are welcome in `#kubestellar-dev`; bug reports and feature requests for this repository belong in [issues](https://github.com/kubestellar/kubestellar-mcp/issues).
+
 ## Contributing
 
 Contributions are welcome! Please read our [contributing guidelines](CONTRIBUTING.md).
