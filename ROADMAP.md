@@ -6,7 +6,7 @@ This roadmap describes the planned direction for `kubestellar-mcp` across three 
 It is not a commitment; priorities shift with community feedback and upstream changes.
 File an issue or comment here to influence what gets prioritized.
 
-## Current State - v0.9.x (November 2026)
+## Current State - v0.9.x (December 2026)
 
 ### What works today
 
@@ -29,7 +29,7 @@ File an issue or comment here to influence what gets prioritized.
 | Structured per-tool-call audit logging | ✅ Shipped - `pkg/mcp/rpcloop.InstrumentToolCall` with trace/span IDs |
 | GitOps SSRF protection | ✅ Shipped - `pkg/security/netguard` blocks disallowed outbound IPs, classified as `blocked_ip` in tool-error metrics |
 | Envtest GitOps integration coverage | ✅ Shipped - `pkg/deploy/mcp/gitops` tools exercised against a live apiserver |
-| Release cadence | ✅ Weekly stable (v0.9.23 Nov 15, v0.9.24 Nov 22, v0.9.25 Nov 29) plus nightlies |
+| Release cadence | ✅ Weekly stable (v0.9.23 Nov 11, v0.9.24 Nov 16, v0.9.25 Nov 23, v0.9.26 Dec 6) plus nightlies |
 | OpenSSF Scorecard CI | ✅ Fixed — stale worktree submodule removed (#170) |
 | Dependabot / automated dep updates | ✅ Configured — `.github/dependabot.yml` (#179) |
 | Workflow action pinning | ✅ Shipped - every `uses:` in `.github/workflows/` resolves to a 40-char commit SHA |
