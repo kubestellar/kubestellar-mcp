@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Fixed
+- Repaired the ops runbook's operational metric inventory (#1432, folded telemetry finding): the "What to look for" list under "Using the Metrics Endpoint" in `runbooks/mcp-server-operations.md` named 14 of the 18 registered `mcpserver_*` metrics — every metric added after October (`mcpserver_discovery_latency_seconds` from #1213, the `mcpserver_multicluster_operation_*` pair from #1154, `mcpserver_response_write_failures_total` from #1426) landed with dashboard panels, alert rules and `docs/slo.md`/`docs/dashboards/README.md` rows but no inventory row, and nothing failed. The sharpest instance: `mcpserver_discovery_latency_seconds` is the direct SLO 2 SLI with its own alert, and appeared nowhere in any runbook — the section `MCPServerHighDiscoveryLatencyP95` links to grepped only the tool-error metrics, so an operator following that link during an SLO 2 breach was never shown the metric the alert fired on. All four rows are added in the list's own format, the latency section's step-2 grep now includes the discovery metric with a pointer to its triage path, and `scripts/__tests__/metrics-inventory-doc-drift.test.sh` (auto-discovered by `run_shell_tests.sh`, no workflow edit needed) pins both directions — every metric registered in `pkg/metrics/metrics.go` must have an inventory row, and every inventory row must name a registered metric — plus the SLO 2 section's grep, following the repo's source-driven pin-then-flip convention so a future metric must add its row in the same PR.
+
 ## [v0.9.26] - 2026-12-06
 
 ### Added
