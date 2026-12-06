@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [v0.9.26] - 2026-12-06
+
 ### Added
 - Added `mcpserver_response_write_failures_total` and the `MCPServerResponseWriteFailures` alert (#1425): a JSON-RPC response that cannot be written to the stdio transport (closed pipe after the MCP client exited, EPIPE from a crashed client) is now counted by `rpcloop.SendResponse` itself, the single shared write point, where previously every caller dropped its write error. A broken transport is the one failure mode in which `mcpserver_tool_calls_total` keeps recording `status="success"` while each response is lost, so every ratio-based SLO 1 alert stayed silent by construction and no rule in `docs/alerts/mcpserver-rules.yaml` could see a server whose client is gone. The new alert is count-based like `MCPServerProtocolErrors` (the failure mode is "the client is gone", not "N% of calls failed"), applies to both binaries via the shared `rpcloop` write point, and ships with a dashboard panel and a runbook triage section (`runbooks/mcp-server-operations.md#diagnosing-response-write-failures`). Both binaries additionally register SIGPIPE notification while the MCP server runs and drain it on a dedicated goroutine, without which the counter could never fire on the real stdio transport: on fd 1 the Go runtime turns an EPIPE write into a SIGPIPE whose default disposition kills the process, before the counter's increment site in `SendResponse` ever runs - so a server whose client died would exit 141 (signal 13) with the counter at zero rather than count the lost responses.
 
@@ -498,7 +500,8 @@
 ### Removed
 - Removed the image-scanning workflow that did not apply to the CLI binary release flow.
 
-[Unreleased]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.25...HEAD
+[Unreleased]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.26...HEAD
+[v0.9.26]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.25...v0.9.26
 [v0.9.0]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.8.21...v0.9.0
 [v0.9.1]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.0...v0.9.1
 [v0.9.2]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.1...v0.9.2
