@@ -33,6 +33,10 @@
 #   4. alert-canary.yml's watched list names only workflows that actually
 #      exist and trigger on schedule (a canary entry for a workflow with no
 #      schedule: never matches a scheduled run and always reports missing);
+#   4b. every scheduled workflow that HAS a notify job is present in the
+#      canary's watched list (issue #1444) - the reverse direction of case
+#      4, closing the silent-failure gap where a notify-having workflow
+#      passes case 3 as auto-alerted while nothing watches its notify job;
 #   5. while #1425's workflow half is open, actionlint.yml still lacks a
 #      notify job and is still absent from the canary's watched set, and
 #      the runbook still documents it as not auto-alerted - flipped in the
@@ -212,7 +216,15 @@ fi
 # schedule. A canary entry for a workflow with no schedule: trigger never
 # matches a scheduled run, so the canary would report it missing (or, after
 # #1432's staleness leg, overdue) forever.
-canary_watched="$(grep -oE 'for WORKFLOW in [a-z.-]+\.yml( [a-z.-]+\.yml)*' "$CANARY" | sed 's/for WORKFLOW in //' | tr ' ' '\n' | sed '/^$/d' | sort -u)"
+canary_watched="$(grep -oE 'for WORKFLOW in [a-z.-]+\.yml( [a-z.-]+\.yml)*' "$CANARY" | sed 's/for WORKFLOW in //' | tr ' ' '\n' | sed '/^$/d' | sort -u)" || true
+if [ -z "$canary_watched" ]; then
+  # #1432's replacement form: WATCHED="name:period name:period ..." strips
+  # the period suffix per entry. The leading grep gets `|| true` because it
+  # legitimately matches nothing once only the WATCHED form exists, and a
+  # no-match grep exit under set -o pipefail would abort the script here
+  # (the SC2337 class #1382/#1431 swept out of this repository).
+  canary_watched="$(grep -oE 'WATCHED="[^"]+"' "$CANARY" | sed 's/^WATCHED="//; s/"$//' | tr ' ' '\n' | sed 's/:[0-9]*$//; /^$/d' | sort -u)"
+fi
 if [ -z "$canary_watched" ]; then
   echo "scheduled-workflow-doc-drift.test.sh: could not extract the canary's watched list" >&2
   exit 2
@@ -233,6 +245,36 @@ if [ -z "$bad_watch" ]; then
 else
   fail "canary watches non-existent or non-scheduled workflows:$bad_watch" \
     "a canary entry for a workflow with no schedule: trigger can never match a scheduled run; fix the watched list and this test together"
+fi
+
+# Case 4b: every scheduled workflow that HAS a notify job must be in the
+# canary's watched list (issue #1444). The canary is the only thing that
+# watches the notify jobs themselves (#1245/#1264) - a notify job that
+# silently breaks (bad token scope, GitHub API change, a typo) is caught by
+# nothing else - so a scheduled workflow with a notify job but no canary
+# entry is the exact silent-failure configuration this drift test exists to
+# prevent, while case 3 above reads its notify job as "auto-alerted" and
+# passes it. Case 4 checks only the reverse direction (watched entries
+# exist and are scheduled); this arm closes the missing direction.
+unwatched=""
+for w in $scheduled_workflows; do
+  wf_file="$WORKFLOWS_DIR/$w"
+  if ! grep -qE '^  notify:' "$wf_file"; then
+    continue
+  fi
+  # Exact-line match, not substring: a future workflow whose name is a
+  # substring of a watched one (a hypothetical tale.yml vs stale.yml)
+  # would otherwise read as watched and keep this arm green - the exact
+  # silent configuration it exists to catch.
+  if ! grep -qxF "$w" <<< "$canary_watched"; then
+    unwatched="$unwatched $w"
+  fi
+done
+if [ -z "$unwatched" ]; then
+  pass "every scheduled workflow with a notify job is canary-watched"
+else
+  fail "scheduled workflows with a notify job but no canary watch:$unwatched" \
+    "add the workflow to alert-canary.yml's watched list, PINNED_WATCHED in alert-canary-staleness-doc-drift.test.sh, and the runbook's item 8 paragraph, all in the same PR (issue #1444)"
 fi
 
 # Case 5: while #1425's workflow half is open, the runbook's not-auto-alerted

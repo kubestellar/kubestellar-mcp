@@ -19,10 +19,11 @@
 #     set, in both the `for WORKFLOW in` form (current) and the
 #     `WATCHED="...:PERIOD"` form (#1432's replacement), so adding a
 #     workflow to one without the other is caught;
-#   - while #1432 is open, the canary must NOT already contain the
-#     staleness leg's markers (GRACE, createdAt fetch, overdue) - the
-#     runbook's "as merged" claim must stay true. When the replacement
-#     lands, update this test and the runbook paragraph together;
+#   - since #1432's replacement landed, the canary MUST contain the
+#     staleness leg's markers (GRACE, createdAt fetch, overdue) and the
+#     no-notify-job arm - the runbook's "as merged" wording now states the
+#     leg is live. If the replacement is ever reverted, this test fails so
+#     the runbook paragraph cannot silently claim coverage the canary lost;
 #   - the runbook's fuzz-target prose must defer to the authoritative
 #     matrix rather than pinning a stale list: every `target:` name in
 #     .github/workflows/fuzz.yml must be named in the runbook's section
@@ -118,15 +119,23 @@ else
     "canary references: $(echo "$canary_tokens" | tr '\n' ' '); update this test's PINNED_WATCHED and the runbook's item 8 together with the canary edit"
 fi
 
-# Case 3: while #1432 is open, the runbook's "checks only the conclusion
-# ... as merged" claim must stay true: the canary must not yet contain the
-# staleness leg's markers. If it does, the replacement landed and the
-# runbook paragraph (plus this case) must be updated in the same PR.
-if grep -qE 'GRACE=|createdAt|overdue' "$CANARY"; then
-  fail "canary now contains the staleness leg" \
-    "the #1432 replacement appears to have landed; update the runbook's item 8 gap paragraph and flip this test to pin the staleness leg's presence in the same PR"
+# Case 3: the #1432 replacement landed, so the canary must now carry the
+# staleness leg's markers (GRACE, the createdAt fetch, the overdue echo)
+# and the no-notify-job arm. If any marker is missing, the runbook's
+# "the canary compares each run's age" wording is claiming coverage the
+# canary no longer has - the exact silent-drift case this test exists to
+# catch, in the reverse direction from the pre-landing pin.
+if grep -q 'GRACE=' "$CANARY" && grep -q 'createdAt' "$CANARY" && grep -q 'overdue' "$CANARY"; then
+  pass "canary carries the staleness leg (GRACE, createdAt, overdue), as the runbook states"
 else
-  pass "canary still lacks the staleness leg, as the runbook's 'as merged' claim states"
+  fail "canary lost the staleness leg" \
+    "GRACE=, createdAt or overdue is missing from alert-canary.yml; either restore the #1432 replacement or update the runbook's item 8 gap paragraph and this test together"
+fi
+if grep -q 'no-notify-job' "$CANARY"; then
+  pass "canary carries the no-notify-job arm"
+else
+  fail "canary lost the no-notify-job arm" \
+    "the empty-conclusion failure arm of #1432's replacement is missing from alert-canary.yml; restore it or update the runbook's item 8 gap paragraph and this test together"
 fi
 
 # Case 4: the runbook documents both gaps by name: the staleness leg and
@@ -145,13 +154,13 @@ else
     "item 8's no-notify-job bullet (kubestellar-mcp#1432) was removed; restore it or update this test together with the runbook edit"
 fi
 
-# Case 5: the runbook cites #1432 as the tracking issue for the
-# replacement text, so the gap paragraph cannot float free of its spec.
-if grep -q 'kubestellar-mcp#1432' "$RUNBOOK"; then
+# Case 5: the runbook cites #1432 as the issue the replacement came from,
+# so the gap paragraph cannot float free of its history.
+if grep -q '#1432' "$RUNBOOK"; then
   pass "runbook cites the #1432 replacement-tracking issue"
 else
-  fail "runbook no longer cites kubestellar-mcp#1432" \
-    "the gap paragraph must keep pointing at the issue carrying the exact replacement text, or name its successor if the issue is renumbered"
+  fail "runbook no longer cites #1432" \
+    "the gap paragraph must keep pointing at the issue the replacement text came from, or name its successor if the issue is renumbered"
 fi
 
 # Case 6: the runbook's fuzz-target prose stays in sync with the
