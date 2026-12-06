@@ -111,6 +111,15 @@ plugin:kubestellar-ops:kubestellar-ops · ✓ connected
 plugin:kubestellar-deploy:kubestellar-deploy · ✓ connected
 ```
 
+> **Linux and Intel-macOS users:** the plugin manifests currently resolve the
+> binaries at `/opt/homebrew/bin` (the Apple-Silicon Homebrew prefix), so this
+> verification step fails on those platforms even though the binaries installed
+> correctly on your own prefix. Until the claude-plugins manifests are fixed,
+> use the [Other AI Clients](#other-ai-clients-vs-code-cursor-windsurf)
+> configuration instead: the same servers, run with the bare
+> `kubestellar-ops --mcp-server` / `kubestellar-deploy --mcp-server` commands
+> that resolve from your PATH on every platform.
+
 ### Allow Tools Without Prompts
 
 Add to `~/.claude/settings.json`:
