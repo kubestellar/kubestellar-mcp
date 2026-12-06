@@ -1361,9 +1361,16 @@ recalibration of the same event for a sibling repository is
    `cron` workflow querying `gh api .../actions/runs?status=startup_failure`
    over a lookback window and filing a deduplicated issue), which also
    lives under `.github/workflows/` and needs the same permission to land.
-   Issue
+   Its tested half is landed on `main` as
+   `scripts/startup_failure_patrol.sh` (`list-runs` for the query, window
+   filter and pagination; `patrol-body` for the issue-body rendering),
+   pinned by `scripts/__tests__/startup-failure-patrol.test.sh`. Issue
+   [#1440](https://github.com/kubestellar/kubestellar-mcp/issues/1440)
+   tracks this gap for this repository and carries the exact
+   `.github/workflows/startup-failure-patrol.yml` replacement text for the
+   workflow half, which supersedes the collateral-closed
    [#1405](https://github.com/kubestellar/kubestellar-mcp/issues/1405)
-   tracks this gap for this repository.
+   (shut by PR #1406's `Fixes` keyword landing only the docs half).
 
 ## Escalation
 
