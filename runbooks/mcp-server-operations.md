@@ -1040,6 +1040,33 @@ down with no one aware, for an unbounded number of weeks.
    replacement text for a workflows-capable lane or a human to apply; until
    it lands, re-run manually via `workflow_dispatch` once triaged, rather
    than waiting for the next Monday 12:00 UTC cron.
+11. **The ShellCheck version pin in `shellcheck.yml` can go stale without
+   any gate noticing** (kubestellar-mcp#1453): the advisory `Shellcheck`
+   job runs a *pinned* ShellCheck (currently `v0.11.0`, the last release
+   the scripts were clean under when #1382 pinned it), while `make
+   shell-lint` in the required `build` job of `build-test.yml` runs the
+   *runner image's* distro ShellCheck. The two gates therefore disagree by
+   construction, and both of the disagreement's failure modes are silent:
+   a stale pin means the advisory gate is blind to every check new in
+   newer releases (the blindness that let three merged PRs reintroduce 11
+   pipe-into-grep sites while the pin sat at v0.11.0, #1430), and a runner
+   image that moves past the pinned version turns the *required* check red
+   on unchanged files - the #1382 incident replayed against a
+   merge-gating check. The pin's own comment records the bump contract
+   (rewrite the scripts and bump the pin together); #1453 tracks the
+   currently-unblocked bump to `v0.12.0` with the exact replacement text.
+   Manual backstop: after any scripts-touching change merges, check that
+   the advisory job's log shows the pinned version (`version: vX.Y.Z`) and
+   run the pinned release locally over `scripts/*.sh` and
+   `scripts/__tests__/*.sh`:
+   ```bash
+   gh run list --repo kubestellar/kubestellar-mcp --workflow shellcheck.yml --limit 3
+   gh run view <run-id> --repo kubestellar/kubestellar-mcp --log | grep -E "version: v"
+   ```
+   `scripts/__tests__/shellcheck-pin-doc-drift.test.sh` fails CI if the
+   pin is unpinned to `stable`, if the comment above it loses the bump
+   contract, or if `make shell-lint` stops watching the same script trees
+   the advisory gate watches.
 
 ## Detecting a Broken PR-Gating Check (`pull_request_target` startup_failure)
 
