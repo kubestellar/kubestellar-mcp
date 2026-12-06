@@ -21,6 +21,11 @@
 #   - the incident-class heading must keep its exact slug, because the
 #     section is cross-linked from the PR-gating Diagnosis steps and the
 #     Table of Contents above it;
+#   - triage step 5 must keep pointing at a live tracker for the patrol gap
+#     (#1440, which carries the workflow half's exact replacement text), not
+#     the collateral-closed #1405, and must name the landed tested half
+#     (scripts/startup_failure_patrol.sh) - the section must not cite a
+#     closed issue for a live gap again (kubestellar-mcp#1440);
 #   - the recurrence record (kubestellar-mcp#1405) must keep its heading
 #     slug (cross-linked from the "Current status" paragraph), its all-day
 #     count (82 of 82 runs, zero successes), its last-observed bound
@@ -247,7 +252,7 @@ if grep -qF 'scheduled Actions-API patrol' "$RUNBOOK"; then
   pass "scheduled Actions-API patrol still named as the only viable detector"
 else
   fail "the patrol proposal vanished from triage step 5" \
-    "it is the actionable half of the crossed criterion; keep it (and issue #1405's link) with the constraint"
+    "it is the actionable half of the crossed criterion; keep it (and issue #1440's link) with the constraint"
 fi
 patrol_watchers=""
 for f in "$WORKFLOWS_DIR"/*.yml; do
@@ -260,6 +265,41 @@ if [ -z "$patrol_watchers" ]; then
 else
   fail "workflow(s) now query status=startup_failure:$patrol_watchers" \
     "a patrol exists; flip the 'Not covered by any alert' paragraph and this test in the same PR"
+fi
+
+# Case 15: triage step 5 points at the live tracker (#1440), not the
+# collateral-closed #1405. PR #1406's 'Fixes #1405' keyword shut the whole
+# issue while only its docs half landed, leaving the runbook citing a closed
+# issue for a live gap (#1440's finding); this pin keeps the pointer honest.
+if grep -qF 'issues/1440' "$RUNBOOK"; then
+  pass "triage step 5 names #1440 as the live tracker for the patrol gap"
+else
+  fail "triage step 5 no longer names #1440 as the tracker" \
+    "the patrol gap needs a live issue; point at the open tracker (or its replacement) and update this pin in the same PR"
+fi
+if grep -qF 'issues/1405)' "$RUNBOOK" && ! grep -qF 'supersedes the collateral-closed' "$RUNBOOK"; then
+  fail "triage step 5 cites #1405 as if it were the open tracker" \
+    "#1405 was auto-closed by PR #1406's closing keyword with the patrol unlanded; either drop the citation or keep it explicitly superseded-by, as the current text does"
+else
+  pass "no live-tracker citation of the closed #1405 without a superseded-by qualifier"
+fi
+
+# Case 16: the tested half the runbook names is real on disk. The runbook's
+# step 5 cites scripts/startup_failure_patrol.sh as landed; if the script is
+# removed or renamed, that citation (and the workflow it promises) rots
+# silently, which is exactly how #1405's citation rotted.
+PATROL_SCRIPT="$ROOT/scripts/startup_failure_patrol.sh"
+if [ -f "$PATROL_SCRIPT" ]; then
+  pass "scripts/startup_failure_patrol.sh exists, as the runbook's step 5 cites"
+else
+  fail "scripts/startup_failure_patrol.sh not found" \
+    "the runbook's step 5 names it as the landed tested half; remove or repoint the citation and this pin in the same PR"
+fi
+if [ -f "$ROOT/scripts/__tests__/startup-failure-patrol.test.sh" ]; then
+  pass "the patrol's regression suite exists beside its script"
+else
+  fail "scripts/__tests__/startup-failure-patrol.test.sh not found" \
+    "the patrol script is CI-gated only through its test; a missing suite means the tested half is unguarded"
 fi
 
 echo ""
