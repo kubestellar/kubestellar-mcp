@@ -868,7 +868,10 @@ in addition to their other triggers. A seventh scheduled workflow,
 `actionlint.yml` (weekly, Monday 12:00 UTC), is **not auto-alerted**: it has
 no `notify` job and is not in `alert-canary.yml`'s watched set, so a failed
 or stopped weekly run is visible only as a red X in the Actions tab (see
-safeguard 10 below; kubestellar-mcp#1425). An eighth, `alert-canary.yml`
+safeguard 10 below; the replacement text is carried by the folded
+[operations] finding in kubestellar-mcp#1432, which supersedes the
+actionlint half of the keyword-closed kubestellar-mcp#1425). An eighth,
+`alert-canary.yml`
 itself (daily, 08:00 UTC), is likewise **not auto-alerted**: it is the
 watcher, and watching the watcher is explicitly out of scope (#1432, "Not
 in scope"); its manual backstop is safeguard 2's run check plus the
@@ -1036,17 +1039,21 @@ down with no one aware, for an unbounded number of weeks.
    explicit `fuzztime` input) once triaged, rather than waiting for the
    next Sunday's cron.
 10. **`actionlint.yml`'s weekly scheduled run is not auto-alerted** (see the
-   section intro above; kubestellar-mcp#1425): it has no `notify` job and is
-   not in `alert-canary.yml`'s watched set, so its scheduled leg has no
+   section intro above; the folded [operations] finding in
+   kubestellar-mcp#1432, superseding the keyword-closed kubestellar-mcp#1425):
+   it has no `notify` job and is not in `alert-canary.yml`'s watched set, so
+   its scheduled leg has no
    automated failure signal at all - the `gh run list` check in safeguard 2
    is the only one. That leg is the only automated lint of the workflow
    files themselves against *environmental* drift (a new actionlint release
    tightening a rule, an Actions platform change) rather than against a
    diff: the `push`/`pull_request` legs cover diffs, so a silent weekly
    failure means `main`'s workflows go unlinted for an unbounded number of
-   weeks. #1425 carries the exact `notify`-job and canary-watch-list
-   replacement text for a workflows-capable lane or a human to apply; until
-   it lands, re-run manually via `workflow_dispatch` once triaged, rather
+   weeks. That folded finding in #1432 carries the exact `notify`-job and
+   canary-watch-list replacement text for a workflows-capable lane or a
+   human to apply (issue #1425, its original home, was closed by PR #1426's
+   `Closes #1425` keyword while this half was still open); until it lands,
+   re-run manually via `workflow_dispatch` once triaged, rather
    than waiting for the next Monday 12:00 UTC cron.
 11. **The ShellCheck version pin in `shellcheck.yml` can go stale without
    any gate noticing** (kubestellar-mcp#1453): the advisory `Shellcheck`
