@@ -79,5 +79,7 @@ The release automation (`.github/workflows/release.yml`) writes the per-release 
 
 When backfilling or reclassifying entries, derive them from `git log <prev-tag>..<tag>` and the release's GitHub Release body, and keep one entry per user-visible change rather than per commit. Nightly prereleases are never listed individually; the file covers stable releases only.
 
+When a PR that adds an `## [Unreleased]` entry rebases across a rollover, move its entry under the new empty `## [Unreleased]` block in the same PR - the insertion point after a roll is the just-released section, so the entry otherwise lands inside it and records work the release does not contain. `scripts/__tests__/changelog-tag-containment-drift.test.sh` (run by `scripts/run_shell_tests.sh` in CI) enforces this by comparing every released section's entries to tag containment and fails naming any entry whose change is not in the section's tag.
+
 The project is governed by the
 [KubeStellar Project Governance](https://github.com/kubestellar/kubestellar/blob/main/GOVERNANCE.md).
