@@ -261,6 +261,24 @@ assert_exit_code "list-runs failed-query exit" 1 "$code"
 assert_contains "list-runs failed-query diagnostic" "$output" \
   "gh api failed for repo=kubestellar/kubestellar-mcp"
 
+# --- 6b. malformed LOOKBACK_HOURS is exit 1, never a false all-clear ---
+# Review finding on #1443: with LOOKBACK_HOURS=abc both `date -u -d` calls
+# fail, the created= window comes out empty, and the Actions API answers
+# it with total_count: 0, so the patrol printed nothing and exited 0 —
+# a clean-window report for a window it never checked. The numeric guard
+# makes list-runs fail loudly instead (a stub that would answer the query
+# is used to prove the guard fires before any gh call).
+stub_bad_lookback="$work_dir/stub_bad_lookback"
+make_stub_gh "$stub_bad_lookback" "111	PR Verifier	2026-12-05T02:01:12Z	branch-a
+" 0
+output=$(GH="$stub_bad_lookback/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  LOOKBACK_HOURS=abc "$SCRIPT" list-runs 2>&1)
+code=$?
+assert_exit_code "list-runs malformed-lookback exit" 1 "$code"
+assert_contains "list-runs malformed-lookback diagnostic" "$output" \
+  'LOOKBACK_HOURS must be a positive integer'
+assert_not_contains "list-runs malformed-lookback no query" "$output" "111"
+
 # --- 7. missing REPOSITORY ---
 output=$("$SCRIPT" list-runs 2>&1)
 code=$?
