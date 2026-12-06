@@ -13,9 +13,7 @@
 # watch-list addition to an existing monitor can detect this class.
 # The only viable detector is a scheduled workflow querying the Actions
 # API over a lookback window, which is what
-# .github/workflows/startup-failure-patrol.yml runs (when it lands;
-# issue #1440 carries its exact replacement text, because the lane
-# that lands this script cannot push workflow files). This script is
+# .github/workflows/startup-failure-patrol.yml runs. This script is
 # its tested half: the query, the window filter and the body rendering live
 # here, not inline in the workflow, mirroring how the landed sibling
 # implementations in kubestellar/homebrew-tap and
