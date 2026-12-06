@@ -19,10 +19,10 @@
 pkg/deploy/mcp 98.6
 pkg/deploy/mcp/app 98.4
 pkg/deploy/mcp/deploy 96.0
-pkg/deploy/mcp/gitops 97.5
-pkg/deploy/mcp/helm 99.3
+pkg/deploy/mcp/gitops 98.3
+pkg/deploy/mcp/helm 99.4
 pkg/deploy/mcp/kubectl 98.9
-pkg/deploy/mcp/kustomize 97.1
+pkg/deploy/mcp/kustomize 97.2
 pkg/deploy/mcp/labels 100.0
 pkg/deploy/mcp/testsupport -
 pkg/deploy/mcp/tooldef 100.0
@@ -31,20 +31,20 @@ pkg/mcp/server/cluster 100.0
 pkg/mcp/server/diagnostics 100.0
 pkg/mcp/server/drift 100.0
 pkg/mcp/server/handlers 100.0
-pkg/mcp/server/policy 96.8
-pkg/mcp/server/rbac 94.2
-pkg/mcp/server/workloads 93.9
-pkg/mcp/rpcloop 97.4
-pkg/mcp/tools/upgrades 97.0
+pkg/mcp/server/policy 98.7
+pkg/mcp/server/rbac 99.6
+pkg/mcp/server/workloads 100.0
+pkg/mcp/rpcloop 98.8
+pkg/mcp/tools/upgrades 98.4
 
 # --- Tier 1: Core packages ---
 pkg/gitops 98.7
-pkg/multicluster 97.5
+pkg/multicluster 97.6
 pkg/cluster 100.0
 pkg/ai/claude 98.7
 
 # --- Tier 2: CLI / commands ---
-pkg/cmd 97.1
+pkg/cmd 97.3
 pkg/cmd/ai 95.6
 pkg/cmd/clusters 94.0
 pkg/cmd/upgrade 98.7
