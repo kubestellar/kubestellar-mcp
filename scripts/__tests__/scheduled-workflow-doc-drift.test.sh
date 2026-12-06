@@ -235,6 +235,32 @@ else
     "a canary entry for a workflow with no schedule: trigger can never match a scheduled run; fix the watched list and this test together"
 fi
 
+# Case 4b: every scheduled workflow that HAS a notify job must be in the
+# canary's watched list (issue #1444). The canary is the only thing that
+# watches the notify jobs themselves (#1245/#1264) - a notify job that
+# silently breaks (bad token scope, GitHub API change, a typo) is caught by
+# nothing else - so a scheduled workflow with a notify job but no canary
+# entry is the exact silent-failure configuration this drift test exists to
+# prevent, while case 3 above reads its notify job as "auto-alerted" and
+# passes it. Case 4 checks only the reverse direction (watched entries
+# exist and are scheduled); this arm closes the missing direction.
+unwatched=""
+for w in $scheduled_workflows; do
+  wf_file="$WORKFLOWS_DIR/$w"
+  if ! grep -qE '^  notify:' "$wf_file"; then
+    continue
+  fi
+  if ! grep -qF "$w" <<< "$canary_watched"; then
+    unwatched="$unwatched $w"
+  fi
+done
+if [ -z "$unwatched" ]; then
+  pass "every scheduled workflow with a notify job is canary-watched"
+else
+  fail "scheduled workflows with a notify job but no canary watch:$unwatched" \
+    "add the workflow to alert-canary.yml's watched list, PINNED_WATCHED in alert-canary-staleness-doc-drift.test.sh, and the runbook's item 8 paragraph, all in the same PR (issue #1444)"
+fi
+
 # Case 5: while #1425's workflow half is open, the runbook's not-auto-alerted
 # doc for actionlint.yml stays accurate - the workflow still lacks a notify
 # job and the canary still does not watch it. Flip both directions of this
