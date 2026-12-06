@@ -37,11 +37,15 @@
 #      the two gates keep watching the same tree (a make target that
 #      silently narrows to scripts/*.sh only would un-watch every test
 #      file the advisory gate watches);
-#   5. while #1453's bump (PR #1454) is open, the pin is still v0.11.0 and
-#      the runbook's scheduled-workflow section documents the gap and the
-#      pin state - flipped in the same PR that lands the bump, the same
-#      open-gap pin-then-flip pattern alert-canary-staleness-doc-drift
-#      case 3 uses for the #1432 replacement it tracks.
+#   5. the runbook's scheduled-workflow section still documents the pin
+#      gap with #1453 (the record cannot be dropped while the bump it
+#      tracks is in flight or after it lands);
+#   6. the runbook's stated pin matches the workflow's actual pin,
+#      version-agnostically - whichever version either moves to, the two
+#      must move together. This is the durable coupling: the runbook's
+#      "(currently `vX.Y.Z` ...)" sentence and the workflow's version:
+#      line cannot drift apart, so the #1454 bump (or any future pin
+#      change) carries its runbook edit or fails CI here.
 
 set -euo pipefail
 
@@ -154,19 +158,10 @@ else
     "the Makefile target must keep checking both script trees at warning severity, or the required build job and the advisory gate stop watching the same files; update this pin together with any narrowing"
 fi
 
-# Case 5: the open-gap pins. While #1453's bump is in flight (PR #1454),
-# the pin on main is still v0.11.0 and the runbook documents the gap.
-# Flip both directions in the same PR that lands the bump.
-if [ "$pin" = "v0.11.0" ]; then
-  pass "pin still v0.11.0 while the #1454 bump is open (as the runbook records)"
-else
-  fail "pin moved to $pin" \
-    "the #1454 bump landed (or the pin moved some other way); flip this pin, update the runbook's scheduled-workflow shellcheck paragraph, and the pin-comment cases above in the same PR"
-fi
-
-# The runbook's shellcheck-pin paragraph lives in the scheduled-workflow
-# safeguards section (safeguard 11); scoped the same way the other drift
-# tests scope theirs, so a mention elsewhere cannot satisfy it.
+# Case 5: the runbook's shellcheck-pin paragraph lives in the
+# scheduled-workflow safeguards section (safeguard 11); scoped the same way
+# the other drift tests scope theirs, so a mention elsewhere cannot satisfy
+# it.
 section_start="$(grep -nF '## Detecting a Failed Scheduled Workflow' "$RUNBOOK" | head -1 | cut -d: -f1)"
 if [ -z "$section_start" ]; then
   echo "shellcheck-pin-doc-drift.test.sh: scheduled-workflow section heading not found in $RUNBOOK" >&2
@@ -186,15 +181,23 @@ else
     "the shellcheck-pin paragraph (safeguard 11) must keep naming #1453 and the two-gate disagreement, or the next pin incident starts from an undocumented state"
 fi
 
-# While the bump is open, the runbook must state the current pin so a
-# responder reading it mid-incident knows which version the advisory gate
-# runs. This is the sentence that goes stale the moment #1454 merges,
-# which is why the pin flip above requires the runbook edit in the same PR.
-if grep -q 'v0.11.0' <<< "$section"; then
-  pass "runbook states the current pin (v0.11.0)"
-else
+# Case 6: the runbook must state the current pin so a responder reading it
+# mid-incident knows which version the advisory gate runs. The pin is read
+# from the runbook's own "(currently `vX.Y.Z` ...)" phrasing and compared
+# against the workflow's actual pin, so the check is version-agnostic: it
+# holds whichever version the pin sits at, and a pin change without the
+# matching runbook edit fails it. That is the durable form of the coupling -
+# the runbook statement and the workflow pin cannot drift apart, whatever
+# version either moves to.
+runbook_pin="$(printf '%s' "$section" | grep -oE 'currently `v[0-9]+\.[0-9]+\.[0-9]+`' | head -1 | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+')"
+if [ -z "$runbook_pin" ]; then
   fail "runbook no longer states the current pin" \
-    "the safeguard-11 paragraph must name the advisory gate's current version pin; update it in the same PR as any pin change"
+    "the safeguard-11 paragraph must name the advisory gate's current version pin as (currently \`vX.Y.Z\`, ...); update it in the same PR as any pin change"
+elif [ "$runbook_pin" = "$pin" ]; then
+  pass "runbook's stated pin ($runbook_pin) matches the workflow's pin"
+else
+  fail "runbook states pin $runbook_pin but the workflow pins $pin" \
+    "the workflow pin moved without the runbook following (or vice versa); update both in the same PR - the runbook's '(currently \`vX.Y.Z\` ...)' sentence and .github/workflows/shellcheck.yml's version: line"
 fi
 
 echo ""

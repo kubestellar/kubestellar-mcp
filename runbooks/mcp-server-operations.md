@@ -1065,8 +1065,11 @@ down with no one aware, for an unbounded number of weeks.
    ```
    `scripts/__tests__/shellcheck-pin-doc-drift.test.sh` fails CI if the
    pin is unpinned to `stable`, if the comment above it loses the bump
-   contract, or if `make shell-lint` stops watching the same script trees
-   the advisory gate watches.
+   contract, if `make shell-lint` stops watching the same script trees
+   the advisory gate watches, or if this paragraph's stated pin and the
+   workflow's actual pin drift apart - the last check is
+   version-agnostic, so any pin change (the #1454 bump included) must
+   carry its runbook edit in the same PR.
 
 ## Detecting a Broken PR-Gating Check (`pull_request_target` startup_failure)
 
