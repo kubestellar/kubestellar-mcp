@@ -34,10 +34,9 @@ jobs:
         with:
           scandir: "./scripts"
           severity: warning
-          # Pin the ShellCheck version: "stable" moved 0.11.0 -> 0.12.0 and its
-          # new SC2337 turned this gate red on every scripts-touching PR
-          # (#1382). Pinned at v0.11.0, the last release the current scripts
-          # are clean under; the SC2337 rewrites riding in #1381 clear the
-          # tree at 0.12.0, after which bump this pin together (or first,
-          # while the job stays advisory-only).
-          version: v0.11.0
+          # Pin the ShellCheck version: "stable" moves under the gate on
+          # every release (#1382). v0.12.0 introduced SC2337; the tree is
+          # clean at 0.12.0 since the rewrites in #1381/#1431. Bump this
+          # pin together with any script change that only clears at a
+          # newer release.
+          version: v0.12.0
