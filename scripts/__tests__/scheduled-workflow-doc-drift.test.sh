@@ -33,6 +33,10 @@
 #   4. alert-canary.yml's watched list names only workflows that actually
 #      exist and trigger on schedule (a canary entry for a workflow with no
 #      schedule: never matches a scheduled run and always reports missing);
+#   4b. every scheduled workflow that HAS a notify job is present in the
+#      canary's watched list (issue #1444) - the reverse direction of case
+#      4, closing the silent-failure gap where a notify-having workflow
+#      passes case 3 as auto-alerted while nothing watches its notify job;
 #   5. while #1425's workflow half is open, actionlint.yml still lacks a
 #      notify job and is still absent from the canary's watched set, and
 #      the runbook still documents it as not auto-alerted - flipped in the
@@ -212,7 +216,15 @@ fi
 # schedule. A canary entry for a workflow with no schedule: trigger never
 # matches a scheduled run, so the canary would report it missing (or, after
 # #1432's staleness leg, overdue) forever.
-canary_watched="$(grep -oE 'for WORKFLOW in [a-z.-]+\.yml( [a-z.-]+\.yml)*' "$CANARY" | sed 's/for WORKFLOW in //' | tr ' ' '\n' | sed '/^$/d' | sort -u)"
+canary_watched="$(grep -oE 'for WORKFLOW in [a-z.-]+\.yml( [a-z.-]+\.yml)*' "$CANARY" | sed 's/for WORKFLOW in //' | tr ' ' '\n' | sed '/^$/d' | sort -u)" || true
+if [ -z "$canary_watched" ]; then
+  # #1432's replacement form: WATCHED="name:period name:period ..." strips
+  # the period suffix per entry. The leading grep gets `|| true` because it
+  # legitimately matches nothing once only the WATCHED form exists, and a
+  # no-match grep exit under set -o pipefail would abort the script here
+  # (the SC2337 class #1382/#1431 swept out of this repository).
+  canary_watched="$(grep -oE 'WATCHED="[^"]+"' "$CANARY" | sed 's/^WATCHED="//; s/"$//' | tr ' ' '\n' | sed 's/:[0-9]*$//; /^$/d' | sort -u)"
+fi
 if [ -z "$canary_watched" ]; then
   echo "scheduled-workflow-doc-drift.test.sh: could not extract the canary's watched list" >&2
   exit 2
@@ -250,7 +262,11 @@ for w in $scheduled_workflows; do
   if ! grep -qE '^  notify:' "$wf_file"; then
     continue
   fi
-  if ! grep -qF "$w" <<< "$canary_watched"; then
+  # Exact-line match, not substring: a future workflow whose name is a
+  # substring of a watched one (a hypothetical tale.yml vs stale.yml)
+  # would otherwise read as watched and keep this arm green - the exact
+  # silent configuration it exists to catch.
+  if ! grep -qxF "$w" <<< "$canary_watched"; then
     unwatched="$unwatched $w"
   fi
 done
