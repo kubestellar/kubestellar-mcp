@@ -85,6 +85,18 @@ require() {
 case "$mode" in
   list-runs)
     require REPOSITORY
+    # A non-numeric LOOKBACK_HOURS makes both `date -u -d` calls fail
+    # silently (since_iso/since_epoch come back empty), the API answers
+    # the empty `created=..*` window with total_count: 0, and the patrol
+    # reports a clean window it never checked: a false all-clear, the
+    # exact failure the exit-1 contract exists to prevent. Fail loudly
+    # instead.
+    case "$lookback_hours" in
+      ''|*[!0-9]*)
+        echo "startup_failure_patrol.sh: LOOKBACK_HOURS must be a positive integer (got '${lookback_hours}')" >&2
+        exit 1
+        ;;
+    esac
     gh_bin="${GH:-gh}"
     PER_PAGE=100
     MAX_PAGES=10
