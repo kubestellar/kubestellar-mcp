@@ -21,6 +21,11 @@
 #   - the incident-class heading must keep its exact slug, because the
 #     section is cross-linked from the PR-gating Diagnosis steps and the
 #     Table of Contents above it;
+#   - triage step 5 must keep pointing at a live tracker for the patrol gap
+#     (#1440, which carries the workflow half's exact replacement text), not
+#     the collateral-closed #1405, and must name the landed tested half
+#     (scripts/startup_failure_patrol.sh) - the section must not cite a
+#     closed issue for a live gap again (kubestellar-mcp#1440);
 #   - the recurrence record (kubestellar-mcp#1405) must keep its heading
 #     slug (cross-linked from the "Current status" paragraph), its all-day
 #     count (82 of 82 runs, zero successes), its last-observed bound
@@ -125,14 +130,31 @@ else
     "the heading was renamed or re-leveled; update the Diagnosis-steps and Table-of-Contents links that point at its slug"
 fi
 
-# Case 5: the runbook still pins the not-covered claim, and the claim still
-# holds against alert-canary.yml (the only scheduled detector watching the
-# notify jobs).
-if grep -q "Not covered by any alert in this repository" "$RUNBOOK"; then
-  pass "runbook still states the startup_failure class has no alert coverage"
+# Case 5: the runbook pins the landed patrol as the class's only coverage,
+# and that claim holds against the repository: the patrol workflow exists
+# and queries status=startup_failure. (Before the patrol landed, this case
+# pinned the "Not covered by any alert" claim; the workflow half of #1440
+# flipped it in the same PR that landed the workflow, per the failure
+# message's own instruction.)
+if grep -q "Covered only by the scheduled patrol" "$RUNBOOK"; then
+  pass "runbook states the startup_failure class is covered by the scheduled patrol"
 else
-  fail "runbook's 'Not covered by any alert' claim was removed" \
-    "if an alert now covers the class, update the incident-class subsection and this test together"
+  fail "runbook's patrol-coverage claim was removed" \
+    "if the patrol was removed, update the incident-class subsection and this test together; if it exists, the subsection must say so"
+fi
+PATROL_WF="$WORKFLOWS_DIR/startup-failure-patrol.yml"
+if [ -f "$PATROL_WF" ]; then
+  pass "startup-failure-patrol.yml exists"
+else
+  fail "startup-failure-patrol.yml not found" \
+    "the runbook claims patrol coverage; the workflow that provides it must exist, or the claim (and this test) must be updated together"
+fi
+if grep -q 'startup_failure_patrol.sh list-runs' "$PATROL_WF" 2>/dev/null \
+  && grep -q 'startup_failure_patrol.sh patrol-body' "$PATROL_WF" 2>/dev/null; then
+  pass "the patrol workflow invokes the tested script's list-runs and patrol-body modes"
+else
+  fail "startup-failure-patrol.yml no longer invokes the tested script's modes" \
+    "the query and body rendering live in scripts/startup_failure_patrol.sh precisely so they stay regression-tested; an inline rewrite unwires them from scripts/__tests__/startup-failure-patrol.test.sh"
 fi
 if grep -q 'startup_failure' "$CANARY"; then
   fail "alert-canary.yml now references startup_failure" \
@@ -247,19 +269,59 @@ if grep -qF 'scheduled Actions-API patrol' "$RUNBOOK"; then
   pass "scheduled Actions-API patrol still named as the only viable detector"
 else
   fail "the patrol proposal vanished from triage step 5" \
-    "it is the actionable half of the crossed criterion; keep it (and issue #1405's link) with the constraint"
+    "it is the actionable half of the crossed criterion; keep it (and issue #1440's link) with the constraint"
 fi
+# The patrol is the one workflow that runs the tested script; the
+# status=startup_failure query itself lives inside
+# scripts/startup_failure_patrol.sh (kept under test by its own suite),
+# so detecting "a workflow queries the class" means detecting the
+# invocation, the way tap's drift test does.
 patrol_watchers=""
 for f in "$WORKFLOWS_DIR"/*.yml; do
-  if grep -q 'status=startup_failure' "$f"; then
+  if grep -q 'startup_failure_patrol.sh list-runs' "$f"; then
     patrol_watchers="$patrol_watchers $(basename "$f")"
   fi
 done
-if [ -z "$patrol_watchers" ]; then
-  pass "no workflow queries status=startup_failure yet (patrol unimplemented, docs honest)"
+if [ "$patrol_watchers" = " startup-failure-patrol.yml" ]; then
+  pass "exactly one workflow (the patrol) runs the tested list-runs query"
 else
-  fail "workflow(s) now query status=startup_failure:$patrol_watchers" \
-    "a patrol exists; flip the 'Not covered by any alert' paragraph and this test in the same PR"
+  fail "unexpected set of workflows running the patrol script:${patrol_watchers:-none}" \
+    "the patrol landed as startup-failure-patrol.yml; any other workflow running the class query, or the patrol being renamed/removed, must update the runbook's step 5 and this test in the same PR"
+fi
+
+# Case 15: triage step 5 names the landed patrol workflow and keeps the
+# #1440 citation as history (not as an open tracker): the workflow half
+# landed, so the gap #1440 tracked is closed. The #1405 citation must stay
+# explicitly superseded-by (the collateral-shutdown record).
+if grep -qF 'startup-failure-patrol.yml' "$RUNBOOK"; then
+  pass "triage step 5 names the landed patrol workflow"
+else
+  fail "triage step 5 no longer names the landed patrol workflow" \
+    "the runbook's step 5 must keep pointing at startup-failure-patrol.yml as the landed detector, or this test updated with a removal"
+fi
+if grep -qF 'issues/1405)' "$RUNBOOK" && ! grep -qF 'supersedes the collateral-closed' "$RUNBOOK"; then
+  fail "triage step 5 cites #1405 as if it were the open tracker" \
+    "#1405 was auto-closed by PR #1406's closing keyword with the patrol unlanded; either drop the citation or keep it explicitly superseded-by, as the current text does"
+else
+  pass "no live-tracker citation of the closed #1405 without a superseded-by qualifier"
+fi
+
+# Case 16: the tested half the runbook names is real on disk. The runbook's
+# step 5 cites scripts/startup_failure_patrol.sh as landed; if the script is
+# removed or renamed, that citation (and the workflow it promises) rots
+# silently, which is exactly how #1405's citation rotted.
+PATROL_SCRIPT="$ROOT/scripts/startup_failure_patrol.sh"
+if [ -f "$PATROL_SCRIPT" ]; then
+  pass "scripts/startup_failure_patrol.sh exists, as the runbook's step 5 cites"
+else
+  fail "scripts/startup_failure_patrol.sh not found" \
+    "the runbook's step 5 names it as the landed tested half; remove or repoint the citation and this pin in the same PR"
+fi
+if [ -f "$ROOT/scripts/__tests__/startup-failure-patrol.test.sh" ]; then
+  pass "the patrol's regression suite exists beside its script"
+else
+  fail "scripts/__tests__/startup-failure-patrol.test.sh not found" \
+    "the patrol script is CI-gated only through its test; a missing suite means the tested half is unguarded"
 fi
 
 echo ""

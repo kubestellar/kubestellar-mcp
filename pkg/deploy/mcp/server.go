@@ -173,9 +173,10 @@ func (s *Server) handleInitialize(req *protocol.Request) *protocol.Response {
 }
 
 // handleListTools returns the list of available tools. Each tool's schema is
-// contributed by the tools_*.go file that also implements its handler (see
-// registry.go); this loop just projects those definitions into the MCP
-// tools/list response shape, preserving registration order.
+// contributed by its domain sub-package's Tools(...) constructor via the
+// <domain>_adapter.go wiring (see registry.go); this loop just projects those
+// definitions into the MCP tools/list response shape, preserving registration
+// order.
 func (s *Server) handleListTools(req *protocol.Request) *protocol.Response {
 	defs := s.toolDefs()
 	tools := make([]map[string]interface{}, 0, len(defs))
@@ -216,7 +217,8 @@ func (s *Server) handleToolCall(ctx context.Context, req *protocol.Request) *pro
 	// kubestellar-mcp server's identical block) - it now lives once in
 	// pkg/mcp/rpcloop.InstrumentToolCall (see kubestellar-mcp#1017/#1018).
 	// dispatch performs the single map lookup against the registry built
-	// from every tools_*.go file's *ToolDefs() (see registry.go), then
+	// from every domain sub-package's Tools(...) via the adapters (see
+	// registry.go), then
 	// invokes the handler using the traced ctx InstrumentToolCall hands it.
 	// No per-request cluster scoping is available at this dispatch point,
 	// so cluster is left empty and normalized to the bounded "none" label
