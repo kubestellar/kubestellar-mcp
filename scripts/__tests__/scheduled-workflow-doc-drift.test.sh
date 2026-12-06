@@ -212,7 +212,15 @@ fi
 # schedule. A canary entry for a workflow with no schedule: trigger never
 # matches a scheduled run, so the canary would report it missing (or, after
 # #1432's staleness leg, overdue) forever.
-canary_watched="$(grep -oE 'for WORKFLOW in [a-z.-]+\.yml( [a-z.-]+\.yml)*' "$CANARY" | sed 's/for WORKFLOW in //' | tr ' ' '\n' | sed '/^$/d' | sort -u)"
+canary_watched="$(grep -oE 'for WORKFLOW in [a-z.-]+\.yml( [a-z.-]+\.yml)*' "$CANARY" | sed 's/for WORKFLOW in //' | tr ' ' '\n' | sed '/^$/d' | sort -u)" || true
+if [ -z "$canary_watched" ]; then
+  # #1432's replacement form: WATCHED="name:period name:period ..." strips
+  # the period suffix per entry. The leading grep gets `|| true` because it
+  # legitimately matches nothing once only the WATCHED form exists, and a
+  # no-match grep exit under set -o pipefail would abort the script here
+  # (the SC2337 class #1382/#1431 swept out of this repository).
+  canary_watched="$(grep -oE 'WATCHED="[^"]+"' "$CANARY" | sed 's/^WATCHED="//; s/"$//' | tr ' ' '\n' | sed 's/:[0-9]*$//; /^$/d' | sort -u)"
+fi
 if [ -z "$canary_watched" ]; then
   echo "scheduled-workflow-doc-drift.test.sh: could not extract the canary's watched list" >&2
   exit 2
