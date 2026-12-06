@@ -63,7 +63,7 @@ fail() {
 
 assert_contains() {
   local name="$1" haystack="$2" needle="$3"
-  if printf '%s' "$haystack" | grep -qF -- "$needle"; then
+  if grep -qF -- "$needle" <<< "$haystack"; then
     pass "$name"
   else
     fail "$name" "expected output to contain: $needle
@@ -75,7 +75,7 @@ $haystack
 
 assert_not_contains() {
   local name="$1" haystack="$2" needle="$3"
-  if printf '%s' "$haystack" | grep -qF -- "$needle"; then
+  if grep -qF -- "$needle" <<< "$haystack"; then
     fail "$name" "expected output to NOT contain: $needle
 --- output ---
 $haystack
