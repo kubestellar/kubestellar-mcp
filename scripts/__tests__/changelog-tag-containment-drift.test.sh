@@ -263,7 +263,7 @@ git -C "$SYNREPO" commit --quiet -m "docs: add a Community section to the README
 if out="$(check "$SYNREPO/CHANGELOG.md" "$SYNREPO")"; then
   fail "a post-tag entry inside the released section is caught" "check passed on the mislabeled file"
 else
-  if echo "$out" | grep -q "v1.0.0: .*Community section"; then
+  if grep -q "v1.0.0: .*Community section" <<< "$out"; then
     pass "a post-tag entry inside the released section is caught, entry named"
   else
     fail "a post-tag entry inside the released section is caught, entry named" "wrong output: $out"
