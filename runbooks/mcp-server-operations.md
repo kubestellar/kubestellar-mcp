@@ -1042,8 +1042,9 @@ down with no one aware, for an unbounded number of weeks.
    than waiting for the next Monday 12:00 UTC cron.
 11. **The ShellCheck version pin in `shellcheck.yml` can go stale without
    any gate noticing** (kubestellar-mcp#1453): the advisory `Shellcheck`
-   job runs a *pinned* ShellCheck (currently `v0.11.0`, the last release
-   the scripts were clean under when #1382 pinned it), while `make
+   job runs a *pinned* ShellCheck (currently `v0.12.0`, the release the
+   scripts have been clean under since the #1381/#1431 SC2337 rewrites),
+   while `make
    shell-lint` in the required `build` job of `build-test.yml` runs the
    *runner image's* distro ShellCheck. The two gates therefore disagree by
    construction, and both of the disagreement's failure modes are silent:
@@ -1053,8 +1054,8 @@ down with no one aware, for an unbounded number of weeks.
    image that moves past the pinned version turns the *required* check red
    on unchanged files - the #1382 incident replayed against a
    merge-gating check. The pin's own comment records the bump contract
-   (rewrite the scripts and bump the pin together); #1453 tracks the
-   currently-unblocked bump to `v0.12.0` with the exact replacement text.
+   (rewrite the scripts and bump the pin together); the bump to `v0.12.0`
+   landed with its comment rewrite in #1454, closing #1453.
    Manual backstop: after any scripts-touching change merges, check that
    the advisory job's log shows the pinned version (`version: vX.Y.Z`) and
    run the pinned release locally over `scripts/*.sh` and
