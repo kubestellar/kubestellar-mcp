@@ -166,19 +166,19 @@ Start by deciding which MCP server owns the capability:
 - add diagnostics, RBAC, security, and upgrade tools to `pkg/mcp/server/`
 - add deployment and app-operation tools to `pkg/deploy/mcp/`
 
-### Step 1: choose the implementation file
+### Step 1: choose the domain sub-package
 
-Keep handlers grouped by domain.
+Every tool domain lives in its own sub-package, owning its schemas, handlers, and tests:
 
 - add diagnostics logic to `pkg/mcp/server/diagnostics/` or a new domain-specific sub-package under `pkg/mcp/server/`
-- add deploy/GitOps/Helm/kubectl logic to the matching `pkg/deploy/mcp/tools_*.go` file
+- add deploy/GitOps/Helm/kubectl logic to the matching `pkg/deploy/mcp/{app,deploy,gitops,helm,kubectl,kustomize,labels}/` sub-package
 
-### Step 2: add the tool schema to the tool list
+### Step 2: define the tool and add it to the domain's catalog
 
-Expose the tool to MCP clients by adding it to the tool catalog in the relevant server file:
+Expose the tool to MCP clients by adding it to your domain sub-package's catalog entry point:
 
-- `pkg/mcp/server/tools_<domain>_registry.go` → `RegisterTool(schema, handler)` in `init()` (listed by `handleToolsList`); for domains already extracted into a sub-package (e.g. `pkg/mcp/server/drift`, `pkg/mcp/server/rbac`, `pkg/mcp/server/cluster`, `pkg/mcp/server/policy`, `pkg/mcp/server/workloads`, `pkg/mcp/server/diagnostics`), add the schema to that package's `Register(reg *handlers.Registry)` instead
-- `pkg/deploy/mcp/server.go` → `handleListTools`
+- for `kubestellar-ops` domains, add the schema and handler to the package's `Register(reg *handlers.Registry)` (`pkg/mcp/server/drift/register.go`, `rbac/register.go`, `policy/register.go`, `workloads/register.go`, `diagnostics/register.go`) or its `Tools() []handlers.ToolDef` (`pkg/mcp/server/cluster/register.go`); a plain new domain may instead call the package-level `RegisterTool(schema, handler)` from `pkg/mcp/server/tool_registry.go` in a new `tools_<domain>_registry.go` wiring file, the way `upgrades.go` bridges `pkg/mcp/tools/upgrades`
+- for `kubestellar-deploy` domains, add the `tooldef.ToolDef` to the package's `Tools(...)` constructor (`pkg/deploy/mcp/app/register.go` and its siblings), which binds the domain's dependencies at construction
 
 At this stage define:
 
@@ -187,13 +187,12 @@ At this stage define:
 - the JSON input schema
 - required fields
 
-### Step 3: wire the dispatcher
+### Step 3: register the domain with the server
 
-For `kubestellar-ops`, registration in Step 2 already wires dispatch: `handleToolsCall` looks the tool up in the `handlers.Registry` by name.
+Registration is the only dispatch wiring; there is no per-tool switch in either server.
 
-For `kubestellar-deploy`, add a new `case` in the tool dispatch switch:
-
-- `pkg/deploy/mcp/server.go` → `handleToolCall`
+- for `kubestellar-ops`, the domain bridge files (`pkg/mcp/server/tools_<domain>_registry.go`, `cluster_tools.go`, `upgrades.go`) call the domain's `Register`/`Tools` from `init()`, which adds it to the package-level `handlers.Registry` that `handleToolsCall` looks the tool up in by name
+- for `kubestellar-deploy`, the server's `toolDefs()` (`pkg/deploy/mcp/registry.go`) concatenates each domain's `Tools(...)` via the `<domain>_adapter.go` files; a new domain adds one adapter method and one `append` line there, and `handleToolCall` dispatches by looking the name up in that registry
 
 This is what connects the public MCP tool name to your Go handler.
 
@@ -209,21 +208,21 @@ Implementation conventions differ slightly by binary:
 
 #### `kubestellar-deploy`
 
-- implement a method on `*Server`
+- implement a plain function in the domain sub-package that receives its dependencies (typically an `Executor`) as arguments and returns a structured response object and an `error`
 - unmarshal the raw arguments into a typed request struct
 - use `Executor`, `Selector`, `ClientManager`, and `pkg/gitops` helpers as needed
-- return a structured response object and an `error`
+- the domain's `Tools(...)` constructor binds the handler into the `tooldef.ToolDef`; handlers are not methods on `*Server`
 
 ### Step 5: add tests
 
-Add focused unit tests beside the implementation.
+Add focused unit tests beside the implementation, in the domain sub-package.
 
 Examples already in the repo:
 
 - `pkg/mcp/server/tools_test.go`
 - `pkg/mcp/server/diagnostics/diagnostics_test.go`
-- `pkg/deploy/mcp/tools_app_test.go`
-- `pkg/deploy/mcp/tools_gitops_test.go`
+- `pkg/deploy/mcp/app/app_test.go`
+- `pkg/deploy/mcp/adapters_wiring_test.go` (pins every domain adapter the registry concatenates)
 
 Favor the existing testing style:
 
@@ -235,8 +234,8 @@ Favor the existing testing style:
 
 If the tool changes the user experience, update the relevant files:
 
-- `README.md` or `docs/` for developer/operator guidance
-- matching markdown in `commands/` if the Claude Code command descriptions should surface the new workflow
+- `README.md` or `docs/index.md` tool tables — `make docs-check` fails CI until every registered tool appears in them, so add the row in the same PR
+- matching markdown in `commands/` if the Claude Code command descriptions should surface the new workflow (same check: every `commands/<name>.md` needs its slash-command table row)
 
 ## Testing approach
 
