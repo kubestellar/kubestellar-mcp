@@ -98,6 +98,8 @@ Download from [GitHub Releases](https://github.com/kubestellar/kubestellar-mcp/r
 
 ### From Source
 
+**Prerequisites:** Go 1.26+ (`go version` to verify)
+
 ```bash
 git clone https://github.com/kubestellar/kubestellar-mcp.git
 cd kubestellar-mcp
