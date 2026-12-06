@@ -106,12 +106,18 @@ fi
 # Case 2: the comment above the pin still records the bump contract -
 # both incident numbers and the bump-together phrasing. The comment is
 # the only place a future editor learns that script rewrites and pin
-# bumps are one change, not two.
+# bumps are one change, not two. The comment is matched as one joined
+# line (comment markers stripped, lines space-joined) because the
+# bump-together phrasing legitimately wraps across comment lines - both
+# the current form ("after which bump this pin together") and the #1454
+# replacement form ("Bump this / pin together with any script change")
+# carry it, and a line-scoped grep would miss the wrapped one.
 comment_block="$(sed -n '/Run ShellCheck/,$p' "$WF" | sed -n '/# Pin the ShellCheck version/,/version:/p')"
+comment_joined="$(printf '%s\n' "$comment_block" | sed 's/^[[:space:]]*#[[:space:]]*//' | tr '\n' ' ')"
 comment_ok=1
-grep -q '#1382' <<< "$comment_block" || comment_ok=0
-grep -q '#1381\|#1431\|#1430' <<< "$comment_block" || comment_ok=0
-grep -q 'Bump this pin together\|bump this pin together' <<< "$comment_block" || comment_ok=0
+grep -q '#1382' <<< "$comment_joined" || comment_ok=0
+grep -qE '#1381|#1431|#1430' <<< "$comment_joined" || comment_ok=0
+grep -qE '[Bb]ump this( pin)? together' <<< "$comment_joined" || comment_ok=0
 if [ "$comment_ok" -eq 1 ]; then
   pass "pin comment still records the bump contract (#1382, the SC2337 rewrites, bump-together)"
 else
@@ -123,7 +129,7 @@ fi
 # the moving "stable" hazard or SC2337. Dropping both means the pin
 # reads as preference, not incident response, and the next editor has no
 # reason not to unpin it.
-if grep -q 'stable' <<< "$comment_block" && { grep -q 'SC2337' <<< "$comment_block" || grep -q '#1382' <<< "$comment_block"; }; then
+if grep -q 'stable' <<< "$comment_joined" && { grep -q 'SC2337' <<< "$comment_joined" || grep -q '#1382' <<< "$comment_joined"; }; then
   pass "pin comment still carries the pin rationale (moving 'stable' + SC2337/#1382)"
 else
   fail "pin comment lost its rationale" \
