@@ -872,7 +872,14 @@ safeguard 10 below; kubestellar-mcp#1425). An eighth, `alert-canary.yml`
 itself (daily, 08:00 UTC), is likewise **not auto-alerted**: it is the
 watcher, and watching the watcher is explicitly out of scope (#1432, "Not
 in scope"); its manual backstop is safeguard 2's run check plus the
-spot-check in item 8. For the six auto-alerted
+spot-check in item 8. A ninth, `startup-failure-patrol.yml` (daily, 08:13
+UTC), is **not auto-alerted** in the notify-job sense (it has no `notify`
+job), but it is self-signaling: it is itself a detector (the
+`pull_request_target` `startup_failure` burst patrol, incident-class
+section below), it files or comments on its own tracking issue when it
+finds a burst, and it exits non-zero on a dead query so a broken patrol
+run shows red in the Actions tab rather than reporting a false
+all-clear. For the six auto-alerted
 workflows,
 `release.yml`'s `notify` job (as of
 [#865](https://github.com/kubestellar/kubestellar-mcp/issues/865)) and
@@ -921,6 +928,7 @@ down with no one aware, for an unbounded number of weeks.
    gh run list --repo kubestellar/kubestellar-mcp --workflow build-test.yml --limit 5
    gh run list --repo kubestellar/kubestellar-mcp --workflow actionlint.yml --limit 5
    gh run list --repo kubestellar/kubestellar-mcp --workflow alert-canary.yml --limit 5
+   gh run list --repo kubestellar/kubestellar-mcp --workflow startup-failure-patrol.yml --limit 5
    ```
    A `failure` conclusion on the most recent scheduled (non-push, non-PR,
    non-`workflow_dispatch`) run means the scan/triage did not complete;
@@ -1131,11 +1139,13 @@ Added after the 2026-12-04 burst on PR
 [#1380](https://github.com/kubestellar/kubestellar-mcp/issues/1380) for the
 finding and evidence).
 
-**Not covered by any alert in this repository.** The `notify` jobs in
+**Covered only by the scheduled patrol (`.github/workflows/startup-failure-patrol.yml`).**
+The `notify` jobs in
 `build-test.yml`, `release.yml`, `fuzz.yml`, `codeql.yml`, `scorecard.yml`,
 and `stale.yml` gate on a `failure` conclusion of *scheduled* runs, and
 `alert-canary.yml` watches only those `notify` jobs — none of the watched
-workflows triggers on `pull_request_target` at all. A run that GitHub
+workflows triggers on `pull_request_target` at all, so the patrol is the
+one automated signal for this class. A run that GitHub
 rejects before creating any job concludes `startup_failure`, not
 `failure`, so this class is invisible to every automated signal in the
 repository and is found only by looking at the Actions tab. Four workflows
@@ -1361,16 +1371,22 @@ recalibration of the same event for a sibling repository is
    `cron` workflow querying `gh api .../actions/runs?status=startup_failure`
    over a lookback window and filing a deduplicated issue), which also
    lives under `.github/workflows/` and needs the same permission to land.
-   Its tested half is landed on `main` as
-   `scripts/startup_failure_patrol.sh` (`list-runs` for the query, window
-   filter and pagination; `patrol-body` for the issue-body rendering),
-   pinned by `scripts/__tests__/startup-failure-patrol.test.sh`. Issue
+   It has landed: `.github/workflows/startup-failure-patrol.yml` runs
+   daily at 08:13 UTC (offset from build-test's 06:00 and the
+   alert-canary's 08:00), delegating the query, window filter,
+   pagination and body rendering to the regression-tested
+   `scripts/startup_failure_patrol.sh` (`list-runs` and `patrol-body`
+   modes; `scripts/__tests__/startup-failure-patrol.test.sh`), dedups
+   against one open issue titled "Workflow failure: pull_request_target
+   startup_failure burst", and labels the auto-filed issue
+   `workflow-failure,kind/bug,lifecycle/frozen` so `stale.yml` cannot
+   auto-close an unresolved burst tracker. It exits non-zero on a dead
+   query so a broken patrol fails loudly rather than reporting a false
+   all-clear. The gap was tracked in
    [#1440](https://github.com/kubestellar/kubestellar-mcp/issues/1440)
-   tracks this gap for this repository and carries the exact
-   `.github/workflows/startup-failure-patrol.yml` replacement text for the
-   workflow half, which supersedes the collateral-closed
-   [#1405](https://github.com/kubestellar/kubestellar-mcp/issues/1405)
-   (shut by PR #1406's `Fixes` keyword landing only the docs half).
+   (which supersedes the collateral-closed
+   [#1405](https://github.com/kubestellar/kubestellar-mcp/issues/1405),
+   shut by PR #1406's closing keyword landing only the docs half).
 
 ## Escalation
 

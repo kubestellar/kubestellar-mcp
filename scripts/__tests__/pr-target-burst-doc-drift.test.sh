@@ -130,14 +130,31 @@ else
     "the heading was renamed or re-leveled; update the Diagnosis-steps and Table-of-Contents links that point at its slug"
 fi
 
-# Case 5: the runbook still pins the not-covered claim, and the claim still
-# holds against alert-canary.yml (the only scheduled detector watching the
-# notify jobs).
-if grep -q "Not covered by any alert in this repository" "$RUNBOOK"; then
-  pass "runbook still states the startup_failure class has no alert coverage"
+# Case 5: the runbook pins the landed patrol as the class's only coverage,
+# and that claim holds against the repository: the patrol workflow exists
+# and queries status=startup_failure. (Before the patrol landed, this case
+# pinned the "Not covered by any alert" claim; the workflow half of #1440
+# flipped it in the same PR that landed the workflow, per the failure
+# message's own instruction.)
+if grep -q "Covered only by the scheduled patrol" "$RUNBOOK"; then
+  pass "runbook states the startup_failure class is covered by the scheduled patrol"
 else
-  fail "runbook's 'Not covered by any alert' claim was removed" \
-    "if an alert now covers the class, update the incident-class subsection and this test together"
+  fail "runbook's patrol-coverage claim was removed" \
+    "if the patrol was removed, update the incident-class subsection and this test together; if it exists, the subsection must say so"
+fi
+PATROL_WF="$WORKFLOWS_DIR/startup-failure-patrol.yml"
+if [ -f "$PATROL_WF" ]; then
+  pass "startup-failure-patrol.yml exists"
+else
+  fail "startup-failure-patrol.yml not found" \
+    "the runbook claims patrol coverage; the workflow that provides it must exist, or the claim (and this test) must be updated together"
+fi
+if grep -q 'startup_failure_patrol.sh list-runs' "$PATROL_WF" 2>/dev/null \
+  && grep -q 'startup_failure_patrol.sh patrol-body' "$PATROL_WF" 2>/dev/null; then
+  pass "the patrol workflow invokes the tested script's list-runs and patrol-body modes"
+else
+  fail "startup-failure-patrol.yml no longer invokes the tested script's modes" \
+    "the query and body rendering live in scripts/startup_failure_patrol.sh precisely so they stay regression-tested; an inline rewrite unwires them from scripts/__tests__/startup-failure-patrol.test.sh"
 fi
 if grep -q 'startup_failure' "$CANARY"; then
   fail "alert-canary.yml now references startup_failure" \
@@ -254,28 +271,33 @@ else
   fail "the patrol proposal vanished from triage step 5" \
     "it is the actionable half of the crossed criterion; keep it (and issue #1440's link) with the constraint"
 fi
+# The patrol is the one workflow that runs the tested script; the
+# status=startup_failure query itself lives inside
+# scripts/startup_failure_patrol.sh (kept under test by its own suite),
+# so detecting "a workflow queries the class" means detecting the
+# invocation, the way tap's drift test does.
 patrol_watchers=""
 for f in "$WORKFLOWS_DIR"/*.yml; do
-  if grep -q 'status=startup_failure' "$f"; then
+  if grep -q 'startup_failure_patrol.sh list-runs' "$f"; then
     patrol_watchers="$patrol_watchers $(basename "$f")"
   fi
 done
-if [ -z "$patrol_watchers" ]; then
-  pass "no workflow queries status=startup_failure yet (patrol unimplemented, docs honest)"
+if [ "$patrol_watchers" = " startup-failure-patrol.yml" ]; then
+  pass "exactly one workflow (the patrol) runs the tested list-runs query"
 else
-  fail "workflow(s) now query status=startup_failure:$patrol_watchers" \
-    "a patrol exists; flip the 'Not covered by any alert' paragraph and this test in the same PR"
+  fail "unexpected set of workflows running the patrol script:${patrol_watchers:-none}" \
+    "the patrol landed as startup-failure-patrol.yml; any other workflow running the class query, or the patrol being renamed/removed, must update the runbook's step 5 and this test in the same PR"
 fi
 
-# Case 15: triage step 5 points at the live tracker (#1440), not the
-# collateral-closed #1405. PR #1406's 'Fixes #1405' keyword shut the whole
-# issue while only its docs half landed, leaving the runbook citing a closed
-# issue for a live gap (#1440's finding); this pin keeps the pointer honest.
-if grep -qF 'issues/1440' "$RUNBOOK"; then
-  pass "triage step 5 names #1440 as the live tracker for the patrol gap"
+# Case 15: triage step 5 names the landed patrol workflow and keeps the
+# #1440 citation as history (not as an open tracker): the workflow half
+# landed, so the gap #1440 tracked is closed. The #1405 citation must stay
+# explicitly superseded-by (the collateral-shutdown record).
+if grep -qF 'startup-failure-patrol.yml' "$RUNBOOK"; then
+  pass "triage step 5 names the landed patrol workflow"
 else
-  fail "triage step 5 no longer names #1440 as the tracker" \
-    "the patrol gap needs a live issue; point at the open tracker (or its replacement) and update this pin in the same PR"
+  fail "triage step 5 no longer names the landed patrol workflow" \
+    "the runbook's step 5 must keep pointing at startup-failure-patrol.yml as the landed detector, or this test updated with a removal"
 fi
 if grep -qF 'issues/1405)' "$RUNBOOK" && ! grep -qF 'supersedes the collateral-closed' "$RUNBOOK"; then
   fail "triage step 5 cites #1405 as if it were the open tracker" \
