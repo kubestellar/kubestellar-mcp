@@ -13,7 +13,7 @@
 # role for the startup_failure incident class. Specifically:
 #
 #   - the runbook's item 8 must keep describing both gaps (staleness and
-#     the no-notify-job case) for exactly the six workflows the canary
+#     the no-notify-job case) for exactly the seven workflows the canary
 #     actually watches, so the manual backstop cannot silently shrink;
 #   - the canary's watched list must keep matching the runbook's pinned
 #     set, in both the `for WORKFLOW in` form (current) and the
@@ -72,13 +72,13 @@ echo "alert-canary-staleness-doc-drift (runbook vs canary vs fuzz matrix)"
 echo ""
 
 # The exact set of workflows the canary watches. Must stay in sync with the
-# `for WORKFLOW in ...` line in alert-canary.yml and with the six workflows
+# `for WORKFLOW in ...` line in alert-canary.yml and with the seven workflows
 # the runbook's item 8 names.
-PINNED_WATCHED=(build-test.yml release.yml fuzz.yml codeql.yml scorecard.yml stale.yml)
+PINNED_WATCHED=(build-test.yml release.yml fuzz.yml codeql.yml scorecard.yml stale.yml actionlint.yml)
 
 # Case 1: the runbook's item 8 names every watched workflow, so the manual
 # backstop it documents covers the whole watched set. The check is scoped to
-# the item 8 block itself (the way case 6 scopes to the section): all six
+# the item 8 block itself (the way case 6 scopes to the section): all seven
 # workflow names also appear in the section intro and earlier safeguards, so
 # grepping the whole runbook would stay green even if item 8's own
 # enumeration were dropped. The heading anchor is the item-8 text, not a bare

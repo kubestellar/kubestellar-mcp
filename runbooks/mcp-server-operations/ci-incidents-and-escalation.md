@@ -9,12 +9,10 @@
 weekly Sunday 05:00 UTC), `build-test.yml` (daily, 06:00 UTC), and
 `fuzz.yml` (weekly, Sunday 07:00 UTC) all run unattended on a cron schedule
 in addition to their other triggers. A seventh scheduled workflow,
-`actionlint.yml` (weekly, Monday 12:00 UTC), is **not auto-alerted**: it has
-no `notify` job and is not in `alert-canary.yml`'s watched set, so a failed
-or stopped weekly run is visible only as a red X in the Actions tab (see
-safeguard 10 below; kubestellar-mcp#1484, the live tracker after the
-original #1425 and its fold-tracker #1432 were both closed by other PRs'
-closing keywords while this half stayed open). An eighth, `alert-canary.yml`
+`actionlint.yml` (weekly, Monday 12:00 UTC), is now auto-alerted too
+(kubestellar-mcp#1484's workflow half landed): it has a `notify` job that
+files an `actionlint-alert` issue on a failed scheduled run and sits in
+`alert-canary.yml`'s watched set (see safeguard 10 below). An eighth, `alert-canary.yml`
 itself (daily, 08:00 UTC), is likewise **not auto-alerted**: it is the
 watcher, and watching the watcher is explicitly out of scope (#1432, closed,
 "Not in scope"; kept as the decision record); its manual backstop is
@@ -26,7 +24,7 @@ job), but it is self-signaling: it is itself a detector (the
 section below), it files or comments on its own tracking issue when it
 finds a burst, and it exits non-zero on a dead query so a broken patrol
 run shows red in the Actions tab rather than reporting a false
-all-clear. For the six auto-alerted
+all-clear. For the seven auto-alerted
 workflows,
 `release.yml`'s `notify` job (as of
 [#865](https://github.com/kubestellar/kubestellar-mcp/issues/865)) and
@@ -124,7 +122,8 @@ down with no one aware, for an unbounded number of weeks.
    re-validating SLO 2 (Cluster Discovery Latency) and SLO 4 (Tool-Call
    Accuracy) against environmental drift during windows with no commits.
 8. **The `notify` jobs in `build-test.yml`, `release.yml`, `fuzz.yml`, `codeql.yml`,
-   `scorecard.yml`, and `stale.yml` would otherwise be unmonitored**: if a
+   `scorecard.yml`, `stale.yml`, and `actionlint.yml` would otherwise be
+   unmonitored**: if a
    `notify` job's own `github-script` step errors — a token-permission
    change, an Actions API change, a typo introduced in a future edit — it can
    fail silently and the scheduled-run-failure alert for that workflow stops
@@ -134,8 +133,9 @@ down with no one aware, for an unbounded number of weeks.
    ([homebrew-tap#709](https://github.com/kubestellar/homebrew-tap/pull/709));
    this repo now has `.github/workflows/alert-canary.yml` (added in #1245 for
    `build-test.yml`/`release.yml`/`fuzz.yml`, extended in #1264 to also cover
-   `codeql.yml`/`scorecard.yml`/`stale.yml`), which runs daily, checks the
-   `notify` job of the latest scheduled run of all six workflows, and files
+   `codeql.yml`/`scorecard.yml`/`stale.yml`, and in #1484 to also cover
+   `actionlint.yml`), which runs daily, checks the
+   `notify` job of the latest scheduled run of all seven workflows, and files
    an `alert-canary` issue if one failed. To spot-check manually:
    ```bash
    gh run view --repo kubestellar/kubestellar-mcp --job <job-id>  # notify job from the latest scheduled run
@@ -185,20 +185,17 @@ down with no one aware, for an unbounded number of weeks.
    runner regression). Re-run manually via `workflow_dispatch` (with an
    explicit `fuzztime` input) once triaged, rather than waiting for the
    next Sunday's cron.
-10. **`actionlint.yml`'s weekly scheduled run is not auto-alerted** (see the
-   section intro above; kubestellar-mcp#1484): it has no `notify` job and is
-   not in `alert-canary.yml`'s watched set, so its scheduled leg has no
-   automated failure signal at all - the `gh run list` check in safeguard 2
-   is the only one. That leg is the only automated lint of the workflow
+10. **`actionlint.yml`'s weekly scheduled run is auto-alerted** (since
+   kubestellar-mcp#1484's workflow half landed; see the section intro
+   above): its `notify` job files an `actionlint-alert` issue on a failed
+   scheduled run, and `alert-canary.yml` watches its `notify` job like the
+   other six, so a failed or stopped weekly run surfaces automatically.
+   That leg is the only automated lint of the workflow
    files themselves against *environmental* drift (a new actionlint release
    tightening a rule, an Actions platform change) rather than against a
    diff: the `push`/`pull_request` legs cover diffs, so a silent weekly
    failure means `main`'s workflows go unlinted for an unbounded number of
-   weeks. #1484 carries the exact `notify`-job and canary-watch-list
-   replacement text for a workflows-capable lane or a human to apply (it
-   re-files the folded finding after #1425 was closed by #1426's and #1432
-   by #1445's closing keywords, both correct for those PRs' own subjects
-   while this half stayed open); until it lands, re-run manually via
+   weeks. If its alert fires, re-run manually via
    `workflow_dispatch` once triaged, rather than waiting for the next
    Monday 12:00 UTC cron.
 11. **The ShellCheck version pin in `shellcheck.yml` can go stale without

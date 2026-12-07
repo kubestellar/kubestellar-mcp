@@ -49,3 +49,55 @@ jobs:
 
       - name: Run actionlint
         run: ${{ steps.get_actionlint.outputs.executable }} -color
+
+  notify:
+    needs: [actionlint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: always()
+    permissions:
+      issues: write
+    steps:
+      - name: Alert on scheduled-run failure
+        if: |
+          github.event_name == 'schedule' &&
+          needs.actionlint.result == 'failure'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v8.0.0
+        with:
+          script: |
+            const title = 'Scheduled actionlint run failed';
+            const runUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const body = [
+              `The scheduled \`actionlint.yml\` run (${context.payload.schedule || 'cron'}) failed.`,
+              '',
+              `- Run: ${runUrl}`,
+              `- actionlint: ${{ needs.actionlint.result }}`,
+              '',
+              'This weekly run is the only automated lint of the workflow files themselves against environmental drift (a new actionlint release tightening a rule, an Actions platform change) rather than a diff. Until it is re-run, treat `main` as unlinted.',
+              'See runbooks/mcp-server-operations.md "Detecting a Failed Scheduled Workflow" for triage steps.',
+            ].join('\n');
+            try {
+              await github.rest.issues.createLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                name: 'actionlint-alert',
+                color: 'b60205',
+                description: 'Auto-filed when a scheduled actionlint.yml run fails (see runbooks/mcp-server-operations.md)',
+              });
+            } catch (err) {
+              if (err.status !== 422) throw err;
+            }
+            const existing = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: 'actionlint-alert',
+            });
+            if (existing.data.some(i => i.title === title)) return;
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title,
+              body,
+              labels: ['actionlint-alert', 'help wanted'],
+            });

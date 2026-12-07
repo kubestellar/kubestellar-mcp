@@ -34,12 +34,11 @@
 #   4. alert-canary.yml's watched list names only workflows that actually
 #      exist and trigger on schedule (a canary entry for a workflow with no
 #      schedule: never matches a scheduled run and always reports missing);
-#   5. while #1484's workflow half is open, actionlint.yml still lacks a
-#      notify job and is still absent from the canary's watched set, and
-#      the runbook still documents it as not auto-alerted - flipped in the
-#      same PR that lands the workflow half, the same open-gap pin-then-flip
-#      pattern #1432's canary-staleness drift test uses for the alert-canary
-#      replacement it tracks.
+#   5. actionlint.yml carries a notify job and a canary watch entry (#1484's
+#      workflow half landed) and the runbook no longer documents it as not
+#      auto-alerted - the flipped form of the pre-landing open-gap pins, the
+#      same pin-then-flip pattern #1432's canary-staleness drift test used
+#      for the alert-canary replacement it tracks.
 
 set -euo pipefail
 
@@ -270,28 +269,46 @@ else
     "add the workflow to alert-canary.yml's watched list, PINNED_WATCHED in alert-canary-staleness-doc-drift.test.sh, and the runbook's item 8 paragraph, all in the same PR (issue #1444)"
 fi
 
-# Case 5: while #1484's workflow half is open, the runbook's not-auto-alerted
-# doc for actionlint.yml stays accurate - the workflow still lacks a notify
-# job and the canary still does not watch it. Flip both directions of this
-# case in the same PR that lands the workflow half (its replacement text is
-# in #1484), and drop the intro's "not auto-alerted" phrasing there too.
-if ! grep -qE '^  notify:' "$WORKFLOWS_DIR/actionlint.yml"; then
-  pass "actionlint.yml still lacks a notify job, as the runbook's not-auto-alerted doc states (#1484 open)"
+# Case 5: actionlint.yml's alerting coverage landed (notify job + canary
+# watch, #1484's workflow half), so the runbook no longer documents it as
+# not auto-alerted. These pins are the flipped form of the pre-landing
+# "still lacks" pins: they hold the coverage in place so the runbook's
+# auto-alerted doc cannot silently regress to the old gap.
+if grep -qE '^  notify:' "$WORKFLOWS_DIR/actionlint.yml"; then
+  pass "actionlint.yml carries a notify job, as the runbook's auto-alerted doc states (#1484 landed)"
 else
-  fail "actionlint.yml now has a notify job" \
-    "the runbook intro's and safeguard 10's not-auto-alerted wording is stale; flip this pin and update the runbook in the same PR (#1484)"
+  fail "actionlint.yml lost its notify job" \
+    "the runbook documents actionlint.yml as auto-alerted; restore the notify job (see #1484's replacement text) or flip this pin and update the runbook in the same PR"
 fi
-if ! grep -q 'actionlint.yml' <<< "$canary_watched"; then
-  pass "alert-canary.yml still does not watch actionlint.yml, as the runbook's not-auto-alerted doc states (#1484 open)"
+if grep -q 'actionlint.yml' <<< "$canary_watched"; then
+  pass "alert-canary.yml watches actionlint.yml, as the runbook's auto-alerted doc states (#1484 landed)"
 else
-  fail "alert-canary.yml now watches actionlint.yml" \
-    "the runbook intro's and safeguard 10's not-auto-alerted wording is stale; flip this pin and update the runbook in the same PR (#1484)"
+  fail "alert-canary.yml no longer watches actionlint.yml" \
+    "the runbook documents actionlint.yml as canary-watched; restore the watch entry or flip this pin and update the runbook in the same PR"
 fi
-if grep -qF 'actionlint.yml' <<< "$intro" && grep -qF 'not auto-alerted' <<< "$intro"; then
-  pass "runbook intro still documents actionlint.yml as not auto-alerted"
+# Positional, like case 3: the intro legitimately keeps "not auto-alerted"
+# for `alert-canary.yml` (the watcher) and `startup-failure-patrol.yml`
+# (self-signaling), so a bare co-occurrence of the phrase with
+# `actionlint.yml` anywhere in the intro would misfire. What must not exist
+# is an occurrence of the phrase with `actionlint.yml` as its subject, i.e.
+# named in the ~80 characters before it.
+if printf '%s' "$intro" | awk '
+    {
+      n = index($0, "not auto-alerted")
+      while (n > 0) {
+        head = substr($0, 1, n - 1)
+        tail = substr(head, length(head) - 80 + 1)
+        if (index(tail, "`actionlint.yml`") > 0) { found = 1; exit }
+        $0 = substr($0, n + 16)
+        n = index($0, "not auto-alerted")
+      }
+    }
+    END { exit !found }
+  '; then
+  fail "runbook intro still documents actionlint.yml as not auto-alerted" \
+    "actionlint.yml gained coverage in #1484's workflow half; drop the not-auto-alerted phrasing or restore the coverage this doc claims is missing"
 else
-  fail "runbook intro no longer documents actionlint.yml as not auto-alerted" \
-    "either actionlint.yml gained coverage (update this pin and the intro together per #1484) or the doc was dropped without the coverage landing"
+  pass "runbook intro no longer documents actionlint.yml as not auto-alerted"
 fi
 
 # Case 6: no unqualified live-tracker citation of the keyword-closed #1425
