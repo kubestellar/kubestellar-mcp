@@ -35,7 +35,13 @@
 #   - the Dec 5-7 extension (kubestellar-mcp#1463) must keep its heading
 #     slug, its verified sizing (199 further runs across 33 branches
 #     through 2026-12-07T00:18:59Z), and the patrol first-run note, so the
-#     record cannot regress to treating 16:12:26Z as the end of the burst.
+#     record cannot regress to treating 16:12:26Z as the end of the burst;
+#   - the patrol's first firing (kubestellar-mcp#1472) must keep its
+#     heading slug, its verified sizing (83 in-window runs across 15
+#     branches, newest observed 47777105791 at 2026-12-07T08:04:50Z), and
+#     its citations of the patrol run (47779949761) and the auto-filed
+#     tracker (#1472), so the hand-off from the manual counts to the
+#     patrol's own record stays falsifiable.
 
 set -euo pipefail
 
@@ -271,6 +277,38 @@ if grep -qF 'first scheduled run is' "$RUNBOOK" && grep -qF '2026-12-07 08:13 UT
 else
   fail "the patrol first-run / pre-patrol coverage-gap note vanished" \
     "it is why the extension's counts were found only by running the patrol's query manually; dropping it misreads the patrol as having covered the window"
+fi
+
+# Case 10c: the patrol's first firing stays recorded (kubestellar-mcp#1472).
+# The first-firing section is the hand-off point where the manual
+# re-verification counts above stop and the patrol's own dated comments in
+# its auto-filed tracker start; without it, a reader re-verifying the
+# last-observed bound (00:18:59Z, case 9) cannot tell whether the patrol
+# ever fired, and the 08:04:50Z runs it observed read as unrecorded.
+FIRST_FIRING_HEADING='#### The patrol'"'"'s first firing (Dec 7, 08:13 UTC slot)'
+if grep -qF "$FIRST_FIRING_HEADING" "$RUNBOOK"; then
+  pass "first-firing heading is intact (slug preserved for cross-links)"
+else
+  fail "first-firing heading not found verbatim" \
+    "the heading was renamed or re-leveled; the patrol-coverage hand-off it names must stay findable"
+fi
+if grep -qF '83 in-window runs across 15 branches' "$RUNBOOK"; then
+  pass "first firing still carries the verified 83-run / 15-branch count"
+else
+  fail "the first firing's 83-run / 15-branch count vanished or was rewritten" \
+    "the patrol issue's own table is the sizing basis; update it only with re-verified API counts"
+fi
+if grep -qF '47779949761' "$RUNBOOK" && grep -qF 'issues/1472' "$RUNBOOK"; then
+  pass "first firing still cites the patrol run and its auto-filed issue"
+else
+  fail "the first firing no longer cites run 47779949761 and issue #1472" \
+    "the citation is what makes the record falsifiable against the tracker's own table"
+fi
+if grep -qF '47777105791' "$RUNBOOK"; then
+  pass "first firing still pins the 08:04:50Z newest-observed run"
+else
+  fail "the first firing's newest-observed run bound vanished" \
+    "it is the post-patrol falsifiable edge extending the 00:18:59Z manual bound; re-verify before changing it"
 fi
 
 # Case 11: the greetings event-type discrimination stays recorded - the

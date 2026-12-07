@@ -507,7 +507,11 @@ four workflow files still unchanged since `243ff3b`, #1370,
 [homebrew-tap issue #867](https://github.com/kubestellar/homebrew-tap/issues/867)
 (the org-wide tracker), and this repository's own burst-tracking issue
 carrying the 2026-12-07 window is
-[#1463](https://github.com/kubestellar/kubestellar-mcp/issues/1463).
+[#1463](https://github.com/kubestellar/kubestellar-mcp/issues/1463)
+(closed by the PR that landed this extension, #1464); the patrol's
+first firing then re-opened the tracker line as
+[#1472](https://github.com/kubestellar/kubestellar-mcp/issues/1472),
+which now carries the 2026-12-07-and-later windows.
 
 The per-branch windows of the extension, all runs `startup_failure`
 (branches with 4 runs are a single PR event's four-workflow set):
@@ -545,6 +549,47 @@ patrol's first window and was found only by running the patrol's own
 query manually. That is the coverage gap the patrol closes going
 forward, not a retroactive record: the counts above are the API-verified
 record of what the burst did while no detector existed.
+
+#### The patrol's first firing (Dec 7, 08:13 UTC slot)
+
+The patrol's first scheduled run did fire, and it worked end to end:
+run [47779949761](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47779949761)
+(2026-12-07T08:23 UTC, `success`) found the burst still in-window and
+auto-filed
+[#1472](https://github.com/kubestellar/kubestellar-mcp/issues/1472)
+with all **83 in-window runs across 15 branches** (26-hour lookback
+from 08:23 UTC, i.e. from 2026-12-06 ~06:23 UTC). Per day inside the
+patrol's window: 65 on 2026-12-06, 18 on 2026-12-07, the newest
+observed run being
+[47777105791](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47777105791)
+(AI Fix with Copilot, 2026-12-07T08:04:50Z, branch
+`quality/workloads-integration-tools`), which extends the record's
+last-observed bound past the 00:18:59Z the manual re-verification
+above froze at. Per workflow inside the window: PR Verifier 31,
+Copilot PR Automation 26, AI Fix with Copilot 13, Greetings 13 -
+still zero `pull_request_target` successes in this repository since
+2026-12-01T00:50:46Z, and still no change to the four workflow files.
+
+The 2026-12-07 window also carried the burst's own documentation
+efforts: the runbook-split PR (#1473, branch
+`scanner/fix-1465`) and the extension-record PR (#1464, branch
+`ops/burst-recurrence-record-1463`) both appear in the patrol issue's
+run table, the same burst-outlived-the-recording-PR shape the
+2026-12-04 recurrence record documents.
+
+From this firing forward, the patrol is the running count record for
+the class in this repository: each scheduled run during a burst
+comments on the single open
+`workflow-failure`-labeled tracker instead of filing duplicates, so
+the per-day counts above (which pre-date the patrol) hand over to the
+patrol's own dated comments in
+[#1472](https://github.com/kubestellar/kubestellar-mcp/issues/1472)
+for the Dec-7-and-later window. The classification is unchanged
+(external, sibling-correlated; the same window produced
+`startup_failure` runs in every sibling `kubestellar/*` repository -
+console at 09:07Z, this repository at 09:42Z - while
+`pull_request`-triggered checks stayed green on the affected heads),
+so response step 2 still applies: no workflow churn.
 
 #### Triage and response
 
