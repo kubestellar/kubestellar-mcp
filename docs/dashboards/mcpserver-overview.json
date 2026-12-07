@@ -16,6 +16,25 @@
         "type": "datasource",
         "query": "prometheus",
         "label": "Prometheus datasource"
+      },
+      {
+        "name": "job",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "query": {
+          "query": "label_values(up{job=~\"kubestellar-(ops|deploy)\"}, job)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "label": "Binary (job)",
+        "description": "Which binary's /metrics target the panels read. kubestellar-ops and kubestellar-deploy record into the same mcpserver_* series with no binary-distinguishing label, so the job label is the only way to tell them apart; see docs/alerts/README.md's scrape_configs example for the two-job setup this variable assumes.",
+        "includeAll": true,
+        "allValue": "kubestellar-(ops|deploy)",
+        "multi": true,
+        "refresh": 1,
+        "sort": 1
       }
     ]
   },
@@ -31,8 +50,8 @@
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
       "targets": [
         {
-          "expr": "sum by (tool, status) (rate(mcpserver_tool_calls_total[5m]))",
-          "legendFormat": "{{tool}} - {{status}}"
+          "expr": "sum by (tool, status, job) (rate(mcpserver_tool_calls_total{job=~\"$job\"}[5m]))",
+          "legendFormat": "{{job}} - {{tool}} - {{status}}"
         }
       ]
     },
@@ -47,8 +66,8 @@
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
       "targets": [
         {
-          "expr": "100 * sum by (tool) (rate(mcpserver_tool_errors_total[5m])) / sum by (tool) (rate(mcpserver_tool_calls_total[5m]))",
-          "legendFormat": "{{tool}}"
+          "expr": "100 * sum by (tool, job) (rate(mcpserver_tool_errors_total{job=~\"$job\"}[5m])) / sum by (tool, job) (rate(mcpserver_tool_calls_total{job=~\"$job\"}[5m]))",
+          "legendFormat": "{{job}} - {{tool}}"
         }
       ],
       "fieldConfig": {
@@ -66,15 +85,15 @@
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
       "targets": [
         {
-          "expr": "histogram_quantile(0.50, sum by (le) (rate(mcpserver_tool_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.50, sum by (le, job) (rate(mcpserver_tool_duration_seconds_bucket{job=~\"$job\"}[5m])))",
           "legendFormat": "p50"
         },
         {
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(mcpserver_tool_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, job) (rate(mcpserver_tool_duration_seconds_bucket{job=~\"$job\"}[5m])))",
           "legendFormat": "p95"
         },
         {
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(mcpserver_tool_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.99, sum by (le, job) (rate(mcpserver_tool_duration_seconds_bucket{job=~\"$job\"}[5m])))",
           "legendFormat": "p99"
         }
       ],
@@ -93,8 +112,8 @@
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
       "targets": [
         {
-          "expr": "sum by (error_kind) (rate(mcpserver_tool_errors_total[5m]))",
-          "legendFormat": "{{error_kind}}"
+          "expr": "sum by (error_kind, job) (rate(mcpserver_tool_errors_total{job=~\"$job\"}[5m]))",
+          "legendFormat": "{{job}} - {{error_kind}}"
         }
       ]
     },
@@ -109,7 +128,7 @@
       "gridPos": { "h": 4, "w": 6, "x": 0, "y": 16 },
       "targets": [
         {
-          "expr": "mcpserver_active_clusters"
+          "expr": "mcpserver_active_clusters{job=~\"$job\"}"
         }
       ]
     },
@@ -124,8 +143,8 @@
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
       "targets": [
         {
-          "expr": "sum by (provider, status) (rate(mcpserver_ai_query_total[5m]))",
-          "legendFormat": "{{provider}} - {{status}}"
+          "expr": "sum by (provider, status, job) (rate(mcpserver_ai_query_total{job=~\"$job\"}[5m]))",
+          "legendFormat": "{{job}} - {{provider}} - {{status}}"
         }
       ]
     },
@@ -140,15 +159,15 @@
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 20 },
       "targets": [
         {
-          "expr": "histogram_quantile(0.50, sum by (le) (rate(mcpserver_ai_query_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.50, sum by (le, job) (rate(mcpserver_ai_query_duration_seconds_bucket{job=~\"$job\"}[5m])))",
           "legendFormat": "p50"
         },
         {
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(mcpserver_ai_query_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, job) (rate(mcpserver_ai_query_duration_seconds_bucket{job=~\"$job\"}[5m])))",
           "legendFormat": "p95"
         },
         {
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(mcpserver_ai_query_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.99, sum by (le, job) (rate(mcpserver_ai_query_duration_seconds_bucket{job=~\"$job\"}[5m])))",
           "legendFormat": "p99"
         }
       ],
@@ -167,8 +186,8 @@
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 28 },
       "targets": [
         {
-          "expr": "sum by (cluster, action) (rate(mcpserver_gitops_sync_total[5m]))",
-          "legendFormat": "{{cluster}} - {{action}}"
+          "expr": "sum by (cluster, action, job) (rate(mcpserver_gitops_sync_total{job=~\"$job\"}[5m]))",
+          "legendFormat": "{{job}} - {{cluster}} - {{action}}"
         }
       ]
     },
@@ -183,8 +202,8 @@
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 28 },
       "targets": [
         {
-          "expr": "sum by (cluster, drift_type) (rate(mcpserver_gitops_drift_total[5m]))",
-          "legendFormat": "{{cluster}} - {{drift_type}}"
+          "expr": "sum by (cluster, drift_type, job) (rate(mcpserver_gitops_drift_total{job=~\"$job\"}[5m]))",
+          "legendFormat": "{{job}} - {{cluster}} - {{drift_type}}"
         }
       ]
     },
@@ -199,8 +218,8 @@
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 36 },
       "targets": [
         {
-          "expr": "sum by (provider, error_kind) (rate(mcpserver_ai_query_errors_total[5m]))",
-          "legendFormat": "{{provider}} - {{error_kind}}"
+          "expr": "sum by (provider, error_kind, job) (rate(mcpserver_ai_query_errors_total{job=~\"$job\"}[5m]))",
+          "legendFormat": "{{job}} - {{provider}} - {{error_kind}}"
         }
       ]
     },
@@ -215,8 +234,8 @@
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 44 },
       "targets": [
         {
-          "expr": "sum by (cluster, status) (rate(mcpserver_multicluster_operation_total[5m]))",
-          "legendFormat": "{{cluster}} - {{status}}"
+          "expr": "sum by (cluster, status, job) (rate(mcpserver_multicluster_operation_total{job=~\"$job\"}[5m]))",
+          "legendFormat": "{{job}} - {{cluster}} - {{status}}"
         }
       ]
     },
@@ -231,15 +250,15 @@
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 44 },
       "targets": [
         {
-          "expr": "histogram_quantile(0.50, sum by (le) (rate(mcpserver_gitops_sync_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.50, sum by (le, job) (rate(mcpserver_gitops_sync_duration_seconds_bucket{job=~\"$job\"}[5m])))",
           "legendFormat": "p50"
         },
         {
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(mcpserver_gitops_sync_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, job) (rate(mcpserver_gitops_sync_duration_seconds_bucket{job=~\"$job\"}[5m])))",
           "legendFormat": "p95"
         },
         {
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(mcpserver_gitops_sync_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.99, sum by (le, job) (rate(mcpserver_gitops_sync_duration_seconds_bucket{job=~\"$job\"}[5m])))",
           "legendFormat": "p99"
         }
       ],
@@ -258,15 +277,15 @@
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 52 },
       "targets": [
         {
-          "expr": "histogram_quantile(0.50, sum by (le) (rate(mcpserver_gitops_drift_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.50, sum by (le, job) (rate(mcpserver_gitops_drift_duration_seconds_bucket{job=~\"$job\"}[5m])))",
           "legendFormat": "p50"
         },
         {
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(mcpserver_gitops_drift_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, job) (rate(mcpserver_gitops_drift_duration_seconds_bucket{job=~\"$job\"}[5m])))",
           "legendFormat": "p95"
         },
         {
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(mcpserver_gitops_drift_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.99, sum by (le, job) (rate(mcpserver_gitops_drift_duration_seconds_bucket{job=~\"$job\"}[5m])))",
           "legendFormat": "p99"
         }
       ],
@@ -285,15 +304,15 @@
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 52 },
       "targets": [
         {
-          "expr": "histogram_quantile(0.50, sum by (le) (rate(mcpserver_discovery_latency_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.50, sum by (le, job) (rate(mcpserver_discovery_latency_seconds_bucket{job=~\"$job\"}[5m])))",
           "legendFormat": "p50"
         },
         {
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(mcpserver_discovery_latency_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, job) (rate(mcpserver_discovery_latency_seconds_bucket{job=~\"$job\"}[5m])))",
           "legendFormat": "p95"
         },
         {
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(mcpserver_discovery_latency_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.99, sum by (le, job) (rate(mcpserver_discovery_latency_seconds_bucket{job=~\"$job\"}[5m])))",
           "legendFormat": "p99"
         }
       ],
@@ -312,15 +331,15 @@
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 60 },
       "targets": [
         {
-          "expr": "histogram_quantile(0.50, sum by (le) (rate(mcpserver_multicluster_operation_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.50, sum by (le, job) (rate(mcpserver_multicluster_operation_duration_seconds_bucket{job=~\"$job\"}[5m])))",
           "legendFormat": "p50"
         },
         {
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(mcpserver_multicluster_operation_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, job) (rate(mcpserver_multicluster_operation_duration_seconds_bucket{job=~\"$job\"}[5m])))",
           "legendFormat": "p95"
         },
         {
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(mcpserver_multicluster_operation_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.99, sum by (le, job) (rate(mcpserver_multicluster_operation_duration_seconds_bucket{job=~\"$job\"}[5m])))",
           "legendFormat": "p99"
         }
       ],
@@ -339,8 +358,8 @@
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 60 },
       "targets": [
         {
-          "expr": "sum by (kind) (rate(mcpserver_protocol_errors_total[5m]))",
-          "legendFormat": "{{kind}}"
+          "expr": "sum by (kind, job) (rate(mcpserver_protocol_errors_total{job=~\"$job\"}[5m]))",
+          "legendFormat": "{{job}} - {{kind}}"
         }
       ]
     },
@@ -352,8 +371,8 @@
       "gridPos": {"h": 8, "w": 12, "x": 0, "y": 68},
       "targets": [
         {
-          "expr": "sum by (domain, cluster, status) (rate(mcpserver_exec_fanout_total[5m]))",
-          "legendFormat": "{{domain}} - {{cluster}} - {{status}}"
+          "expr": "sum by (domain, cluster, status, job) (rate(mcpserver_exec_fanout_total{job=~\"$job\"}[5m]))",
+          "legendFormat": "{{job}} - {{domain}} - {{cluster}} - {{status}}"
         }
       ]
     },
@@ -364,15 +383,15 @@
       "gridPos": {"h": 8, "w": 12, "x": 12, "y": 68},
       "targets": [
         {
-          "expr": "histogram_quantile(0.50, sum by (le) (rate(mcpserver_exec_fanout_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.50, sum by (le, job) (rate(mcpserver_exec_fanout_duration_seconds_bucket{job=~\"$job\"}[5m])))",
           "legendFormat": "p50"
         },
         {
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(mcpserver_exec_fanout_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, job) (rate(mcpserver_exec_fanout_duration_seconds_bucket{job=~\"$job\"}[5m])))",
           "legendFormat": "p95"
         },
         {
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(mcpserver_exec_fanout_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.99, sum by (le, job) (rate(mcpserver_exec_fanout_duration_seconds_bucket{job=~\"$job\"}[5m])))",
           "legendFormat": "p99"
         }
       ]
@@ -388,8 +407,8 @@
       "gridPos": {"h": 8, "w": 12, "x": 0, "y": 76},
       "targets": [
         {
-          "expr": "rate(mcpserver_response_write_failures_total[5m])",
-          "legendFormat": "responses lost"
+          "expr": "rate(mcpserver_response_write_failures_total{job=~\"$job\"}[5m])",
+          "legendFormat": "{{job}} - responses lost"
         }
       ]
     }
