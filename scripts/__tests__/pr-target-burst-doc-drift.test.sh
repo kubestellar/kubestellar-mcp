@@ -413,7 +413,7 @@ fi
 # it, a reader re-verifying the first firing's 83-run/15-branch sizing cannot
 # tell the burst continued past 08:04:50Z, exactly the way the 16:12:26Z
 # bound once understated a four-day outage (case 9's rationale).
-REVERIF_HEADING='#### The tracker was collateral-closed twice on Dec 7 and the burst kept running (17:16 UTC re-verification)'
+REVERIF_HEADING='#### The tracker was collateral-closed three times on Dec 7 and the burst kept running (17:16 UTC re-verification)'
 if grep -qF "$REVERIF_HEADING" "$RUNBOOK"; then
   pass "17:16 UTC re-verification heading is intact (slug preserved for cross-links)"
 else
@@ -444,6 +444,12 @@ if grep -qF '12:24:27Z' "$RUNBOOK"; then
 else
   fail "the 12:24:27Z metadata-sweep re-close vanished" \
     "the fifth close's timestamp is what distinguishes it from the 11:22:16Z keyword close; re-verify the issue timeline before dropping it"
+fi
+if grep -qF '17:26:29Z' "$RUNBOOK"; then
+  pass "the connection-triggered sweep close (17:26:29Z) stays recorded"
+else
+  fail "the 17:26:29Z connection-triggered sweep close vanished" \
+    "the sixth close fired on a plain Refs mention with no closing keyword anywhere in the PR body - the evidence that the #1483 writing rule alone cannot prevent this vector; re-verify the issue timeline before dropping it"
 fi
 if grep -qF 'must say `Refs #1472`, never' "$RUNBOOK"; then
   pass "the Refs-not-Closes rule for burst-record PRs stays stated"

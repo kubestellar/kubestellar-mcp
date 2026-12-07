@@ -597,7 +597,7 @@ console at 09:07Z, this repository at 09:42Z - while
 `pull_request`-triggered checks stayed green on the affected heads),
 so response step 2 still applies: no workflow churn.
 
-#### The tracker was collateral-closed twice on Dec 7 and the burst kept running (17:16 UTC re-verification)
+#### The tracker was collateral-closed three times on Dec 7 and the burst kept running (17:16 UTC re-verification)
 
 The burst did not stop at the patrol's first firing. A manual
 re-verification at 2026-12-07T17:16 UTC (the patrol's own
@@ -617,9 +617,10 @@ console-kb 93, homebrew-tap 92, console-marketplace 86, docs 75. The
 classification is unchanged (external, sibling-correlated), so response
 step 2 still applies: no workflow churn.
 
-During that same window the tracker itself was collateral-closed twice
-while the burst was live - the fourth and fifth closes of this tracker
-line, and the first two not caused by a PR-body closing keyword alone:
+During that same window the tracker itself was collateral-closed three
+times while the burst was live - the fourth, fifth and sixth closes of
+this tracker line, and the last two not caused by a PR-body closing
+keyword at all:
 
 - PR [#1474](https://github.com/kubestellar/kubestellar-mcp/pull/1474)
   (the runbook record of the patrol's first firing, merged
@@ -636,6 +637,15 @@ line, and the first two not caused by a PR-body closing keyword alone:
   close vector: the claim metadata can re-close a tracker over an
   explicit reopen. The tracker was reopened at 17:12 UTC with the
   counts above recorded as its dated comment.
+- The sweep struck a third time at 17:26:29Z, one minute after PR
+  #1488 opened with a deliberately non-closing `Refs #1472` reference
+  in its body: GitHub connected the issue to the PR at 17:25:33Z
+  (a plain mention, no closing keyword anywhere in the PR body), and
+  the sweep closed the connected tracker anyway - this close vector
+  fires on the connection itself, so the #1483 writing rule (choose
+  `Refs` over `Closes`) cannot prevent it. The tracker was reopened
+  again at 17:29:55Z. The automation-side fix is an operator/hive
+  configuration change, outside this repository.
 
 The operational consequence, and why the reopens are load-bearing
 rather than housekeeping: the patrol dedups against one **open** issue
@@ -645,9 +655,10 @@ splits the running count record this runbook hands off to #1472 for
 the Dec-7-and-later window. Until a patrol window reports a clean
 pass, this tracker stays open; a PR that lands burst-record
 documentation while the burst is live must say `Refs #1472`, never
-`Closes #1472` (the #1483 convention), and a maintainer seeing the
-metadata sweep close it again should reopen it rather than let the
-patrol orphan the record.
+`Closes #1472` (the #1483 convention, which prevents the keyword
+vector), and a maintainer seeing the metadata sweep close the tracker
+again - with or without a keyword - should reopen it rather than let
+the patrol orphan the record.
 
 #### Triage and response
 
