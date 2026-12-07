@@ -31,7 +31,11 @@
 #     count (82 of 82 runs, zero successes), its last-observed bound
 #     (16:12:26Z), and the crossed escalation criterion with the
 #     arm-cannot-fire constraint, so the record cannot silently regress to
-#     the first-minute framing.
+#     the first-minute framing;
+#   - the Dec 5-7 extension (kubestellar-mcp#1463) must keep its heading
+#     slug, its verified sizing (199 further runs across 33 branches
+#     through 2026-12-07T00:18:59Z), and the patrol first-run note, so the
+#     record cannot regress to treating 16:12:26Z as the end of the burst.
 
 set -euo pipefail
 
@@ -228,6 +232,45 @@ if grep -qF 'PR #1381 merged at' "$RUNBOOK"; then
 else
   fail "the burst-outlived-PR-#1381 fact vanished from the recurrence record" \
     "that fact is what distinguishes an ongoing external outage from a transient that cleared when noticed"
+fi
+
+# Case 10b: the Dec 5-7 extension of the recurrence record keeps its
+# heading slug (cross-referenced from triage step 1's duration sentence)
+# and its verified sizing: 199 further runs across 33 branches through
+# 2026-12-07T00:18:59Z (kubestellar-mcp#1463). Without the extension the
+# record's last-observed bound (16:12:26Z, case 9) reads as the end of
+# the outage, understating a four-day external incident exactly the way
+# the first-minute framing once did (kubestellar-mcp#1405).
+EXTENSION_HEADING='#### The burst did not stop there either (Dec 5-7 extension)'
+if grep -qF "$EXTENSION_HEADING" "$RUNBOOK"; then
+  pass "Dec 5-7 extension heading is intact (slug preserved for cross-links)"
+else
+  fail "Dec 5-7 extension heading not found verbatim" \
+    "the heading was renamed or re-leveled; update the triage-step-1 duration sentence that references the extension"
+fi
+if grep -qF '199 further `startup_failure` runs' "$RUNBOOK"; then
+  pass "extension still carries the verified 199-run count"
+else
+  fail "extension's 199-run count vanished or was rewritten" \
+    "the verified after-bound count is the extension's sizing basis; update it only with re-verified API counts"
+fi
+if grep -qF 'across 33 branches' "$RUNBOOK"; then
+  pass "extension still carries the 33-branch count"
+else
+  fail "extension's 33-branch count vanished" \
+    "the branch count is what distinguishes a multi-day burst from isolated PR events; re-verify before changing it"
+fi
+if grep -qF '2026-12-07T00:18:59Z' "$RUNBOOK"; then
+  pass "extension still pins the 2026-12-07T00:18:59Z last-observed bound"
+else
+  fail "extension's 2026-12-07T00:18:59Z bound vanished" \
+    "the bound (the four runs on telemetry/dashboard-job-scope-1461) is the extension's falsifiable edge; re-verify before changing it"
+fi
+if grep -qF 'first scheduled run is' "$RUNBOOK" && grep -qF '2026-12-07 08:13 UTC' "$RUNBOOK"; then
+  pass "extension still records the patrol's first-run timing and the pre-patrol coverage gap"
+else
+  fail "the patrol first-run / pre-patrol coverage-gap note vanished" \
+    "it is why the extension's counts were found only by running the patrol's query manually; dropping it misreads the patrol as having covered the window"
 fi
 
 # Case 11: the greetings event-type discrimination stays recorded - the
