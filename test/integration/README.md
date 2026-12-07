@@ -26,11 +26,24 @@ Covered packages:
   second apply reports `updated`), then deletes it via
   `kubectl.HandleDeleteResource` and confirms envtest reports `not-found`
   on a second delete.
-- `pkg/mcp/server/workloads` — `get_pods` (`workloads_test.go`): creates a
-  Pod object directly against the envtest API server, then drives the
-  `get_pods` tool handler (via `workloads.Register` +
+- `pkg/mcp/server/workloads` — all seven tools (`workloads_test.go`):
+  `get_pods` creates a Pod object directly against the envtest API server,
+  then drives the tool handler (via `workloads.Register` +
   `handlers.Registry.Find`, exactly as the real MCP protocol server
   dispatches it) and asserts the pod shows up in the tool's output.
+  `TestWorkloadsRemainingTools` dispatches the other six the same way
+  against a seeded Deployment, Service, Event, Node, and the Pod above:
+  `get_deployments`, `get_services` (including the apiserver-defaulted
+  ClusterIP column), `get_nodes` (role label and kubelet version render;
+  the seeded Node is deleted in a `t.Cleanup` so the zero-node assertions
+  in `cluster_test.go` and `upgrades_test.go` stay valid), `get_events`
+  (seeded Event renders with its involved object), `describe_pod` (real
+  `Get` round-trip plus the omitted-namespace-to-`default` arm), and
+  `get_pod_logs` (real-round-trip only — a pod log needs a kubelet, which
+  envtest does not run, and the apiserver answers the log subresource with
+  HTTP 200 and an empty body, so the subtest pins that the request completes
+  without crashing and the tool fabricates no log content; the DoRaw-error
+  arm stays unit-covered by `TestToolGetPodLogs_DoRawError`).
 - `pkg/mcp/server/rbac` — `get_roles`, `get_cluster_roles`,
   `get_role_bindings`, `get_cluster_role_bindings`,
   `analyze_subject_permissions`, `describe_role` (`rbac_test.go`): creates a
