@@ -483,6 +483,15 @@ kubestellar-ops clusters list
 
 # Check cluster health
 kubestellar-ops clusters health
+
+# Ask a natural language question about your clusters (requires ANTHROPIC_API_KEY)
+kubestellar-ops query "show me all pods that are not running"
+
+# Watch OpenShift upgrade with live progress bar
+kubestellar-ops watch-upgrade
+
+# Show version information
+kubestellar-ops version
 ```
 
 ### kubestellar-deploy
