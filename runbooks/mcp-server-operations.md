@@ -1333,6 +1333,72 @@ recalibration of the same event for a sibling repository is
 (closed by
 [PR #818](https://github.com/kubestellar/homebrew-tap/pull/818)).
 
+#### The burst did not stop there either (Dec 5-7 extension)
+
+The 16:12:26Z bound above was the last run observed while writing the
+2026-12-04 record, not the end of the outage. Re-verified 2026-12-07
+~01:55 UTC with this repository's own
+`scripts/startup_failure_patrol.sh list-runs` (76-hour lookback): the
+burst ran on for **three more days**: 199 further `startup_failure` runs
+across 33 branches, 2026-12-04T16:19:48Z through 2026-12-07T00:18:59Z
+(the newest run observed in this repository; every one still carries the
+zero-jobs / 404-logs signature, sampled on the four newest). Per day:
+39 on 2026-12-04 after the bound, 68 on 2026-12-05, 88 on 2026-12-06,
+4 on 2026-12-07. Per workflow: PR Verifier 72, Copilot PR Automation 63,
+AI Fix with Copilot 32, Greetings 32. Still zero `pull_request_target`
+successes in this repository since 2026-12-01T00:50:46Z, and the
+org-wide condition held across all six `kubestellar/*` repositories
+through at least 2026-12-07T01:55:52Z (`Hold Issue Guard` in
+`kubestellar/console`), which pushes the org-wide duration to nearly
+**100 hours** (98.5, measured from the 2026-12-02T23:27:52Z first
+org-wide failure). The classification is unchanged (external,
+sibling-correlated; same-minute correlation still true in every sibling,
+`pull_request`-triggered checks still green on the affected heads, the
+four workflow files still unchanged since `243ff3b`, #1370,
+2026-11-16), so response step 2 still applies: no workflow churn. The
+2026-12-05 recurrence was also recorded live in
+[homebrew-tap issue #867](https://github.com/kubestellar/homebrew-tap/issues/867)
+(the org-wide tracker), and this repository's own burst-tracking issue
+carrying the 2026-12-07 window is
+[#1463](https://github.com/kubestellar/kubestellar-mcp/issues/1463).
+
+The per-branch windows of the extension, all runs `startup_failure`
+(branches with 4 runs are a single PR event's four-workflow set):
+
+| Branch | Runs | Window (UTC) |
+|--------|------|--------------|
+| `telemetry/startup-failure-patrol-1440` (PR #1443) | 22 | 2026-12-06T00:06:23Z..21:13:55Z |
+| `telemetry/response-write-failure-metric-1425` | 14 | 2026-12-05T07:23:14Z..19:45:38Z |
+| `ops/shellcheck-pin-record-guard2` (PR #1460) | 13 | 2026-12-06T16:40:11Z..21:45:56Z |
+| `strategy/changelog-tag-containment-1457` | 8 | 2026-12-06T16:25:13Z..18:36:14Z |
+| `telemetry/active-clusters-discovery-publish-1422` | 8 | 2026-12-05T01:10:12Z..01:51:34Z |
+| `architect/canary-watch-arm-1444` (PR #1445) | 7 | 2026-12-06T01:55:34Z..06:29:33Z |
+| `ops/actionlint-canary-gap-1425` | 7 | 2026-12-05T18:51:56Z..19:04:29Z |
+| `ops/canary-staleness-doc-drift-1432` | 7 | 2026-12-05T13:01:00Z..17:46:25Z |
+| `ops/goreleaser-skip-upload-1414` | 6 | 2026-12-04T22:39:27Z..23:00:04Z |
+| `ops/scrape-down-job-drift-1420` | 6 | 2026-12-05T01:00:27Z..01:04:47Z |
+| `ops/shellcheck-pin-drift-guard` | 6 | 2026-12-06T16:24:41Z..16:32:30Z |
+| `quality/policy-lifecycle-error-arms` | 6 | 2026-12-05T23:10:14Z..23:17:09Z |
+| `scanner/fix-1399-helm-version-timeout` | 6 | 2026-12-04T16:41:09Z..17:04:25Z |
+| `sec/fix-argv-property-tests` | 6 | 2026-12-04T19:13:16Z..19:34:56Z |
+| `sec/g204-exec-site-ledger` | 6 | 2026-12-04T19:43:29Z..20:38:31Z |
+| `ops/pr-target-burst-day-recurrence` (PR #1406) | 3 | 2026-12-04T16:19:48Z..16:20:33Z |
+| 17 further branches (4 runs each, one PR event per branch) | 68 | 2026-12-04T17:53:28Z..2026-12-07T00:18:59Z |
+
+The last line's branches are single PR events (`architect/`,
+`guide/`, `outreach/`, `quality/`, `scanner/`, `strategy/`, `telemetry/`,
+`ci/fix-sc2337-regression` among them), the same four-workflow-per-event
+shape the 2026-12-04 table records; they are grouped because a
+per-branch row each adds no discrimination the count does not.
+
+The patrol landed mid-extension (merged 2026-12-06T21:32:13Z, after that
+day's 08:13 UTC cron slot), so its first scheduled run is
+2026-12-07 08:13 UTC, and every run in this extension table predates the
+patrol's first window and was found only by running the patrol's own
+query manually. That is the coverage gap the patrol closes going
+forward, not a retroactive record: the counts above are the API-verified
+record of what the burst did while no detector existed.
+
 #### Triage and response
 
 1. **Correlate across sibling repositories before changing anything.** The
@@ -1360,7 +1426,10 @@ recalibration of the same event for a sibling repository is
    repositories and was still ongoing (no repository change made anywhere)
    at the time this section was written; the recurrence record above
    extends that lower bound to 16:12:26Z in this repository (82/82 runs)
-   and past 40 hours org-wide, which makes it an incident that outlasts a
+   and past 40 hours org-wide, and the Dec 5-7 extension extends it to
+   2026-12-07T00:18:59Z in this repository (199 further runs after the
+   16:12:26Z bound, 280 in the patrol script's 76-hour window overall) and
+   nearly 100 hours org-wide, which makes it an incident that outlasts a
    normal triage session but is still not evidence of a repo-local fault
    either way, per the same-minute correlation check.
 2. **Verify the burst signature** on the failing runs: zero jobs, zero
