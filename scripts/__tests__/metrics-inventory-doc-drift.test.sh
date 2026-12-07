@@ -6,7 +6,7 @@
 # (kubestellar-mcp#1432, folded telemetry finding).
 #
 # "Using the Metrics Endpoint" -> "What to look for" in
-# runbooks/mcp-server-operations.md is the inventory an on-call responder
+# runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md is the inventory an on-call responder
 # reads after enabling --metrics-addr: the only one of the repository's
 # three metric inventories written for a human mid-incident
 # (docs/slo.md and docs/dashboards/README.md are reference docs). It was
@@ -68,7 +68,7 @@ fail() {
 }
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-RUNBOOK="$ROOT/runbooks/mcp-server-operations.md"
+RUNBOOK="$ROOT/runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md"
 METRICS_GO="$ROOT/pkg/metrics/metrics.go"
 
 if [ ! -f "$RUNBOOK" ]; then
@@ -143,7 +143,7 @@ if [ -z "$missing_from_inventory" ]; then
   pass "every registered mcpserver_* metric has an inventory row"
 else
   fail "registered metrics with no \"What to look for\" row:$missing_from_inventory" \
-    "add an inventory row for each to the 'What to look for' list in runbooks/mcp-server-operations.md (same \`metric{labels}\` — description shape as the existing rows, citing its alert and symptom section), in the same PR that adds the metric to pkg/metrics/metrics.go"
+    "add an inventory row for each to the 'What to look for' list in runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md (same \`metric{labels}\` — description shape as the existing rows, citing its alert and symptom section), in the same PR that adds the metric to pkg/metrics/metrics.go"
 fi
 
 # Case 2: every inventory row names a registered metric (no dead rows).

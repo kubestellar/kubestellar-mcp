@@ -1,7 +1,7 @@
 #!/bin/bash
 # scripts/startup_failure_patrol.sh - the tested half of the scheduled
 # Actions-API patrol for the correlated `pull_request_target`
-# `startup_failure` burst class (runbooks/mcp-server-operations.md,
+# `startup_failure` burst class (runbooks/mcp-server-operations/ci-incidents-and-escalation.md,
 # "Incident class: correlated startup_failure bursts across all
 # pull_request_target workflows", response step 5).
 #
@@ -175,7 +175,7 @@ EOF2
     branch_count="$(printf '%s' "$branch_summary" | grep -c .)"
     printf '\n**%s run(s) across %s branch(es).**\n\n' \
       "$run_count" "$branch_count"
-    printf 'Follow the incident-class section of the MCP Server Operations runbook (https://github.com/%s/blob/main/runbooks/mcp-server-operations.md#incident-class-correlated-startup_failure-bursts-across-all-pull_request_target-workflows): correlate across sibling repositories before changing anything, verify the burst signature, and do not change any `.github/workflows/` file in response to a sibling-correlated burst.\n\n' "$REPOSITORY"
+    printf 'Follow the incident-class section of the MCP Server Operations runbook (https://github.com/%s/blob/main/runbooks/mcp-server-operations/ci-incidents-and-escalation.md#incident-class-correlated-startup_failure-bursts-across-all-pull_request_target-workflows): correlate across sibling repositories before changing anything, verify the burst signature, and do not change any `.github/workflows/` file in response to a sibling-correlated burst.\n\n' "$REPOSITORY"
     printf -- '---\n'
     printf '*This issue was automatically created by the startup-failure patrol workflow.*\n'
     ;;

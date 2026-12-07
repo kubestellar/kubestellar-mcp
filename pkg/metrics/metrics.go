@@ -430,7 +430,7 @@ func RecordExecFanoutDuration(domain ExecFanoutDomain, cluster string, duration 
 // any downstream dependency (this listener has no fixed one to check) - it
 // only confirms the process/listener is alive. It is not a substitute for
 // the tool-level and per-cluster diagnostics in
-// runbooks/mcp-server-operations.md.
+// runbooks/mcp-server-operations/README.md.
 func healthzHandler(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(http.StatusOK)

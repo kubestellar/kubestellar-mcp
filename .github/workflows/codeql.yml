@@ -75,7 +75,7 @@ jobs:
               `- analyze: ${{ needs.analyze.result }}`,
               '',
               'Treat main as unscanned by CodeQL for this window until re-run.',
-              'See runbooks/mcp-server-operations.md "Detecting a Failed Scheduled Workflow" for triage steps.',
+              'See runbooks/mcp-server-operations/ci-incidents-and-escalation.md "Detecting a Failed Scheduled Workflow" for triage steps.',
             ].join('\n');
             try {
               await github.rest.issues.createLabel({
@@ -83,7 +83,7 @@ jobs:
                 repo: context.repo.repo,
                 name: 'codeql-alert',
                 color: 'b60205',
-                description: 'Auto-filed when a scheduled codeql.yml run fails (see runbooks/mcp-server-operations.md)',
+                description: 'Auto-filed when a scheduled codeql.yml run fails (see runbooks/mcp-server-operations/ci-incidents-and-escalation.md)',
               });
             } catch (err) {
               if (err.status !== 422) throw err;

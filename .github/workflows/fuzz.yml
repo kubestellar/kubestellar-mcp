@@ -96,7 +96,7 @@ jobs:
               `- fuzz (matrix): ${{ needs.fuzz.result }}`,
               '',
               'This is the only automated check continuously exercising the fuzz targets (gitops, helm, namespace, sanitize, netguard) against new inputs each week; a silent failure means that regression net is down with no one aware.',
-              'See runbooks/mcp-server-operations.md "Detecting a Failed Scheduled Workflow" for triage steps.',
+              'See runbooks/mcp-server-operations/ci-incidents-and-escalation.md "Detecting a Failed Scheduled Workflow" for triage steps.',
             ].join('\n');
             try {
               await github.rest.issues.createLabel({
@@ -104,7 +104,7 @@ jobs:
                 repo: context.repo.repo,
                 name: 'fuzz-alert',
                 color: 'b60205',
-                description: 'Auto-filed when a scheduled fuzz.yml run fails (see runbooks/mcp-server-operations.md)',
+                description: 'Auto-filed when a scheduled fuzz.yml run fails (see runbooks/mcp-server-operations/ci-incidents-and-escalation.md)',
               });
             } catch (err) {
               if (err.status !== 422) throw err;

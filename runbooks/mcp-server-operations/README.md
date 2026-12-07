@@ -1,0 +1,191 @@
+# MCP Server Operations Runbook
+## Table of Contents
+
+1. [Overview](#overview)
+2. [Starting and Stopping](#starting-and-stopping)
+3. [Cluster Discovery Failures](#cluster-discovery-failures)
+4. [Credential Rotation](#credential-rotation)
+5. [Multi-Cluster Connectivity Loss](#multi-cluster-connectivity-loss)
+6. [Container Health Verification](container-health-metrics-and-telemetry.md#container-health-verification)
+7. [Diagnosing Silent Failures](container-health-metrics-and-telemetry.md#diagnosing-silent-failures)
+8. [Using the Metrics Endpoint](container-health-metrics-and-telemetry.md#using-the-metrics-endpoint)
+9. [Diagnosing High Exec Fan-Out Failure Rate or Latency](container-health-metrics-and-telemetry.md#diagnosing-high-exec-fan-out-failure-rate-or-latency)
+10. [Diagnosing a Scrape Target Outage](container-health-metrics-and-telemetry.md#diagnosing-a-scrape-target-outage)
+11. [Diagnosing High Tool Error Rate or Latency](container-health-metrics-and-telemetry.md#diagnosing-high-tool-error-rate-or-latency)
+12. [Diagnosing High AI Provider Query Error Rate or Latency](container-health-metrics-and-telemetry.md#diagnosing-high-ai-provider-query-error-rate-or-latency)
+13. [Diagnosing High GitOps Sync or Drift-Detection Latency](container-health-metrics-and-telemetry.md#diagnosing-high-gitops-sync-or-drift-detection-latency)
+14. [Diagnosing High GitOps Sync Failure Rate or Multi-Cluster Fan-Out Failures/Latency](container-health-metrics-and-telemetry.md#diagnosing-high-gitops-sync-failure-rate-or-multi-cluster-fan-out-failureslatency)
+15. [Diagnosing Blocked-IP (SSRF Guard) Attempts](networking-and-protocol.md#diagnosing-blocked-ip-ssrf-guard-attempts)
+16. [Diagnosing Protocol Errors (Parse, Unknown Method, Invalid Params)](networking-and-protocol.md#diagnosing-protocol-errors-parse-unknown-method-invalid-params)
+17. [Diagnosing Response Write Failures](networking-and-protocol.md#diagnosing-response-write-failures)
+18. [Detecting a Failed Scheduled Workflow (Security Scans, Stale Triage, Release, Build/Test)](ci-incidents-and-escalation.md#detecting-a-failed-scheduled-workflow-security-scans-stale-triage-release-buildtest)
+19. [Detecting a Broken PR-Gating Check (`pull_request_target` startup_failure)](ci-incidents-and-escalation.md#detecting-a-broken-pr-gating-check-pull_request_target-startup_failure)
+20. [Escalation](ci-incidents-and-escalation.md#escalation)
+21. [Release Rollback](../release-rollback.md) (separate runbook, for a bad automated nightly/weekly release)
+
+---
+## Overview
+
+`kubestellar-ops` runs as a Model Context Protocol (MCP) server over stdio. It receives JSON-RPC requests on stdin and writes responses to stdout. It discovers Kubernetes clusters from the kubeconfig file or environment, and routes diagnostic, RBAC, drift, policy, and workload queries to the appropriate cluster API servers.
+
+**Key binaries:**
+- `kubestellar-ops` — MCP server and CLI diagnostics tool
+- `kubestellar-deploy` — GitOps deployment tool
+
+**Kubeconfig location:** `$KUBECONFIG` or `~/.kube/config` (default)
+
+---
+
+## Starting and Stopping
+
+### Start (Docker)
+
+```bash
+docker run --rm -i \
+  -v "$HOME/.kube:/home/nonroot/.kube:ro" \
+  ghcr.io/kubestellar/kubestellar-mcp:latest
+```
+
+### Start (binary)
+
+```bash
+kubestellar-ops --mcp-server
+```
+
+### Start with explicit kubeconfig
+
+```bash
+kubestellar-ops --mcp-server --kubeconfig /path/to/kubeconfig
+```
+
+### Stop
+
+Send `SIGTERM` or `SIGINT` to the process. The server performs a graceful shutdown:
+
+```bash
+kill -TERM <pid>
+```
+
+In Docker:
+
+```bash
+docker stop <container_id>
+```
+
+---
+
+## Cluster Discovery Failures
+
+**Symptom:** MCP tools return "no clusters found" or "failed to discover clusters".
+
+### Diagnosis steps
+
+1. Verify the kubeconfig is mounted/accessible:
+   ```bash
+   kubestellar-ops clusters list
+   ```
+
+2. Check for expired credentials:
+   ```bash
+   kubectl --context <context-name> get nodes
+   ```
+   If this returns an auth error, credentials need rotation (see [Credential Rotation](#credential-rotation)).
+
+3. Check cluster reachability:
+   ```bash
+   kubestellar-ops clusters health --all-clusters
+   ```
+
+4. Inspect the kubeconfig for correct context names:
+   ```bash
+   kubectl config get-contexts
+   ```
+
+5. Check process logs for a dangling-context warning. A context is silently
+   excluded from discovery (not an error, no metric) when its referenced
+   `Cluster` entry is missing from the kubeconfig — both `kubestellar-ops`
+   (`pkg/cluster/discovery.go`) and `kubestellar-deploy`
+   (`pkg/multicluster/client.go`) log this identically via `klog`:
+   ```
+   skipping context "<context-name>": referenced cluster "<cluster-name>" not found in kubeconfig
+   ```
+   If this appears for a context you expect to see in tool results, the
+   kubeconfig's `clusters:` section is missing or misnames the entry that
+   `contexts:` points to — fix the kubeconfig rather than treating it as a
+   cluster-reachability issue.
+
+### Recovery
+
+- If credentials are expired: follow [Credential Rotation](#credential-rotation).
+- If a cluster API server is unreachable: coordinate with the cluster owner; the MCP server will continue serving other clusters.
+- If kubeconfig is malformed: replace with a valid kubeconfig and restart the server.
+- If a dangling-context warning appears: correct the kubeconfig's `clusters:`/`contexts:` mismatch and restart the server; no partial-outage handling applies since the context was never usable.
+
+---
+
+## Credential Rotation
+
+**When:** Kubeconfig credentials expire or are revoked.
+
+### Steps
+
+1. Obtain new credentials from your cluster provider or identity system.
+
+2. Update the kubeconfig:
+   ```bash
+   # Example: renew a kubeadm token
+   kubeadm token create --print-join-command
+
+   # Example: refresh a cloud provider credential
+   aws eks update-kubeconfig --name <cluster-name> --region <region>
+   gcloud container clusters get-credentials <cluster-name> --region <region>
+   az aks get-credentials --resource-group <rg> --name <cluster-name>
+   ```
+
+3. Verify the new credentials:
+   ```bash
+   kubectl --context <context-name> get nodes
+   ```
+
+4. Restart the MCP server to pick up the updated kubeconfig:
+   ```bash
+   # Docker
+   docker stop <container_id>
+   docker run --rm -i -v "$HOME/.kube:/home/nonroot/.kube:ro" ghcr.io/kubestellar/kubestellar-mcp:latest
+
+   # Binary
+   kill -TERM <pid>
+   kubestellar-ops --mcp-server &
+   ```
+
+---
+
+## Multi-Cluster Connectivity Loss
+
+**Symptom:** Some clusters are unreachable; MCP tools return errors for specific clusters.
+
+> **Note:** `mcpserver_active_clusters` / `MCPServerActiveClustersDroppedToZero` only reflects `kubestellar-deploy`'s reachable-cluster count (see [`docs/slo.md`](../../docs/slo.md) and [`docs/alerts/README.md`](../../docs/alerts/README.md)). For `kubestellar-ops`, use the CLI checks below instead — the metric is never populated for that binary.
+
+### Diagnosis
+
+```bash
+# Check health of all clusters
+kubestellar-ops clusters health --all-clusters
+
+# Check a specific cluster
+kubestellar-ops clusters health --context <context-name>
+```
+
+### Recovery options
+
+| Scenario | Action |
+|----------|--------|
+| Single cluster API server down | Wait for recovery; MCP continues serving other clusters |
+| Network partition | Restore network path between MCP host and cluster API server |
+| Credentials expired for one cluster | Rotate that cluster's credentials (see above) |
+| Kubeconfig context removed | Re-add context to kubeconfig and restart server |
+
+The MCP server is designed to continue serving requests for healthy clusters when some clusters are unavailable. Errors are scoped per-cluster in tool responses.
+
+---
+

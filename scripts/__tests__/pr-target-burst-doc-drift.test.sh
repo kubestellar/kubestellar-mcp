@@ -3,7 +3,7 @@
 #
 # Drift tests for the "Incident class: correlated startup_failure bursts
 # across all pull_request_target workflows" subsection of
-# runbooks/mcp-server-operations.md (added with kubestellar-mcp#1380,
+# runbooks/mcp-server-operations/ci-incidents-and-escalation.md (added with kubestellar-mcp#1380,
 # after the 2026-12-04 burst, and recalibrated to the all-day facts with
 # kubestellar-mcp#1405). The runbook pins several repository-verifiable
 # facts about that class; these tests fail if the repository and the runbook
@@ -57,7 +57,7 @@ fail() {
 }
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-RUNBOOK="$ROOT/runbooks/mcp-server-operations.md"
+RUNBOOK="$ROOT/runbooks/mcp-server-operations/ci-incidents-and-escalation.md"
 CANARY="$ROOT/.github/workflows/alert-canary.yml"
 WORKFLOWS_DIR="$ROOT/.github/workflows"
 
@@ -85,7 +85,7 @@ if [ -z "$missing" ]; then
   pass "all four pinned pull_request_target workflow files exist"
 else
   fail "pinned workflow files missing:$missing" \
-    "update the incident-class subsection of runbooks/mcp-server-operations.md (and this list) to match the repository"
+    "update the incident-class subsection of runbooks/mcp-server-operations/ci-incidents-and-escalation.md (and this list) to match the repository"
 fi
 
 # Case 2: every pinned workflow still triggers on pull_request_target.

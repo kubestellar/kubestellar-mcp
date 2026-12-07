@@ -307,7 +307,7 @@ assert_contains "patrol-body run link" "$output" \
 assert_contains "patrol-body run row branch" "$output" '`branch-a`'
 assert_contains "patrol-body counts" "$output" '**3 run(s) across 2 branch(es).**'
 assert_contains "patrol-body runbook link" "$output" \
-  'runbooks/mcp-server-operations.md#incident-class-correlated-startup_failure-bursts-across-all-pull_request_target-workflows'
+  'runbooks/mcp-server-operations/ci-incidents-and-escalation.md#incident-class-correlated-startup_failure-bursts-across-all-pull_request_target-workflows'
 assert_contains "patrol-body footer" "$output" \
   'automatically created by the startup-failure patrol workflow'
 
