@@ -30,6 +30,25 @@ Overview of MCP tool-dispatch traffic for the metrics defined in
 - `mcpserver_protocol_errors_total` - JSON-RPC protocol errors replied before tool dispatch, by closed `kind` (`parse_error`/`unknown_method`/`invalid_params`/`unknown_tool`); these never reach `mcpserver_tool_calls_total`, so this panel is the only metrics-visible trace of a client that is connected but cannot make a single valid request
 - `mcpserver_response_write_failures_total` - JSON-RPC responses that failed to write to the stdio transport (closed pipe after the client exited, EPIPE), counted by `rpcloop.SendResponse` itself, the single shared write point in both binaries and reachable only because both binaries register SIGPIPE notification while the MCP server runs (on fd 1 the Go runtime would otherwise turn an EPIPE write into a process-killing SIGPIPE before the counter's increment site runs); a broken transport leaves every `mcpserver_tool_*` series reporting success while each response is lost, so this panel is the only metrics-visible trace of a server whose client is gone (issue #1425)
 
+**Scope: the two binaries must be scraped as separate `job`s.** Both
+`kubestellar-ops` and `kubestellar-deploy` record into the same
+`mcpserver_*` series with no binary-distinguishing label, so this
+dashboard's panels select and group by the Prometheus-maintained `job`
+label to keep them apart. The `job` variable's options come from the same
+anchored two-job regex `MCPServerScrapeTargetDown` matches
+(`up{job=~"kubestellar-(ops|deploy)"}`), which is pinned to the
+copy-pasteable `scrape_configs` example in
+[`../alerts/README.md`](../alerts/README.md): configure your Prometheus
+per that example and every panel here renders one series per binary
+(`kubestellar-ops - ...` / `kubestellar-deploy - ...` in the legend);
+scrape both binaries into one job and the panels blend them exactly the
+way the alerts README's scope note warns the alert rules would.
+`scripts/__tests__/dashboard-job-scope-drift.test.sh` fails CI if a panel
+loses its `job` matcher or the variable's regex drifts from the README's
+`job_name` values. The `Active clusters` stat is `kubestellar-deploy`-only
+(see its row above): on a `kubestellar-ops`-only `job` selection it reads
+its zero default, which is a scoping artifact, not a connectivity signal.
+
 Import via Grafana's "Import dashboard" flow (paste JSON or upload the file)
 and select a Prometheus datasource that scrapes the MCP server's `/metrics`
 endpoint.
