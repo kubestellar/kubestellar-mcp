@@ -162,6 +162,17 @@ func TestToolDetectDrift_DriftPresent_MarkdownAndJSON(t *testing.T) {
 				Namespace: "apps",
 				DriftType: gitops.DriftTypeMissing,
 			},
+			{
+				// A resource whose check could not be completed: unknown
+				// state, not drift (kubestellar-mcp#1490). It must count
+				// into neither "missing" nor "modified" and must render
+				// its own summary line.
+				Kind:        "Secret",
+				Name:        "sealed",
+				Namespace:   "apps",
+				DriftType:   gitops.DriftTypeError,
+				Differences: []string{"Error checking resource: forbidden"},
+			},
 		},
 	}
 	deps := &handlers.Deps{
@@ -194,11 +205,14 @@ func TestToolDetectDrift_DriftPresent_MarkdownAndJSON(t *testing.T) {
 		"**Branch:** main",
 		"**Cluster:** member1",
 		"**Manifests Found:** 3",
-		"⚠️ **Drift detected**: 2 resource(s) out of sync",
+		"⚠️ **Drift detected**: 3 resource(s) out of sync",
 		"- Missing from cluster: 1",
 		"- Modified in cluster: 1",
+		"- Check errors (state unknown, not drift): 1",
 		"### 📝 Deployment/web", // modified → 📝
 		"### ❌ Service/web",    // missing → ❌
+		"### ⚠️ Secret/sealed", // error → ⚠️ (unknown state, not drift)
+		"**Type:** error",
 		"**Namespace:** apps",
 		"**Type:** modified",
 		"**Type:** missing",
@@ -242,8 +256,8 @@ func TestToolDetectDrift_DriftPresent_MarkdownAndJSON(t *testing.T) {
 	if !payload.Drifted {
 		t.Fatal("expected drifted=true")
 	}
-	if len(payload.Resources) != 2 {
-		t.Fatalf("expected 2 resources in JSON, got %d", len(payload.Resources))
+	if len(payload.Resources) != 3 {
+		t.Fatalf("expected 3 resources in JSON, got %d", len(payload.Resources))
 	}
 	// First resource: modified deployment with differences
 	r0 := payload.Resources[0]
@@ -267,8 +281,21 @@ func TestToolDetectDrift_DriftPresent_MarkdownAndJSON(t *testing.T) {
 	if r1.Field != "" || len(r1.Differences) != 0 || r1.GitValue != "" || r1.ClusterValue != "" {
 		t.Fatalf("resource[1] should have no field/differences/values, got %#v", r1)
 	}
-	// Summary counts
-	wantSummary := map[string]int{"total": 3, "synced": 1, "drifted": 2, "missing": 1, "modified": 1}
+	// Third resource: error secret - unknown state, not drift
+	// (kubestellar-mcp#1490). It appears in resources with driftType
+	// "error" and carries its Differences, but counts into neither
+	// missing nor modified.
+	r2 := payload.Resources[2]
+	if r2.Kind != "Secret" || r2.Name != "sealed" || r2.Namespace != "apps" || r2.DriftType != "error" {
+		t.Fatalf("resource[2] mismatch: %#v", r2)
+	}
+	if len(r2.Differences) != 1 || !strings.Contains(r2.Differences[0], "Error checking resource:") {
+		t.Fatalf("resource[2].differences = %#v, want the error entry", r2.Differences)
+	}
+	// Summary counts: the error resource counts as drifted (it is in the
+	// drifts slice) but into neither missing nor modified - it has its
+	// own error bucket.
+	wantSummary := map[string]int{"total": 3, "synced": 0, "drifted": 3, "missing": 1, "modified": 1, "error": 1}
 	for k, want := range wantSummary {
 		if payload.Summary[k] != want {
 			t.Fatalf("summary[%q] = %d, want %d", k, payload.Summary[k], want)

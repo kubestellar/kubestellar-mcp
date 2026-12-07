@@ -20,7 +20,7 @@ Overview of MCP tool-dispatch traffic for the metrics defined in
 - `mcpserver_ai_query_errors_total` — AI provider error rate and breakdown by `error_kind`
 - `mcpserver_gitops_sync_total` — GitOps sync resource outcomes by cluster and action
 - `mcpserver_gitops_sync_duration_seconds` — GitOps sync p50/p95/p99 latency
-- `mcpserver_gitops_drift_total` — GitOps drift detections by cluster and drift type
+- `mcpserver_gitops_drift_total` — GitOps drift detections by cluster and drift type (`missing`/`modified` are drift; `error` is a check that could not be completed — unknown state, not drift — recorded distinctly since kubestellar-mcp#1490 and covered by the `MCPServerGitOpsDriftCheckErrors` alert)
 - `mcpserver_gitops_drift_duration_seconds` — GitOps drift-detection p50/p95/p99 latency
 - `mcpserver_multicluster_operation_total` — per-cluster outcomes of multi-cluster fan-out operations (kubestellar-deploy only, see `pkg/multicluster/executor.go`)
 - `mcpserver_multicluster_operation_duration_seconds` — per-cluster multi-cluster fan-out operation p50/p95/p99 latency (kubestellar-deploy only)

@@ -26,6 +26,16 @@ type DriftType string
 const (
 	DriftTypeMissing  DriftType = "missing"  // Resource exists in git but not in cluster
 	DriftTypeModified DriftType = "modified" // Resource differs between git and cluster
+	// DriftTypeError marks a resource whose drift check could not be
+	// completed (API error, RBAC denial, REST-mapper resolution failure).
+	// It is NOT drift: the resource's cluster state is unknown, and
+	// counting it as missing conflates "genuinely absent" with "we could
+	// not look" - the conflation kubestellar-mcp#1490 split out of the
+	// missing value. checkResource already separates the two conditions
+	// (apierrors.IsNotFound returns a genuine-missing result; every other
+	// error returns err), so recording that distinction here is a one-line
+	// change at the arm that drops it.
+	DriftTypeError DriftType = "error"
 )
 
 // DriftResult represents a detected drift
@@ -86,14 +96,20 @@ func (d *DriftDetector) DetectDrift(ctx context.Context, manifests []Manifest, c
 		drift, err := d.checkResource(ctx, manifest, clusterName)
 		if err != nil {
 			klog.ErrorS(err, "gitops drift check failed", "cluster", clusterName, "kind", manifest.Kind, "name", manifest.Metadata.Name)
-			// Record error as a drift
+			// Record the failed check as DriftTypeError, not drift: the
+			// resource's cluster state is unknown (API error, RBAC
+			// denial), so counting it as missing would conflate "genuinely
+			// absent" with "we could not look" in
+			// mcpserver_gitops_drift_total (kubestellar-mcp#1490). The
+			// Differences prose keeps the error for the human-readable
+			// tool response exactly as before.
 			drifts = append(drifts, DriftResult{
 				Cluster:     clusterName,
 				ResourceKey: key,
 				Kind:        manifest.Kind,
 				Namespace:   manifest.GetNamespace(),
 				Name:        manifest.Metadata.Name,
-				DriftType:   DriftTypeMissing,
+				DriftType:   DriftTypeError,
 				Differences: []string{fmt.Sprintf("Error checking resource: %v", err)},
 			})
 			continue

@@ -129,7 +129,12 @@ var (
 	}, []string{"cluster"})
 
 	// GitOpsDriftTotal counts detected GitOps drifts by cluster and drift
-	// type. drift_type is a short, closed enum (missing/modified).
+	// type. drift_type is a short, closed enum (missing/modified/error):
+	// missing and modified are real drift, error is a resource whose check
+	// could not be completed (API error, RBAC denial, mapper failure) -
+	// recorded distinctly since kubestellar-mcp#1490 so an operator can
+	// tell "genuinely absent" from "we could not look", the condition the
+	// MCPServerGitOpsDriftCheckErrors alert fires on.
 	GitOpsDriftTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "mcpserver_gitops_drift_total",
 		Help: "Total number of GitOps drifts detected, by cluster and drift type.",
@@ -474,7 +479,7 @@ func RecordGitOpsSync(cluster string, duration time.Duration, counts map[string]
 
 // RecordGitOpsDrift records the per-type drift counts and total duration of
 // a completed GitOps drift-detection operation. counts keys must be one of
-// the closed DriftType string values (missing/modified); zero-valued or
+// the closed DriftType string values (missing/modified/error); zero-valued or
 // absent types are not recorded.
 func RecordGitOpsDrift(cluster string, duration time.Duration, counts map[string]int) {
 	if cluster == "" {

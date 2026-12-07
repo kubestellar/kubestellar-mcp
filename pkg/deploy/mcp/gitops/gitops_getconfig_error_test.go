@@ -13,8 +13,9 @@ import (
 // branch on handleDetectDrift (tools_gitops.go: `config, err := s.manager.GetConfig(cluster)`).
 // When a caller names a cluster that is not present in the ClientManager's
 // kubeconfig, GetConfig returns an error before any drift work happens, and
-// the handler emits a synthetic DriftResult with DriftType=Missing citing
-// "Failed to get config".
+// the handler emits a synthetic DriftResult with DriftType=Error (unknown
+// state, not missing drift - kubestellar-mcp#1490) citing "Failed to get
+// config".
 func TestHandleDetectDriftReportsGetConfigError(t *testing.T) {
 	setGitOpsTempDir(t)
 	repo := createGitRepo(t, map[string]string{
@@ -36,7 +37,7 @@ func TestHandleDetectDriftReportsGetConfigError(t *testing.T) {
 	assert.Equal(t, 1, result.ClusterCount)
 	require.Len(t, result.Drifts, 1)
 	assert.Equal(t, "ghost", result.Drifts[0].Cluster)
-	assert.Equal(t, upstreamgitops.DriftTypeMissing, result.Drifts[0].DriftType)
+	assert.Equal(t, upstreamgitops.DriftTypeError, result.Drifts[0].DriftType)
 	require.NotEmpty(t, result.Drifts[0].Differences)
 	assert.Contains(t, result.Drifts[0].Differences[0], "Failed to get config")
 }

@@ -452,6 +452,38 @@ func TestRecordGitOpsDriftEmptyClusterNormalizesToNone(t *testing.T) {
 	}
 }
 
+func TestRecordGitOpsDriftErrorKindDistinctSeries(t *testing.T) {
+	// The drift_type="error" value (a check that could not be completed,
+	// kubestellar-mcp#1490) must land on its own series, distinct from
+	// missing: an operator watching the metric tells "we could not look"
+	// from "genuinely absent" by the label value alone.
+	RecordGitOpsDrift("denied-cluster", 3*time.Millisecond, map[string]int{
+		"error":   2,
+		"missing": 1,
+	})
+
+	families := gather(t)
+
+	foundError, foundMissing := false, false
+	for _, m := range families["mcpserver_gitops_drift_total"].GetMetric() {
+		if labelValue(m, "cluster") == "denied-cluster" && labelValue(m, "drift_type") == "error" {
+			foundError = true
+			if m.GetCounter().GetValue() < 2 {
+				t.Errorf("expected error counter >= 2, got %v", m.GetCounter().GetValue())
+			}
+		}
+		if labelValue(m, "cluster") == "denied-cluster" && labelValue(m, "drift_type") == "missing" {
+			foundMissing = true
+		}
+	}
+	if !foundError {
+		t.Fatal("expected mcpserver_gitops_drift_total series for denied-cluster/error")
+	}
+	if !foundMissing {
+		t.Fatal("expected mcpserver_gitops_drift_total series for denied-cluster/missing alongside error")
+	}
+}
+
 func TestRecordGitOpsDriftNoDrifts(t *testing.T) {
 	// Exercise the common "no drift detected" path: an empty counts map
 	// must still record a duration observation with zero counter series

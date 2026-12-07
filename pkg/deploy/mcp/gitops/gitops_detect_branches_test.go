@@ -55,7 +55,9 @@ func TestHandleDetectDriftReportsDetectorFactoryError(t *testing.T) {
 	result := got.(*DriftResult)
 	require.Len(t, result.Drifts, 1)
 	assert.Equal(t, "alpha", result.Drifts[0].Cluster)
-	assert.Equal(t, upstreamgitops.DriftTypeMissing, result.Drifts[0].DriftType)
+	// Detector construction failed before anything was checked: unknown
+	// state, not missing drift (kubestellar-mcp#1490).
+	assert.Equal(t, upstreamgitops.DriftTypeError, result.Drifts[0].DriftType)
 	require.Len(t, result.Drifts[0].Differences, 1)
 	assert.Contains(t, result.Drifts[0].Differences[0], "Failed to create detector")
 	assert.Contains(t, result.Drifts[0].Differences[0], factoryErr.Error())
@@ -84,7 +86,9 @@ func TestHandleDetectDriftReportsDetectDriftError(t *testing.T) {
 	result := got.(*DriftResult)
 	require.Len(t, result.Drifts, 1)
 	assert.Equal(t, "alpha", result.Drifts[0].Cluster)
-	assert.Equal(t, upstreamgitops.DriftTypeMissing, result.Drifts[0].DriftType)
+	// DetectDrift failed for the whole cluster: unknown state, not missing
+	// drift (kubestellar-mcp#1490).
+	assert.Equal(t, upstreamgitops.DriftTypeError, result.Drifts[0].DriftType)
 	require.Len(t, result.Drifts[0].Differences, 1)
 	assert.Contains(t, result.Drifts[0].Differences[0], "Failed to detect drift")
 	assert.Contains(t, result.Drifts[0].Differences[0], detectErr.Error())

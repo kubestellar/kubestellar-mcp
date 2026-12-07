@@ -228,7 +228,7 @@ func TestToolDetectDrift(t *testing.T) {
 		if len(payload.Resources) != 0 {
 			t.Fatalf("expected no resources, got %#v", payload.Resources)
 		}
-		wantSummary := map[string]int{"total": 2, "synced": 2, "drifted": 0, "missing": 0, "modified": 0}
+		wantSummary := map[string]int{"total": 2, "synced": 2, "drifted": 0, "missing": 0, "modified": 0, "error": 0}
 		for key, want := range wantSummary {
 			if payload.Summary[key] != want {
 				t.Fatalf("summary[%q] = %d, want %d", key, payload.Summary[key], want)

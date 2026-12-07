@@ -111,6 +111,7 @@ func toolDetectDrift(ctx context.Context, d *handlers.Deps, args map[string]inte
 				"drifted":  0,
 				"missing":  0,
 				"modified": 0,
+				"error":    0,
 			},
 		}
 		jsonBytes, _ := json.MarshalIndent(result, "", "  ")
@@ -121,15 +122,21 @@ func toolDetectDrift(ctx context.Context, d *handlers.Deps, args map[string]inte
 		return sb.String(), false
 	}
 
-	// Count by drift type
+	// Count by drift type. error counts resources whose check could not be
+	// completed (API error, RBAC denial) - unknown state, not drift - so it
+	// is surfaced as its own summary line instead of being counted as
+	// missing (kubestellar-mcp#1490).
 	missing := 0
 	modified := 0
+	checkErrors := 0
 	for _, d := range drifts {
 		switch d.DriftType {
 		case gitops.DriftTypeMissing:
 			missing++
 		case gitops.DriftTypeModified:
 			modified++
+		case gitops.DriftTypeError:
+			checkErrors++
 		}
 	}
 
@@ -137,6 +144,7 @@ func toolDetectDrift(ctx context.Context, d *handlers.Deps, args map[string]inte
 	sb.WriteString("## Summary\n\n")
 	_, _ = fmt.Fprintf(&sb, "- Missing from cluster: %d\n", missing)
 	_, _ = fmt.Fprintf(&sb, "- Modified in cluster: %d\n", modified)
+	_, _ = fmt.Fprintf(&sb, "- Check errors (state unknown, not drift): %d\n", checkErrors)
 	sb.WriteString("\n## Details\n\n")
 
 	// Build JSON resources array
@@ -146,6 +154,12 @@ func toolDetectDrift(ctx context.Context, d *handlers.Deps, args map[string]inte
 		icon := "📝"
 		if d.DriftType == gitops.DriftTypeMissing {
 			icon = "❌"
+		}
+		if d.DriftType == gitops.DriftTypeError {
+			// Unknown state, not drift: a distinct icon so a check that
+			// could not be completed (kubestellar-mcp#1490) reads
+			// differently from both real drift kinds in the details list.
+			icon = "⚠️"
 		}
 
 		_, _ = fmt.Fprintf(&sb, "### %s %s/%s\n", icon, d.Kind, d.Name)
@@ -192,6 +206,7 @@ func toolDetectDrift(ctx context.Context, d *handlers.Deps, args map[string]inte
 			"drifted":  len(drifts),
 			"missing":  missing,
 			"modified": modified,
+			"error":    checkErrors,
 		},
 	}
 	jsonBytes, _ := json.MarshalIndent(result, "", "  ")
