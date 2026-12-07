@@ -1,5 +1,6 @@
 # Canary for the scheduled-run failure alerting in build-test.yml,
-# release.yml, fuzz.yml, codeql.yml, scorecard.yml, and stale.yml. Those `notify` jobs' github-script steps are themselves
+# release.yml, fuzz.yml, codeql.yml, scorecard.yml, stale.yml, and
+# actionlint.yml. Those `notify` jobs' github-script steps are themselves
 # unmonitored — if the script errors (bad token scope, GitHub API change,
 # a typo in a future edit) the notify job can fail silently and the
 # alert-on-failure safety net goes dark with no one aware. This independently
@@ -32,12 +33,13 @@ jobs:
           # Expected hours between scheduled runs of each watched workflow,
           # read from that workflow's own `schedule:` cron: build-test.yml,
           # release.yml and stale.yml are daily (24h); fuzz.yml (Sun 07:00),
-          # codeql.yml (Mon 04:00) and scorecard.yml (Mon 06:00) are weekly
-          # (168h). Keep this table in sync with the workflows' crons.
+          # codeql.yml (Mon 04:00), scorecard.yml (Mon 06:00) and
+          # actionlint.yml (Mon 12:00) are weekly (168h). Keep this table
+          # in sync with the workflows' crons.
           GRACE=36
           FAILED=""
           STALE=""
-          WATCHED="build-test.yml:24 release.yml:24 fuzz.yml:168 codeql.yml:168 scorecard.yml:168 stale.yml:24"
+          WATCHED="build-test.yml:24 release.yml:24 fuzz.yml:168 codeql.yml:168 scorecard.yml:168 stale.yml:24 actionlint.yml:168"
           for entry in $WATCHED; do
             WORKFLOW="${entry%%:*}"
             PERIOD="${entry##*:}"
