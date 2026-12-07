@@ -82,13 +82,29 @@ func (e *Executor) executeSingle(ctx context.Context, clusterName string, fn Exe
 	client, err := e.manager.GetClient(clusterName)
 	if err != nil {
 		klog.ErrorS(err, "multicluster operation failed to get client", "cluster", clusterName)
+		// Recorded exactly as executeAcrossClusters' GetClient arm does
+		// (kubestellar-mcp#1467): a single-cluster session whose named
+		// cluster fails to resolve (credentials expired, context removed,
+		// unreachable) otherwise produces zero
+		// mcpserver_multicluster_operation_total series while every one of
+		// its operations fails - invisible to the SLO 7 SLI and to
+		// MCPServerHighMulticlusterOperationFailureRate by construction.
+		metrics.RecordMulticlusterOperation(clusterName, err)
 		return []ClusterResult{{
 			Cluster: clusterName,
 			Error:   err.Error(),
 		}}, nil
 	}
 
+	start := time.Now()
 	result, err := fn(ctx, client, clusterName)
+	// Mirrors executeAcrossClusters' fn arm (kubestellar-mcp#1467): the
+	// duration and outcome of the single-cluster operation land on the same
+	// mcpserver_multicluster_operation_* series the fan-out legs record, so
+	// a session pinned to one cluster contributes to the SLO 7 SLI instead
+	// of disappearing from its numerator and denominator alike.
+	metrics.RecordMulticlusterOperationDuration(clusterName, time.Since(start))
+	metrics.RecordMulticlusterOperation(clusterName, err)
 	if err != nil {
 		klog.ErrorS(err, "multicluster operation failed", "cluster", clusterName)
 		return []ClusterResult{{

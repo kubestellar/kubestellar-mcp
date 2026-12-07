@@ -385,6 +385,108 @@ func TestExecutorExecuteSingleUpdatesActiveClusters(t *testing.T) {
 	}
 }
 
+// TestExecutorExecuteSingleRecordsPerClusterMetrics guards the operation
+// half of the single-cluster leg (#1467): executeSingle must record the
+// per-cluster outcome into mcpserver_multicluster_operation_total exactly
+// as executeAcrossClusters does, on all three arms (fn success, fn error,
+// GetClient error). Until it did, a session pinned to one cluster (e.g.
+// list_cluster_capabilities with cluster set) contributed nothing to the
+// SLO 7 SLI - a single-cluster GetClient failure (the credentials-expired /
+// context-removed shape) produced zero status="error" series, and a
+// single-cluster fn failure was invisible to
+// MCPServerHighMulticlusterOperationFailureRate by construction.
+func TestExecutorExecuteSingleRecordsPerClusterMetrics(t *testing.T) {
+	manager := newTestManager(t, []string{"alpha", "beta"})
+	executor := NewExecutor(manager)
+
+	before := map[string]float64{
+		"alpha-success": testutil.ToFloat64(metrics.MulticlusterOperationTotal.WithLabelValues("alpha", "success")),
+		"alpha-error":   testutil.ToFloat64(metrics.MulticlusterOperationTotal.WithLabelValues("alpha", "error")),
+		"beta-error":    testutil.ToFloat64(metrics.MulticlusterOperationTotal.WithLabelValues("beta", "error")),
+	}
+
+	// Arm 1: fn success on a resolvable cluster.
+	if _, err := executor.Execute(context.Background(), "alpha", func(ctx context.Context, client *kubernetes.Clientset, clusterName string) (interface{}, error) {
+		return "ok", nil
+	}); err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if got := testutil.ToFloat64(metrics.MulticlusterOperationTotal.WithLabelValues("alpha", "success")); got != before["alpha-success"]+1 {
+		t.Errorf("alpha success count = %v after single-cluster Execute, want %v", got, before["alpha-success"]+1)
+	}
+
+	// Arm 2: fn error on a resolvable cluster.
+	if _, err := executor.Execute(context.Background(), "alpha", func(ctx context.Context, client *kubernetes.Clientset, clusterName string) (interface{}, error) {
+		return nil, errors.New("boom")
+	}); err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if got := testutil.ToFloat64(metrics.MulticlusterOperationTotal.WithLabelValues("alpha", "error")); got != before["alpha-error"]+1 {
+		t.Errorf("alpha error count = %v after single-cluster fn failure, want %v", got, before["alpha-error"]+1)
+	}
+
+	// Arm 3: GetClient failure on an unresolvable cluster (no client, no
+	// kubeconfig on disk), mirroring the fan-out suite's
+	// TestExecutorExecuteAllRecordsPerClusterMetrics gamma arm.
+	noClientManager := &ClientManager{
+		clients:    map[string]*kubernetes.Clientset{},
+		kubeconfig: "/does/not/exist",
+	}
+	if _, err := NewExecutor(noClientManager).Execute(context.Background(), "beta", func(ctx context.Context, client *kubernetes.Clientset, clusterName string) (interface{}, error) {
+		t.Fatal("fn should not run when GetClient fails")
+		return nil, nil
+	}); err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if got := testutil.ToFloat64(metrics.MulticlusterOperationTotal.WithLabelValues("beta", "error")); got != before["beta-error"]+1 {
+		t.Errorf("beta (GetClient failure) error count = %v, want %v", got, before["beta-error"]+1)
+	}
+}
+
+// TestExecutorExecuteSingleRecordsPerClusterDuration guards the latency
+// half of the single-cluster leg (#1467): executeSingle must observe
+// mcpserver_multicluster_operation_duration_seconds for the fn arm (the
+// operation itself), mirroring the fan-out suite's
+// TestExecutorExecuteAllRecordsPerClusterDuration, so
+// MCPServerHighMulticlusterOperationLatencyP95 sees single-cluster traffic
+// too. The GetClient-failure arm records no duration, matching the fan-out
+// leg's GetClient arm.
+func TestExecutorExecuteSingleRecordsPerClusterDuration(t *testing.T) {
+	manager := newTestManager(t, []string{"dur-single"})
+	executor := NewExecutor(manager)
+
+	count := func() uint64 {
+		families, err := metrics.Registry.Gather()
+		if err != nil {
+			t.Fatalf("Gather() error = %v", err)
+		}
+		for _, f := range families {
+			if f.GetName() != "mcpserver_multicluster_operation_duration_seconds" {
+				continue
+			}
+			for _, m := range f.GetMetric() {
+				for _, l := range m.GetLabel() {
+					if l.GetName() == "cluster" && l.GetValue() == "dur-single" {
+						return m.GetHistogram().GetSampleCount()
+					}
+				}
+			}
+		}
+		return 0
+	}
+	before := count()
+
+	if _, err := executor.Execute(context.Background(), "dur-single", func(ctx context.Context, client *kubernetes.Clientset, clusterName string) (interface{}, error) {
+		return "ok", nil
+	}); err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+
+	if got := count(); got != before+1 {
+		t.Errorf("duration sample count = %v after single-cluster Execute, want %v", got, before+1)
+	}
+}
+
 // TestExecutorExecuteOnSelectedPublishesEmptyKubeconfigAsZero covers the
 // empty-rawConfig arm of the explicit-cluster publication point: a manager
 // whose kubeconfig loaded but contains no contexts (an empty or fully
