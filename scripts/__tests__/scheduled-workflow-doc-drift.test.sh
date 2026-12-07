@@ -4,8 +4,9 @@
 # Drift test pinning the repository's scheduled-workflow set to the
 # "Detecting a Failed Scheduled Workflow" section of
 # runbooks/mcp-server-operations/ci-incidents-and-escalation.md (filed as kubestellar-mcp#1425, folded
-# there; see the [operations] "actionlint.yml is the seventh scheduled
-# workflow" finding in that issue's comments).
+# there, re-filed into the closed #1432's comments, and now tracked by
+# kubestellar-mcp#1484 after both earlier trackers were closed by other
+# PRs' closing keywords while this half stayed open).
 #
 # Every workflow with a `schedule:` trigger is an unattended run that can
 # fail or stop with no symptom surfaced. The runbook section is the map an
@@ -29,11 +30,11 @@
 #   3. every scheduled workflow either has a notify job or is documented as
 #      not auto-alerted in the runbook intro - a scheduled workflow with no
 #      notify job, no canary watch, and no doc saying so is the exact
-#      silent-failure configuration #1425 filed;
+#      silent-failure configuration the #1425/#1484 chain filed;
 #   4. alert-canary.yml's watched list names only workflows that actually
 #      exist and trigger on schedule (a canary entry for a workflow with no
 #      schedule: never matches a scheduled run and always reports missing);
-#   5. while #1425's workflow half is open, actionlint.yml still lacks a
+#   5. while #1484's workflow half is open, actionlint.yml still lacks a
 #      notify job and is still absent from the canary's watched set, and
 #      the runbook still documents it as not auto-alerted - flipped in the
 #      same PR that lands the workflow half, the same open-gap pin-then-flip
@@ -166,7 +167,7 @@ fi
 # Case 3: every scheduled workflow either has a notify job (its scheduled
 # failures are auto-alerted) or is documented as not auto-alerted in the
 # section intro. A scheduled workflow with no notify job and no such doc is
-# exactly the silent-failure configuration #1425 filed. The doc check is
+# exactly the silent-failure configuration the #1425/#1484 chain filed. The doc check is
 # per-workflow and positional: the workflow must be named in backticks as
 # the SUBJECT of a "not auto-alerted" clause ("`<workflow>` ... is ...
 # not auto-alerted"), not merely mentioned near the phrase - the actionlint
@@ -205,7 +206,7 @@ if [ -z "$undocumented" ]; then
   pass "every scheduled workflow is auto-alerted or documented as not auto-alerted"
 else
   fail "scheduled workflows with no notify job and no not-auto-alerted doc:$undocumented" \
-    "add a notify job (see #1425's replacement text), or document the workflow as not auto-alerted in the section intro, in the same PR"
+    "add a notify job (see #1484's replacement text), or document the workflow as not auto-alerted in the section intro, in the same PR"
 fi
 
 # Case 4: every workflow the canary watches exists and triggers on
@@ -269,28 +270,61 @@ else
     "add the workflow to alert-canary.yml's watched list, PINNED_WATCHED in alert-canary-staleness-doc-drift.test.sh, and the runbook's item 8 paragraph, all in the same PR (issue #1444)"
 fi
 
-# Case 5: while #1425's workflow half is open, the runbook's not-auto-alerted
+# Case 5: while #1484's workflow half is open, the runbook's not-auto-alerted
 # doc for actionlint.yml stays accurate - the workflow still lacks a notify
 # job and the canary still does not watch it. Flip both directions of this
 # case in the same PR that lands the workflow half (its replacement text is
-# in #1425), and drop the intro's "not auto-alerted" phrasing there too.
+# in #1484), and drop the intro's "not auto-alerted" phrasing there too.
 if ! grep -qE '^  notify:' "$WORKFLOWS_DIR/actionlint.yml"; then
-  pass "actionlint.yml still lacks a notify job, as the runbook's not-auto-alerted doc states (#1425 open)"
+  pass "actionlint.yml still lacks a notify job, as the runbook's not-auto-alerted doc states (#1484 open)"
 else
   fail "actionlint.yml now has a notify job" \
-    "the runbook intro's and safeguard 10's not-auto-alerted wording is stale; flip this pin and update the runbook in the same PR (#1425)"
+    "the runbook intro's and safeguard 10's not-auto-alerted wording is stale; flip this pin and update the runbook in the same PR (#1484)"
 fi
 if ! grep -q 'actionlint.yml' <<< "$canary_watched"; then
-  pass "alert-canary.yml still does not watch actionlint.yml, as the runbook's not-auto-alerted doc states (#1425 open)"
+  pass "alert-canary.yml still does not watch actionlint.yml, as the runbook's not-auto-alerted doc states (#1484 open)"
 else
   fail "alert-canary.yml now watches actionlint.yml" \
-    "the runbook intro's and safeguard 10's not-auto-alerted wording is stale; flip this pin and update the runbook in the same PR (#1425)"
+    "the runbook intro's and safeguard 10's not-auto-alerted wording is stale; flip this pin and update the runbook in the same PR (#1484)"
 fi
 if grep -qF 'actionlint.yml' <<< "$intro" && grep -qF 'not auto-alerted' <<< "$intro"; then
   pass "runbook intro still documents actionlint.yml as not auto-alerted"
 else
   fail "runbook intro no longer documents actionlint.yml as not auto-alerted" \
-    "either actionlint.yml gained coverage (update this pin and the intro together per #1425) or the doc was dropped without the coverage landing"
+    "either actionlint.yml gained coverage (update this pin and the intro together per #1484) or the doc was dropped without the coverage landing"
+fi
+
+# Case 6: no unqualified live-tracker citation of the keyword-closed #1425
+# or #1432 remains in this test's section of the runbook. #1425 was closed
+# by PR #1426's `Closes #1425` keyword and #1432 by PR #1445's `Closes
+# #1432`, both while the actionlint workflow half folded into them was
+# still open, so any citation that reads as "the open gap lives in #1425 /
+# #1432" sends a reader to a closed issue for a live gap - the exact
+# dead-tracker state case 5 pins the gap against. The live tracker is
+# kubestellar-mcp#1484. A citation of either closed issue is qualified
+# when the same line names the closure or the supersession
+# ("keyword-closed", "closed", "closing keywords") or
+# states the landed fact in past tense ("landed", "as merged") - #1432's
+# staleness replacement legitimately stays cited as the thing that landed,
+# which is history, not a live-tracker claim. Every #1425- or
+# #1432-bearing line in the section must carry one of those markers.
+bad_dead_citations=""
+while IFS= read -r line; do
+  case "$line" in
+    *keyword-closed*|*closed*|*"closing keywords"*|*landed*|*"as merged"*|*"Closes #1425"*|*"Closes #1432"*)
+      continue
+      ;;
+    *"#1425"*|*"#1432"*)
+      bad_dead_citations="$bad_dead_citations
+$line"
+      ;;
+  esac
+done < <(grep -n '#14\(25\|32\)' <<< "$section" || true)
+if [ -z "$bad_dead_citations" ]; then
+  pass "no unqualified live-tracker citation of the closed #1425 or #1432 remains"
+else
+  fail "unqualified #1425/#1432 citations that read as a live tracker" \
+    "#1425 was keyword-closed by PR #1426 and #1432 by PR #1445 while the actionlint workflow half was open; cite kubestellar-mcp#1484 as the live tracker, or qualify the closed-issue mention. Unqualified lines:$bad_dead_citations"
 fi
 
 echo ""
