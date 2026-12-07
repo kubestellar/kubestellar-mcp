@@ -95,10 +95,17 @@ func TestWorkloadsGetPods(t *testing.T) {
 // a Deployment's full metadata) and the real Get for describe_pod, including
 // the namespace-empty-to-"default" defaulting the tool schema advertises.
 //
-// get_pod_logs is asserted only on its error contract: a pod log requires a
-// kubelet, which envtest does not run (the same reason app_test.go leaves
-// get_app_logs out), so the real DoRaw round-trip returns an apiserver error
-// the tool must surface rather than swallow.
+// get_pod_logs is asserted only on its real-round-trip contract: a pod log
+// requires a kubelet, which envtest does not run (the same reason app_test.go
+// leaves get_app_logs out). Empirically the envtest apiserver answers the log
+// subresource for a scheduled single-container pod with HTTP 200 and an empty
+// body (there is no kubelet behind the node to proxy to), so the tool returns
+// IsError=false with empty output — NOT the apiserver error the first version
+// of this test assumed. The subtest pins that observed behavior: the request
+// completes without crashing and the tool fabricates no log content. The
+// DoRaw-error arm ("Failed to get logs") stays unit-covered by
+// TestToolGetPodLogs_DoRawError in workloads_branches_test.go, which reaches
+// it through the fake clientset's pod-expansion reactor.
 func TestWorkloadsRemainingTools(t *testing.T) {
 	ctx := context.Background()
 
@@ -359,23 +366,37 @@ func TestWorkloadsRemainingTools(t *testing.T) {
 		}
 	})
 
-	t.Run("get_pod_logs surfaces the real apiserver error", func(t *testing.T) {
+	t.Run("get_pod_logs round-trips against the real apiserver", func(t *testing.T) {
 		handler := reg.Find("get_pod_logs")
 		if handler == nil {
 			t.Fatal("get_pod_logs tool not found in registry after workloads.Register")
 		}
-		// envtest runs no kubelet, so the log request fails server-side;
-		// the contract under test is that the tool surfaces that failure
-		// via DoRaw's error rather than swallowing it or crashing.
+		// envtest runs no kubelet. The observed apiserver behavior for the
+		// log subresource of a scheduled single-container pod is HTTP 200
+		// with an empty body (nothing is proxied to a node), so the tool
+		// returns IsError=false with no content — the first version of
+		// this subtest assumed an apiserver error and failed on exactly
+		// that. What this pins instead: the real DoRaw round-trip
+		// completes without crashing, and when it succeeds the tool
+		// fabricates no log lines. If a future envtest or apiserver
+		// change makes the request fail server-side, the error contract
+		// (output carries "Failed to get logs") is asserted by
+		// TestToolGetPodLogs_DoRawError against the fake clientset.
 		output, isError := handler(ctx, deps, map[string]interface{}{
 			"namespace": namespace,
 			"name":      podName,
 		})
-		if !isError {
-			t.Fatalf("get_pod_logs should have surfaced the no-kubelet log error: %s", output)
+		if isError {
+			// Not the observed envtest behavior; if this fires, the
+			// apiserver changed to fail the subresource and the error
+			// contract is now live here — assert it, do not ignore it.
+			if !strings.Contains(output, "Failed to get logs") {
+				t.Fatalf("get_pod_logs returned an error result without the log-failure prefix: %s", output)
+			}
+			return
 		}
-		if !strings.Contains(output, "Failed to get logs") {
-			t.Fatalf("get_pod_logs did not surface the log failure: %s", output)
+		if strings.TrimSpace(output) != "" {
+			t.Fatalf("get_pod_logs returned log content from a pod no kubelet runs (no log lines can exist): %q", output)
 		}
 	})
 }

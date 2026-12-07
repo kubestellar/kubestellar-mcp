@@ -39,9 +39,11 @@ Covered packages:
   in `cluster_test.go` and `upgrades_test.go` stay valid), `get_events`
   (seeded Event renders with its involved object), `describe_pod` (real
   `Get` round-trip plus the omitted-namespace-to-`default` arm), and
-  `get_pod_logs` (error-contract only — a pod log needs a kubelet, which
-  envtest does not run, so the tool must surface the apiserver's genuine
-  failure rather than swallow it).
+  `get_pod_logs` (real-round-trip only — a pod log needs a kubelet, which
+  envtest does not run, and the apiserver answers the log subresource with
+  HTTP 200 and an empty body, so the subtest pins that the request completes
+  without crashing and the tool fabricates no log content; the DoRaw-error
+  arm stays unit-covered by `TestToolGetPodLogs_DoRawError`).
 - `pkg/mcp/server/rbac` — `get_roles`, `get_cluster_roles`,
   `get_role_bindings`, `get_cluster_role_bindings`,
   `analyze_subject_permissions`, `describe_role` (`rbac_test.go`): creates a
