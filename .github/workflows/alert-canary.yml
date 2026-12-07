@@ -48,7 +48,7 @@ jobs:
             exit 0
           fi
           TITLE="Alert canary: notify job failing on$FAILED"
-          BODY="The \`notify\` job itself (not the build/release job it watches) failed on the most recent scheduled run of:$FAILED. This means the scheduled-run failure alert for that workflow may no longer fire. See runbooks/mcp-server-operations.md \"Detecting a Failed Scheduled Workflow\" and check the notify job's logs at https://github.com/$REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+          BODY="The \`notify\` job itself (not the build/release job it watches) failed on the most recent scheduled run of:$FAILED. This means the scheduled-run failure alert for that workflow may no longer fire. See runbooks/mcp-server-operations/ci-incidents-and-escalation.md \"Detecting a Failed Scheduled Workflow\" and check the notify job's logs at https://github.com/$REPOSITORY/actions/runs/$GITHUB_RUN_ID."
           EXISTING=$(gh issue list --repo "$REPOSITORY" --state open \
             --label alert-canary --json number,title \
             | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .number' | head -n1)
@@ -56,7 +56,7 @@ jobs:
             gh issue comment "$EXISTING" --repo "$REPOSITORY" --body "$BODY"
           else
             gh label create alert-canary --repo "$REPOSITORY" \
-              --description "Auto-filed when a notify job's own alert step fails (see runbooks/mcp-server-operations.md)" \
+              --description "Auto-filed when a notify job's own alert step fails (see runbooks/mcp-server-operations/ci-incidents-and-escalation.md)" \
               --color b60205 2>/dev/null || true
             gh issue create --repo "$REPOSITORY" --title "$TITLE" \
               --label alert-canary --body "$BODY"

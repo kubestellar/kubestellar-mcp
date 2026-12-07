@@ -69,7 +69,7 @@ fail() {
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 WF="$ROOT/.github/workflows/shellcheck.yml"
 MAKEFILE="$ROOT/Makefile"
-RUNBOOK="$ROOT/runbooks/mcp-server-operations.md"
+RUNBOOK="$ROOT/runbooks/mcp-server-operations/ci-incidents-and-escalation.md"
 
 if [ ! -f "$WF" ]; then
   echo "shellcheck-pin-doc-drift.test.sh: workflow not found at $WF" >&2

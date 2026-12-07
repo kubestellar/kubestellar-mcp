@@ -2,7 +2,7 @@
 # scripts/__tests__/alert-canary-staleness-doc-drift.test.sh
 #
 # Drift tests for the alert-canary.yml gaps documented in
-# runbooks/mcp-server-operations.md's "Detecting a Failed Scheduled
+# runbooks/mcp-server-operations/ci-incidents-and-escalation.md's "Detecting a Failed Scheduled
 # Workflow" item 8 (kubestellar-mcp#1432). The canary as merged checks only
 # the conclusion of the newest scheduled run's notify job, so two failure
 # modes are invisible to it: a watched workflow that stops triggering
@@ -49,7 +49,7 @@ fail() {
 }
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-RUNBOOK="$ROOT/runbooks/mcp-server-operations.md"
+RUNBOOK="$ROOT/runbooks/mcp-server-operations/ci-incidents-and-escalation.md"
 CANARY="$ROOT/.github/workflows/alert-canary.yml"
 FUZZ_WF="$ROOT/.github/workflows/fuzz.yml"
 

@@ -40,7 +40,7 @@ spec:
             description: >-
               Tool-call error rate has been above 5% for 1h, which exceeds
               the SLO 1 30-day error budget in docs/slo.md. Follow
-              runbooks/mcp-server-operations.md#diagnosing-high-tool-error-rate-or-latency
+              runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md#diagnosing-high-tool-error-rate-or-latency
               to isolate the affected tool/cluster.
 
         - alert: MCPServerCriticalToolErrorRate
@@ -57,7 +57,7 @@ spec:
             description: >-
               Tool-call error rate has been above 10% for 15m, which
               exceeds the SLO 1 7-day floor in docs/slo.md. Follow
-              runbooks/mcp-server-operations.md#diagnosing-silent-failures.
+              runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md#diagnosing-silent-failures.
 
         # General tool-latency proxy (not a direct SLO 2 measurement — see
         # docs/slo.md "Note on mcpserver_tool_duration_seconds vs. SLO 2").
@@ -76,7 +76,7 @@ spec:
               reference threshold — this metric does not isolate
               discovery/handshake latency, so treat this as a general
               latency signal, not a direct SLO 2 breach. Follow
-              runbooks/mcp-server-operations.md#diagnosing-high-tool-error-rate-or-latency
+              runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md#diagnosing-high-tool-error-rate-or-latency
               to check for cluster API server slowness or connectivity
               issues.
 
@@ -98,7 +98,7 @@ spec:
               p95 time from 'initialize' receipt to first 'tools/list'
               response has exceeded 2s for 15m, breaching the SLO 2 p95
               target in ../slo.md. Follow
-              runbooks/mcp-server-operations.md#diagnosing-high-tool-error-rate-or-latency
+              runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md#diagnosing-high-tool-error-rate-or-latency
               to check for cluster API server slowness or connectivity
               issues during the handshake.
 
@@ -125,7 +125,7 @@ spec:
             description: >-
               AI provider query error rate has been above 5% for 1h, which
               exceeds the SLO 5 30-day error budget in ../slo.md. See
-              runbooks/mcp-server-operations.md#diagnosing-high-ai-provider-query-error-rate-or-latency
+              runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md#diagnosing-high-ai-provider-query-error-rate-or-latency
               to inspect mcpserver_ai_query_errors_total{provider,error_kind}
               and isolate the affected provider/error kind.
 
@@ -146,7 +146,7 @@ spec:
               queries still succeed (no signal from
               MCPServerHighAIQueryErrorRate). Compare against SLO 5 in
               ../slo.md and follow
-              runbooks/mcp-server-operations.md#diagnosing-high-ai-provider-query-error-rate-or-latency
+              runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md#diagnosing-high-ai-provider-query-error-rate-or-latency
               to inspect mcpserver_ai_query_duration_seconds{provider}
               and isolate the affected provider.
 
@@ -175,7 +175,7 @@ spec:
               MCPServerHighGitOpsSyncFailureRate). Inspect
               mcpserver_gitops_sync_duration_seconds{cluster} to isolate
               the affected cluster; see
-              runbooks/mcp-server-operations.md#diagnosing-high-gitops-sync-or-drift-detection-latency.
+              runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md#diagnosing-high-gitops-sync-or-drift-detection-latency.
               Do not apply this rule to a kubestellar-ops target - that
               binary never calls the GitOps Syncer.
 
@@ -203,7 +203,7 @@ spec:
               API server. Inspect
               mcpserver_gitops_drift_duration_seconds{cluster} to isolate
               the affected cluster; see
-              runbooks/mcp-server-operations.md#diagnosing-high-gitops-sync-or-drift-detection-latency.
+              runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md#diagnosing-high-gitops-sync-or-drift-detection-latency.
               Do not apply this rule to a kubestellar-ops target - that
               binary never calls the GitOps drift detector.
 
@@ -220,7 +220,7 @@ spec:
         # metrics.SetActiveClusters, so on a kubestellar-ops target this
         # gauge sits at its zero default forever and this alert would fire
         # permanently from startup, not on a real connectivity regression.
-        # See runbooks/mcp-server-operations.md#multi-cluster-connectivity-loss.
+        # See runbooks/mcp-server-operations/README.md#multi-cluster-connectivity-loss.
         - alert: MCPServerActiveClustersDroppedToZero
           expr: mcpserver_active_clusters == 0
           for: 10m
@@ -232,7 +232,7 @@ spec:
               mcpserver_active_clusters has been 0 for 10m on a
               kubestellar-deploy target. This usually indicates a
               kubeconfig or connectivity problem; see
-              runbooks/mcp-server-operations.md#multi-cluster-connectivity-loss.
+              runbooks/mcp-server-operations/README.md#multi-cluster-connectivity-loss.
               Do not apply this rule to a kubestellar-ops target - that
               binary never populates this metric (see comment above).
 
@@ -258,7 +258,7 @@ spec:
               which exceeds the SLO 6 30-day error budget in ../slo.md.
               Inspect mcpserver_gitops_sync_total{cluster,action="failed"}
               to isolate the affected cluster; see
-              runbooks/mcp-server-operations.md#diagnosing-high-gitops-sync-failure-rate-or-multi-cluster-fan-out-failureslatency.
+              runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md#diagnosing-high-gitops-sync-failure-rate-or-multi-cluster-fan-out-failureslatency.
 
         # Multi-cluster fan-out failure rate. mcpserver_multicluster_operation_total
         # is recorded by pkg/multicluster/executor.go via
@@ -286,7 +286,7 @@ spec:
               budget in ../slo.md. Inspect
               mcpserver_multicluster_operation_total{cluster,status="error"}
               to isolate the affected cluster; see
-              runbooks/mcp-server-operations.md#diagnosing-high-gitops-sync-failure-rate-or-multi-cluster-fan-out-failureslatency.
+              runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md#diagnosing-high-gitops-sync-failure-rate-or-multi-cluster-fan-out-failureslatency.
               Do not apply this rule to a kubestellar-ops target - that
               binary never populates this metric (see comment above).
 
@@ -314,7 +314,7 @@ spec:
               Inspect
               mcpserver_multicluster_operation_duration_seconds{cluster}
               to isolate the affected cluster; see
-              runbooks/mcp-server-operations.md#diagnosing-high-gitops-sync-failure-rate-or-multi-cluster-fan-out-failureslatency.
+              runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md#diagnosing-high-gitops-sync-failure-rate-or-multi-cluster-fan-out-failureslatency.
               Do not apply this rule to a kubestellar-ops target - that
               binary never populates this metric (see comment above).
 
@@ -339,7 +339,7 @@ spec:
               SSRF-guard (private/internal address) in the last 15m. This
               can be a misconfigured Helm/GitOps repo URL or a genuine
               probing attempt; see
-              runbooks/mcp-server-operations.md#diagnosing-blocked-ip-ssrf-guard-attempts
+              runbooks/mcp-server-operations/networking-and-protocol.md#diagnosing-blocked-ip-ssrf-guard-attempts
               to isolate the offending tool/cluster/URL.
 
         # Protocol-layer error detector. -32700 parse errors, -32601
@@ -367,7 +367,7 @@ spec:
               calling a renamed/removed method, or a tools/call naming
               a tool this server does not register; it can also be a
               probing attempt. See
-              runbooks/mcp-server-operations.md#diagnosing-protocol-errors-parse-unknown-method-invalid-params
+              runbooks/mcp-server-operations/networking-and-protocol.md#diagnosing-protocol-errors-parse-unknown-method-invalid-params
               to identify which kind is firing and which client is
               sending it.
 
@@ -403,7 +403,7 @@ spec:
               process that spawned this server is still alive, and
               whether a supervisor is holding the server up with no
               client attached; see
-              runbooks/mcp-server-operations.md#diagnosing-response-write-failures.
+              runbooks/mcp-server-operations/networking-and-protocol.md#diagnosing-response-write-failures.
 
         # Exec-based fan-out failure rate. mcpserver_exec_fanout_total is
         # recorded by pkg/deploy/mcp/helm (aggregateHelmResults, covering
@@ -441,7 +441,7 @@ spec:
               Inspect mcpserver_exec_fanout_total{domain,cluster,
               status="error"} to isolate the affected domain and
               cluster; see
-              runbooks/mcp-server-operations.md#diagnosing-high-exec-fan-out-failure-rate-or-latency.
+              runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md#diagnosing-high-exec-fan-out-failure-rate-or-latency.
               Do not apply this rule to a kubestellar-ops target - that
               binary never populates this metric (see comment above).
 
@@ -470,7 +470,7 @@ spec:
               MCPServerHighExecFanoutFailureRate). Inspect
               mcpserver_exec_fanout_duration_seconds{domain,cluster} to
               isolate the affected domain and cluster; see
-              runbooks/mcp-server-operations.md#diagnosing-high-exec-fan-out-failure-rate-or-latency.
+              runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md#diagnosing-high-exec-fan-out-failure-rate-or-latency.
               Do not apply this rule to a kubestellar-ops target - that
               binary never populates this metric (see comment above).
 
@@ -489,7 +489,7 @@ spec:
         # silent for unrelated jobs in the same instance. If your scrape
         # config uses different job_name values, edit the selector to
         # match them (see docs/alerts/README.md and
-        # runbooks/mcp-server-operations.md#using-the-metrics-endpoint).
+        # runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md#using-the-metrics-endpoint).
         # scripts/__tests__/scrape-down-job-drift.test.sh fails CI if
         # this selector and the README's job_name list drift apart
         # (kubestellar-mcp#1420: the alert previously selected a job no
@@ -510,4 +510,4 @@ spec:
               server process is unreachable, crashed, or hung - none of
               the other alerts in this file can fire once this happens,
               since they all depend on live mcpserver_* series. See
-              runbooks/mcp-server-operations.md#diagnosing-a-scrape-target-outage.
+              runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md#diagnosing-a-scrape-target-outage.
