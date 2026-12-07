@@ -182,8 +182,9 @@ spec:
         # GitOps drift-detection latency. mcpserver_gitops_drift_duration_seconds
         # is recorded by pkg/gitops/drift.go via metrics.RecordGitOpsDrift
         # (kubestellar-deploy only, same scope caveat as above).
-        # mcpserver_gitops_drift_total has no rate/count alert by design
-        # (see "No equivalent alert exists" note in ./README.md), but
+        # mcpserver_gitops_drift_total has no rate/count alert over its
+        # informational missing/modified counts by design (see "No
+        # equivalent alert exists" note in ./README.md), but
         # latency is still a reasonable operational signal here: unlike
         # the total counter, duration reflects actual operation health
         # (a hung or slow drift check against a degraded cluster) rather
@@ -204,6 +205,47 @@ spec:
               mcpserver_gitops_drift_duration_seconds{cluster} to isolate
               the affected cluster; see
               runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md#diagnosing-high-gitops-sync-or-drift-detection-latency.
+              Do not apply this rule to a kubestellar-ops target - that
+              binary never calls the GitOps drift detector.
+
+        # GitOps drift check-failure detector. mcpserver_gitops_drift_total
+        # {drift_type="error"} is recorded by pkg/gitops/drift.go's
+        # DetectDrift error arm (a resource whose check could not be
+        # completed: API error, RBAC denial, mapper failure) and by
+        # pkg/deploy/mcp/gitops's per-cluster failure arms (GetConfig /
+        # detector-construction / DetectDrift failure), since
+        # kubestellar-mcp#1490 - before which every one of those was
+        # folded into drift_type="missing" with no distinct signal (the
+        # conflation docs/alerts/README.md's "no distinct error signal"
+        # note documented). This is NOT drift: the resource's cluster
+        # state is unknown, so an RBAC regression could previously make
+        # every manifest read as missing drift, which a human reconciles
+        # by re-applying resources that already exist. Count-based like
+        # MCPServerBlockedIPAttempts and MCPServerProtocolErrors rather
+        # than a rate over drift volume: a handful of check failures
+        # against a healthy drift volume is still worth knowing about,
+        # and the missing/modified counts stay informational with no
+        # threshold-based alert by design (see the "No equivalent alert
+        # exists for mcpserver_gitops_drift_total" note in ./README.md -
+        # that note covers the informational counts, not this error
+        # value). kubestellar-deploy only - kubestellar-ops does not
+        # register the gitops drift tools that record this series.
+        - alert: MCPServerGitOpsDriftCheckErrors
+          expr: increase(mcpserver_gitops_drift_total{drift_type="error"}[15m]) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "kubestellar-mcp (kubestellar-deploy) could not complete drift checks"
+            description: >-
+              At least one GitOps drift check failed in the last 15m
+              (API error, RBAC denial, or a whole-cluster detector
+              failure). Unlike missing/modified drift counts these are
+              unknown states, not drift: do not reconcile them by
+              re-applying resources. Inspect
+              mcpserver_gitops_drift_total{cluster,drift_type="error"}
+              to isolate the affected cluster and correlate with
+              "gitops drift check failed" log lines; see
+              runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md#diagnosing-gitops-drift-check-failures.
               Do not apply this rule to a kubestellar-ops target - that
               binary never calls the GitOps drift detector.
 

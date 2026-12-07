@@ -67,14 +67,15 @@ Alert rules aligned with the SLOs in [`../slo.md`](../slo.md):
   (`mcpserver_gitops_sync_total{action="failed"}`) versus the SLO 6 error
   budget in [`../slo.md`](../slo.md) (`kubestellar-deploy`-only —
   `kubestellar-ops` does not call the GitOps `Syncer`).
-  **No equivalent alert exists for `mcpserver_gitops_drift_total`:**
-  drift detection reports informational drift counts (`missing`/
-  `modified`), not pass/fail outcomes like sync, and resource-check
-  failures encountered while detecting drift (API errors, RBAC denials)
-  are folded into `drift_type="missing"` with no distinct error signal —
-  see `pkg/gitops/drift.go`'s `checkResource` error path. Correlate with
-  `gitops drift check failed` log lines, not this metric, to find actual
-  check failures.
+  **No threshold-based alert exists for `mcpserver_gitops_drift_total`'s
+  informational counts:** drift detection reports informational drift
+  counts (`missing`/`modified`), not pass/fail outcomes like sync. Since
+  kubestellar-mcp#1490, resource-check failures encountered while
+  detecting drift (API errors, RBAC denials) are recorded as their own
+  `drift_type="error"` value — unknown state, not drift — and covered by
+  `MCPServerGitOpsDriftCheckErrors` below; see `pkg/gitops/drift.go`'s
+  `DetectDrift` error arm. For genuine check failures use that alert
+  (and its runbook section), not the informational counts.
 - `MCPServerHighGitOpsSyncLatencyP95` — p95 GitOps sync operation latency
   (`mcpserver_gitops_sync_duration_seconds`) versus a general operational
   threshold (10s); a companion signal for SLO 6 in
@@ -89,10 +90,23 @@ Alert rules aligned with the SLOs in [`../slo.md`](../slo.md):
   operation latency (`mcpserver_gitops_drift_duration_seconds`) versus a
   general operational threshold (10s); not tied to a formal SLO in
   [`../slo.md`](../slo.md) (`kubestellar-deploy`-only). Unlike
-  `mcpserver_gitops_drift_total` (see the "No equivalent alert" note
-  above), duration reflects actual operation health rather than drift's
-  informational missing/modified counts, so a latency threshold still
-  fits here.
+  `mcpserver_gitops_drift_total`'s informational counts (see the note on
+  `MCPServerHighGitOpsSyncFailureRate` above), duration reflects actual
+  operation health rather than drift's informational missing/modified
+  counts, so a latency threshold still fits here.
+- `MCPServerGitOpsDriftCheckErrors` — at least one GitOps drift check
+  could not be completed in the last 15m
+  (`increase(mcpserver_gitops_drift_total{drift_type="error"}[15m]) > 0`;
+  `kubestellar-deploy`-only). Count-based like
+  `MCPServerBlockedIPAttempts`/`MCPServerProtocolErrors`, not a rate over
+  drift volume. A `drift_type="error"` value is **not drift**: it marks a
+  resource whose check failed (API error, RBAC denial, mapper failure) or
+  a whole-cluster detector failure, i.e. an unknown state — before
+  kubestellar-mcp#1490 these were folded into `drift_type="missing"`,
+  which an operator could not distinguish from genuinely absent
+  resources. Do not reconcile `error` results by re-applying resources;
+  follow [Diagnosing GitOps Drift Check
+  Failures](../../runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md#diagnosing-gitops-drift-check-failures).
 - `MCPServerHighMulticlusterOperationFailureRate` — per-cluster
   multi-cluster fan-out operation failure rate
   (`mcpserver_multicluster_operation_total{status="error"}`) versus the

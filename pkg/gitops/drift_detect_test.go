@@ -6,11 +6,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 )
 
 func TestDetectDrift_EmptyManifests(t *testing.T) {
@@ -169,7 +172,7 @@ func TestDetectDrift_ModifiedRecordedAsDrift(t *testing.T) {
 	}
 }
 
-func TestDetectDrift_CheckResourceErrorRecordedAsMissing(t *testing.T) {
+func TestDetectDrift_CheckResourceErrorRecordedAsError(t *testing.T) {
 	client := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
 	client.PrependReactor("get", "configmaps", func(action k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, "denied", errors.New("nope"))
@@ -194,10 +197,59 @@ func TestDetectDrift_CheckResourceErrorRecordedAsMissing(t *testing.T) {
 	if len(drifts) != 1 {
 		t.Fatalf("DetectDrift() = %d drifts, want 1", len(drifts))
 	}
-	if drifts[0].DriftType != DriftTypeMissing {
-		t.Fatalf("DriftType = %q, want %q", drifts[0].DriftType, DriftTypeMissing)
+	// The check failed with a Forbidden error, which is not NotFound: the
+	// resource's cluster state is unknown, not missing. Before
+	// kubestellar-mcp#1490 this recorded DriftTypeMissing, conflating "we
+	// could not look" with "genuinely absent" in
+	// mcpserver_gitops_drift_total.
+	if drifts[0].DriftType != DriftTypeError {
+		t.Fatalf("DriftType = %q, want %q", drifts[0].DriftType, DriftTypeError)
+	}
+	if drifts[0].DriftType == DriftTypeMissing {
+		t.Fatal("a failed check must not be recorded as missing drift")
 	}
 	if len(drifts[0].Differences) != 1 || !strings.Contains(drifts[0].Differences[0], "Error checking resource:") {
 		t.Fatalf("Differences = %#v, want single 'Error checking resource:' entry", drifts[0].Differences)
+	}
+}
+
+// TestDetectDrift_CheckResourceErrorRecordsErrorMetric guards the metric the
+// DriftTypeError split exists for (kubestellar-mcp#1490): a check that fails
+// with a non-NotFound error must increment
+// mcpserver_gitops_drift_total{drift_type="error"} and must NOT increment
+// drift_type="missing", so an operator watching the series can tell "we could
+// not look" from "genuinely absent". Before the split both arms recorded
+// missing, which is what docs/alerts/README.md's "no distinct error signal"
+// caveat documented.
+func TestDetectDrift_CheckResourceErrorRecordsErrorMetric(t *testing.T) {
+	client := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
+	client.PrependReactor("get", "configmaps", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, "denied", errors.New("nope"))
+	})
+	d := &DriftDetector{dynClient: client}
+
+	manifest := Manifest{
+		APIVersion: "v1",
+		Kind:       "ConfigMap",
+		Metadata:   ManifestMetadata{Name: "denied-metric", Namespace: "apps"},
+		Raw: map[string]interface{}{
+			"apiVersion": "v1",
+			"kind":       "ConfigMap",
+			"metadata":   map[string]interface{}{"name": "denied-metric", "namespace": "apps"},
+		},
+	}
+
+	beforeError := testutil.ToFloat64(metrics.GitOpsDriftTotal.WithLabelValues("metrics-cluster", string(DriftTypeError)))
+	beforeMissing := testutil.ToFloat64(metrics.GitOpsDriftTotal.WithLabelValues("metrics-cluster", string(DriftTypeMissing)))
+
+	if _, err := d.DetectDrift(context.Background(), []Manifest{manifest}, "metrics-cluster"); err != nil {
+		t.Fatalf("DetectDrift() unexpected error: %v", err)
+	}
+
+	if got := testutil.ToFloat64(metrics.GitOpsDriftTotal.WithLabelValues("metrics-cluster", string(DriftTypeError))); got != beforeError+1 {
+		t.Errorf("mcpserver_gitops_drift_total{drift_type=\"error\"} = %v, want %v (one failed check)", got, beforeError+1)
+	}
+	if got := testutil.ToFloat64(metrics.GitOpsDriftTotal.WithLabelValues("metrics-cluster", string(DriftTypeMissing))); got != beforeMissing {
+		t.Errorf("mcpserver_gitops_drift_total{drift_type=\"missing\"} = %v, want unchanged %v (a failed check is not missing drift)", got, beforeMissing)
 	}
 }

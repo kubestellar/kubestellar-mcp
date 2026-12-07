@@ -64,15 +64,16 @@ var (
 // docs/alerts/mcpserver-rules.yaml (mirroring how
 // MCPServerHighToolErrorRate uses mcpserver_tool_errors_total), so it no
 // longer needs one.
-var metricsWithoutAlertCoverage = map[string]string{
-	// Drift detection reports informational drift counts (missing/
-	// modified), not pass/fail outcomes like sync, so no threshold-based
-	// alert fits its semantics - see docs/alerts/README.md's
-	// "No equivalent alert exists for mcpserver_gitops_drift_total" note
-	// for the full rationale. This is a permanent, by-design exemption,
-	// not a pending follow-up, so it cites that doc instead of an issue.
-	"mcpserver_gitops_drift_total": "permanent: see docs/alerts/README.md",
-}
+//
+// mcpserver_gitops_drift_total previously carried a "permanent" exemption:
+// its informational missing/modified counts are not pass/fail outcomes, so
+// no threshold-based alert fits them. Since kubestellar-mcp#1490 its
+// drift_type="error" value (a check that could not be completed - not
+// drift) is referenced by MCPServerGitOpsDriftCheckErrors, so the counter
+// as a whole is alert-covered and needs no exemption; the
+// missing/modified-only rationale still holds for those values and stays
+// documented in docs/alerts/README.md.
+var metricsWithoutAlertCoverage = map[string]string{}
 
 // readAlertRules loads and parses docs/alerts/mcpserver-rules.yaml, shared
 // by both tests in this file.

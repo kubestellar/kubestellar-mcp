@@ -142,13 +142,18 @@ func (s *Server) HandleDetectDrift(ctx context.Context, args json.RawMessage) (i
 	allDrifts := make([]upstreamgitops.DriftResult, 0)
 	var mu sync.Mutex
 
+	// A per-cluster failure below records DriftTypeError, not
+	// DriftTypeMissing: nothing about the cluster's manifests was checked,
+	// so the state is unknown rather than missing - counting a whole
+	// cluster's failure as per-resource missing drift was the conflation
+	// kubestellar-mcp#1490 split out of the missing value.
 	runClusterTasks(targetClusters, func(cluster string) {
 		config, err := s.Access.GetConfig(cluster)
 		if err != nil {
 			mu.Lock()
 			allDrifts = append(allDrifts, upstreamgitops.DriftResult{
 				Cluster:     cluster,
-				DriftType:   upstreamgitops.DriftTypeMissing,
+				DriftType:   upstreamgitops.DriftTypeError,
 				Differences: []string{fmt.Sprintf("Failed to get config: %v", err)},
 			})
 			mu.Unlock()
@@ -160,7 +165,7 @@ func (s *Server) HandleDetectDrift(ctx context.Context, args json.RawMessage) (i
 			mu.Lock()
 			allDrifts = append(allDrifts, upstreamgitops.DriftResult{
 				Cluster:     cluster,
-				DriftType:   upstreamgitops.DriftTypeMissing,
+				DriftType:   upstreamgitops.DriftTypeError,
 				Differences: []string{fmt.Sprintf("Failed to create detector: %v", err)},
 			})
 			mu.Unlock()
@@ -172,7 +177,7 @@ func (s *Server) HandleDetectDrift(ctx context.Context, args json.RawMessage) (i
 			mu.Lock()
 			allDrifts = append(allDrifts, upstreamgitops.DriftResult{
 				Cluster:     cluster,
-				DriftType:   upstreamgitops.DriftTypeMissing,
+				DriftType:   upstreamgitops.DriftTypeError,
 				Differences: []string{fmt.Sprintf("Failed to detect drift: %v", err)},
 			})
 			mu.Unlock()

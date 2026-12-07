@@ -63,7 +63,9 @@ func TestHandleDetectDriftReturnsFailureForMissingClusterConfig(t *testing.T) {
 	assert.Equal(t, 1, result.TotalDrifts)
 	require.Len(t, result.Drifts, 1)
 	assert.Equal(t, "missing", result.Drifts[0].Cluster)
-	assert.Equal(t, upstreamgitops.DriftTypeMissing, result.Drifts[0].DriftType)
+	// GetConfig failed for the cluster: unknown state, not missing drift
+	// (kubestellar-mcp#1490).
+	assert.Equal(t, upstreamgitops.DriftTypeError, result.Drifts[0].DriftType)
 	assert.Contains(t, result.Drifts[0].Differences[0], "Failed to get config")
 }
 
