@@ -29,26 +29,83 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
+          # Expected hours between scheduled runs of each watched workflow,
+          # read from that workflow's own `schedule:` cron: build-test.yml,
+          # release.yml and stale.yml are daily (24h); fuzz.yml (Sun 07:00),
+          # codeql.yml (Mon 04:00) and scorecard.yml (Mon 06:00) are weekly
+          # (168h). Keep this table in sync with the workflows' crons.
+          GRACE=36
           FAILED=""
-          for WORKFLOW in build-test.yml release.yml fuzz.yml codeql.yml scorecard.yml stale.yml; do
-            RUN_ID=$(gh run list --repo "$REPOSITORY" --workflow "$WORKFLOW" \
-              --event schedule --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          STALE=""
+          WATCHED="build-test.yml:24 release.yml:24 fuzz.yml:168 codeql.yml:168 scorecard.yml:168 stale.yml:24"
+          for entry in $WATCHED; do
+            WORKFLOW="${entry%%:*}"
+            PERIOD="${entry##*:}"
+            RUN_JSON=$(gh run list --repo "$REPOSITORY" --workflow "$WORKFLOW" \
+              --event schedule --limit 1 --json databaseId,createdAt)
+            RUN_ID=$(printf '%s' "$RUN_JSON" | jq -r '.[0].databaseId // empty')
+            CREATED_AT=$(printf '%s' "$RUN_JSON" | jq -r '.[0].createdAt // empty')
             if [ -z "$RUN_ID" ]; then
               echo "No scheduled run found for $WORKFLOW yet; skipping."
               continue
             fi
             CONCLUSION=$(gh api "repos/$REPOSITORY/actions/runs/$RUN_ID/jobs" \
               --jq '.jobs[] | select(.name == "notify") | .conclusion')
-            echo "$WORKFLOW run $RUN_ID notify job conclusion: ${CONCLUSION:-missing}"
+            echo "$WORKFLOW run $RUN_ID (created $CREATED_AT) notify job conclusion: ${CONCLUSION:-missing}"
             if [ "$CONCLUSION" = "failure" ]; then
               FAILED="$FAILED $WORKFLOW"
             fi
+            # A run with no notify job is itself a break in the alert chain
+            # this canary exists to keep lit: the job was renamed or dropped
+            # from the workflow, so that workflow's scheduled-run-failure
+            # alert can never fire. The old canary treated this as healthy
+            # because it only compared the conclusion against "failure".
+            if [ -z "$CONCLUSION" ]; then
+              FAILED="$FAILED $WORKFLOW(no-notify-job)"
+            fi
+            # Staleness leg: the notify-job check above only ever sees the
+            # NEWEST scheduled run, whenever it happened. A workflow that
+            # stops triggering entirely (disabled in the Actions UI,
+            # `schedule:` dropped from its trigger list, or GitHub's
+            # 60-day scheduled-workflow inactivity auto-disable) keeps its
+            # last notify conclusion "success" forever, so without this leg
+            # the canary stays green while the safety net is dark. Compare
+            # the newest run's age against the expected period plus GRACE;
+            # the run's own `createdAt` is printed above so a human reading
+            # the log can see the cadence without opening the run.
+            AGE_H=$(jq -rn --arg created "$CREATED_AT" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+              (( $now | sub("\\.[0-9]+Z$"; "Z") | strptime("%Y-%m-%dT%H:%M:%SZ") | mktime )
+              - ( $created | sub("\\.[0-9]+Z$"; "Z") | strptime("%Y-%m-%dT%H:%M:%SZ") | mktime )) / 3600')
+            if awk -v age="$AGE_H" -v limit="$((PERIOD + GRACE))" 'BEGIN { exit !(age > limit) }'; then
+              echo "  -> $WORKFLOW overdue: newest scheduled run is ${AGE_H}h old, expected <= ${PERIOD}h + ${GRACE}h grace"
+              STALE="$STALE $WORKFLOW"
+            fi
           done
-          if [ -z "$FAILED" ]; then
+          if [ -z "$FAILED" ] && [ -z "$STALE" ]; then
             exit 0
           fi
-          TITLE="Alert canary: notify job failing on$FAILED"
-          BODY="The \`notify\` job itself (not the build/release job it watches) failed on the most recent scheduled run of:$FAILED. This means the scheduled-run failure alert for that workflow may no longer fire. See runbooks/mcp-server-operations/ci-incidents-and-escalation.md \"Detecting a Failed Scheduled Workflow\" and check the notify job's logs at https://github.com/$REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+          if [ -n "$FAILED" ]; then
+            TITLE="Alert canary: notify job failing on$FAILED"
+            BODY="The \`notify\` job itself (not the build/release job it watches) failed on the most recent scheduled run of:$FAILED. This means the scheduled-run failure alert for that workflow may no longer fire. See runbooks/mcp-server-operations/ci-incidents-and-escalation.md \"Detecting a Failed Scheduled Workflow\" and check the notify job's logs at https://github.com/$REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+            EXISTING=$(gh issue list --repo "$REPOSITORY" --state open \
+              --label alert-canary --json number,title \
+              | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .number' | head -n1)
+            if [ -n "$EXISTING" ]; then
+              gh issue comment "$EXISTING" --repo "$REPOSITORY" --body "$BODY"
+            else
+              gh label create alert-canary --repo "$REPOSITORY" \
+                --description "Auto-filed when a notify job's own alert step fails (see runbooks/mcp-server-operations/ci-incidents-and-escalation.md)" \
+                --color b60205 2>/dev/null || true
+              gh issue create --repo "$REPOSITORY" --title "$TITLE" \
+                --label alert-canary --body "$BODY"
+            fi
+            exit 1
+          fi
+          # Staleness-only path: same dedup + label, distinct title so a
+          # notify-failure issue and a staleness issue for the same
+          # workflow can coexist without one dedup-ing the other.
+          TITLE="Alert canary: scheduled run overdue for$STALE"
+          BODY="The newest scheduled run of:$STALE is older than that workflow's expected cron period plus a 36h grace window. The workflow may have been disabled (Actions UI, or GitHub's 60-day scheduled-workflow inactivity auto-disable) or lost its \`schedule\` trigger, so its \`notify\` job - and the scheduled-run-failure alert it carries - may never fire again. The notify-job conclusion of the last run stays \`success\` forever, which is exactly why the conclusion-only check could not catch this. See runbooks/mcp-server-operations/ci-incidents-and-escalation.md \"Detecting a Failed Scheduled Workflow\" (item 8, staleness leg) and check the workflow's state and trigger list under https://github.com/$REPOSITORY/actions/workflows/. Canary run: https://github.com/$REPOSITORY/actions/runs/$GITHUB_RUN_ID."
           EXISTING=$(gh issue list --repo "$REPOSITORY" --state open \
             --label alert-canary --json number,title \
             | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .number' | head -n1)
