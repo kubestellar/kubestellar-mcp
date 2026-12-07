@@ -1,5 +1,5 @@
 # The scheduled Actions-API patrol for the correlated `pull_request_target`
-# `startup_failure` burst class (runbooks/mcp-server-operations.md, incident
+# `startup_failure` burst class (runbooks/mcp-server-operations/README.md, incident
 # class section, triage step 5, #1440's workflow half). A
 # `workflow_run`-triggered arm can never observe a `startup_failure` source
 # run - GitHub does not start the downstream run for such a source

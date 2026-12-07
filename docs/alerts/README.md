@@ -162,7 +162,7 @@ Alert rules aligned with the SLOs in [`../slo.md`](../slo.md):
   kills the process before the counter increments, so the incident would
   surface as exit 141 under a supervisor rather than as this alert. The failure mode is "the client
   is gone", not "N% of calls failed", so a ratio threshold would be the
-  wrong shape; see `runbooks/mcp-server-operations.md` for triage
+  wrong shape; see `runbooks/mcp-server-operations/README.md` for triage
   (issue #1425).
 - `MCPServerHighExecFanoutFailureRate` — per-cluster failure rate of the
   exec-based fan-out tools (`mcpserver_exec_fanout_total{status="error"}`,

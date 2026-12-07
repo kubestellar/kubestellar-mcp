@@ -3,7 +3,7 @@
 #
 # Drift test pinning the repository's scheduled-workflow set to the
 # "Detecting a Failed Scheduled Workflow" section of
-# runbooks/mcp-server-operations.md (filed as kubestellar-mcp#1425, folded
+# runbooks/mcp-server-operations/README.md (filed as kubestellar-mcp#1425, folded
 # there; see the [operations] "actionlint.yml is the seventh scheduled
 # workflow" finding in that issue's comments).
 #
@@ -60,7 +60,7 @@ fail() {
 }
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-RUNBOOK="$ROOT/runbooks/mcp-server-operations.md"
+RUNBOOK="$ROOT/runbooks/mcp-server-operations/scheduled-workflows.md"
 CANARY="$ROOT/.github/workflows/alert-canary.yml"
 WORKFLOWS_DIR="$ROOT/.github/workflows"
 

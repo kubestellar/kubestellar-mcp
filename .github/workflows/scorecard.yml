@@ -41,7 +41,7 @@ jobs:
               `- analysis: ${{ needs.analysis.result }}`,
               '',
               'The public Scorecard badge may be stale; do not treat an unchanged score as confirmation of a clean posture until this is re-run.',
-              'See runbooks/mcp-server-operations.md "Detecting a Failed Scheduled Workflow" for triage steps.',
+              'See runbooks/mcp-server-operations/README.md "Detecting a Failed Scheduled Workflow" for triage steps.',
             ].join('\n');
             try {
               await github.rest.issues.createLabel({
@@ -49,7 +49,7 @@ jobs:
                 repo: context.repo.repo,
                 name: 'scorecard-alert',
                 color: 'b60205',
-                description: 'Auto-filed when a scheduled scorecard.yml run fails (see runbooks/mcp-server-operations.md)',
+                description: 'Auto-filed when a scheduled scorecard.yml run fails (see runbooks/mcp-server-operations/README.md)',
               });
             } catch (err) {
               if (err.status !== 422) throw err;
