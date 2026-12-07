@@ -12,10 +12,13 @@ in addition to their other triggers. A seventh scheduled workflow,
 `actionlint.yml` (weekly, Monday 12:00 UTC), is **not auto-alerted**: it has
 no `notify` job and is not in `alert-canary.yml`'s watched set, so a failed
 or stopped weekly run is visible only as a red X in the Actions tab (see
-safeguard 10 below; kubestellar-mcp#1425). An eighth, `alert-canary.yml`
+safeguard 10 below; kubestellar-mcp#1484, the live tracker after the
+original #1425 and its fold-tracker #1432 were both closed by other PRs'
+closing keywords while this half stayed open). An eighth, `alert-canary.yml`
 itself (daily, 08:00 UTC), is likewise **not auto-alerted**: it is the
-watcher, and watching the watcher is explicitly out of scope (#1432, "Not
-in scope"); its manual backstop is safeguard 2's run check plus the
+watcher, and watching the watcher is explicitly out of scope (#1432, closed,
+"Not in scope"; kept as the decision record); its manual backstop is
+safeguard 2's run check plus the
 spot-check in item 8. A ninth, `startup-failure-patrol.yml` (daily, 08:13
 UTC), is **not auto-alerted** in the notify-job sense (it has no `notify`
 job), but it is self-signaling: it is itself a detector (the
@@ -140,8 +143,8 @@ down with no one aware, for an unbounded number of weeks.
    A `failure` conclusion on `notify` itself (not just on `build`/`lint`/etc.)
    means the alert step broke, not just the thing it was watching.
    The canary as merged now checks both the *conclusion* and the *age*
-   of the newest scheduled run's `notify` job (the #1432 replacement,
-   landed): both gaps it used to have were fixed by that change:
+   of the newest scheduled run's `notify` job (the landed #1432
+   replacement): both gaps it used to have were fixed by that change:
    - **Staleness.** If a watched workflow stops triggering entirely —
      disabled via the Actions UI, its `schedule:` trigger dropped in a
      refactor, or GitHub's 60-day inactivity auto-disable of scheduled
@@ -162,7 +165,7 @@ down with no one aware, for an unbounded number of weeks.
    - **A run with no `notify` job.** The job-matching expression selects
      `.jobs[] | select(.name == "notify")`, which returns nothing when the
      job is renamed or dropped; the conclusion variable is then empty.
-     #1432's replacement treats an empty conclusion as a `no-notify-job`
+     the landed #1432 replacement treats an empty conclusion as a `no-notify-job`
      failure, so the canary now files on it instead of exiting green.
    The manual backstop for both checks remains the
    `gh run list --workflow <wf> --event schedule --limit 5` check in
@@ -183,7 +186,7 @@ down with no one aware, for an unbounded number of weeks.
    explicit `fuzztime` input) once triaged, rather than waiting for the
    next Sunday's cron.
 10. **`actionlint.yml`'s weekly scheduled run is not auto-alerted** (see the
-   section intro above; kubestellar-mcp#1425): it has no `notify` job and is
+   section intro above; kubestellar-mcp#1484): it has no `notify` job and is
    not in `alert-canary.yml`'s watched set, so its scheduled leg has no
    automated failure signal at all - the `gh run list` check in safeguard 2
    is the only one. That leg is the only automated lint of the workflow
@@ -191,10 +194,13 @@ down with no one aware, for an unbounded number of weeks.
    tightening a rule, an Actions platform change) rather than against a
    diff: the `push`/`pull_request` legs cover diffs, so a silent weekly
    failure means `main`'s workflows go unlinted for an unbounded number of
-   weeks. #1425 carries the exact `notify`-job and canary-watch-list
-   replacement text for a workflows-capable lane or a human to apply; until
-   it lands, re-run manually via `workflow_dispatch` once triaged, rather
-   than waiting for the next Monday 12:00 UTC cron.
+   weeks. #1484 carries the exact `notify`-job and canary-watch-list
+   replacement text for a workflows-capable lane or a human to apply (it
+   re-files the folded finding after #1425 was closed by #1426's and #1432
+   by #1445's closing keywords, both correct for those PRs' own subjects
+   while this half stayed open); until it lands, re-run manually via
+   `workflow_dispatch` once triaged, rather than waiting for the next
+   Monday 12:00 UTC cron.
 11. **The ShellCheck version pin in `shellcheck.yml` can go stale without
    any gate noticing** (kubestellar-mcp#1453): the advisory `Shellcheck`
    job runs a *pinned* ShellCheck (currently `v0.12.0`, the release the
