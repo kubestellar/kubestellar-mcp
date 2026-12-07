@@ -597,6 +597,58 @@ console at 09:07Z, this repository at 09:42Z - while
 `pull_request`-triggered checks stayed green on the affected heads),
 so response step 2 still applies: no workflow churn.
 
+#### The tracker was collateral-closed twice on Dec 7 and the burst kept running (17:16 UTC re-verification)
+
+The burst did not stop at the patrol's first firing. A manual
+re-verification at 2026-12-07T17:16 UTC (the patrol's own
+`list-runs` query, 26-hour window) found **134 in-class runs across 24
+branches** in this repository - 45 on 2026-12-06, 89 on
+2026-12-07 through 17:08:38Z (PR Verifier 54, Copilot PR Automation 38,
+AI Fix with Copilot 22, Greetings 20), the newest observed run being
+[47875125700](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47875125700)
+(Copilot PR Automation, `architect/changelog-containment-carveout-25467mcp`,
+still the zero-jobs/404-log signature, `pull_request`-triggered checks
+green on the same head) - and still zero `pull_request_target`
+successes on the repository's current runs page. The same window held
+in-window runs in every sibling: console 1104 (of which the patrol
+script's 10-page pagination reports only the newest 1000; the
+`total_count` of the same server-side query is the true figure),
+console-kb 93, homebrew-tap 92, console-marketplace 86, docs 75. The
+classification is unchanged (external, sibling-correlated), so response
+step 2 still applies: no workflow churn.
+
+During that same window the tracker itself was collateral-closed twice
+while the burst was live - the fourth and fifth closes of this tracker
+line, and the first two not caused by a PR-body closing keyword alone:
+
+- PR [#1474](https://github.com/kubestellar/kubestellar-mcp/pull/1474)
+  (the runbook record of the patrol's first firing, merged
+  2026-12-07T11:22:14Z) closed
+  [#1472](https://github.com/kubestellar/kubestellar-mcp/issues/1472)
+  via its `Closes #1472` keyword at 11:22:16Z - the third
+  keyword-misfire close of a live burst tracker in this repository
+  (#1405 by #1406, #1463 twice by #1464, now #1472 by #1474; the class
+  is filed as #1483).
+- After the 12:19:26Z reopen that established the misfire, the hive's
+  own PR-claim metadata sweep closed the tracker **again** at
+  12:24:27Z ("Fixed by #1474 ... Closing because Hive's PR claim
+  metadata says this PR was the full fix") - a second, independent
+  close vector: the claim metadata can re-close a tracker over an
+  explicit reopen. The tracker was reopened at 17:12 UTC with the
+  counts above recorded as its dated comment.
+
+The operational consequence, and why the reopens are load-bearing
+rather than housekeeping: the patrol dedups against one **open** issue
+with this tracker's exact title. A closed tracker during a live burst
+means the next patrol run (08:13 UTC daily) files a fresh issue and
+splits the running count record this runbook hands off to #1472 for
+the Dec-7-and-later window. Until a patrol window reports a clean
+pass, this tracker stays open; a PR that lands burst-record
+documentation while the burst is live must say `Refs #1472`, never
+`Closes #1472` (the #1483 convention), and a maintainer seeing the
+metadata sweep close it again should reopen it rather than let the
+patrol orphan the record.
+
 #### Triage and response
 
 1. **Correlate across sibling repositories before changing anything.** The

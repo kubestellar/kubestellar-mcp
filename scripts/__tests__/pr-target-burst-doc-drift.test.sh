@@ -405,6 +405,53 @@ else
     "the patrol script is CI-gated only through its test; a missing suite means the tested half is unguarded"
 fi
 
+# Case 17: the 17:16 UTC re-verification stays recorded (kubestellar-mcp#1472,
+# second reopen). The first-firing section (case 10c) hands the count record
+# to the patrol's own dated comments in its tracker; this subsection is the
+# manual 17:16 UTC entry that closed the Dec-7 gap between the patrol's first
+# firing (08:23 UTC) and its next scheduled run (Dec 8, 08:13 UTC). Without
+# it, a reader re-verifying the first firing's 83-run/15-branch sizing cannot
+# tell the burst continued past 08:04:50Z, exactly the way the 16:12:26Z
+# bound once understated a four-day outage (case 9's rationale).
+REVERIF_HEADING='#### The tracker was collateral-closed twice on Dec 7 and the burst kept running (17:16 UTC re-verification)'
+if grep -qF "$REVERIF_HEADING" "$RUNBOOK"; then
+  pass "17:16 UTC re-verification heading is intact (slug preserved for cross-links)"
+else
+  fail "17:16 UTC re-verification heading not found verbatim" \
+    "the heading was renamed or re-leveled; the count-record hand-off it carries must stay findable"
+fi
+if grep -qF '134 in-class runs across 24' "$RUNBOOK"; then
+  pass "re-verification still carries the verified 134-run / 24-branch count"
+else
+  fail "the re-verification's 134-run / 24-branch count vanished or was rewritten" \
+    "the patrol query's own output is the sizing basis; update it only with re-verified API counts"
+fi
+if grep -qF '47875125700' "$RUNBOOK"; then
+  pass "re-verification still pins the 17:08:38Z newest-observed run"
+else
+  fail "the re-verification's newest-observed run bound vanished" \
+    "it is the falsifiable edge extending the 08:04:50Z first-firing bound; re-verify before changing it"
+fi
+
+# Case 18: the fourth and fifth collateral closes stay recorded with their
+# distinct vectors, so the tracker-state contract (stay open until a patrol
+# window reports a clean pass) cannot silently lose its evidence base. The
+# fifth close is NOT a PR-body keyword: the hive's PR-claim metadata sweep
+# closed the tracker over an explicit reopen, which is a close vector review
+# discipline alone cannot repair (#1483's Option B/C gap).
+if grep -qF '12:24:27Z' "$RUNBOOK"; then
+  pass "the metadata-sweep re-close (12:24:27Z) stays recorded"
+else
+  fail "the 12:24:27Z metadata-sweep re-close vanished" \
+    "the fifth close's timestamp is what distinguishes it from the 11:22:16Z keyword close; re-verify the issue timeline before dropping it"
+fi
+if grep -qF 'must say `Refs #1472`, never' "$RUNBOOK"; then
+  pass "the Refs-not-Closes rule for burst-record PRs stays stated"
+else
+  fail "the Refs-not-Closes rule vanished from the subsection" \
+    "it is the writing convention that keeps future burst-record PRs from collateral-closing the live tracker (#1483)"
+fi
+
 echo ""
 if [ "$TESTS_FAILED" -ne 0 ]; then
   echo "✗ $TESTS_FAILED of $TESTS_RUN drift checks failed"
