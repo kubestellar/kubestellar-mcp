@@ -158,6 +158,32 @@ def line_at_tag(line, tag):
     return r.returncode == 0 and line in r.stdout
 
 
+def line_head_at_tag(line, tag):
+    """True when an entry with the same bullet head existed at the tag.
+
+    The post-tag-edit shape (#1486): a released section's entry was
+    rewritten in place after the tag, so the exact line no longer matches
+    the tag's CHANGELOG (the at-tag carve-out misses) but its head - the
+    text before the citation/colon, what a reader files the entry under -
+    did. Reported distinctly so the fix is obvious: restore the at-tag
+    text and record the follow-up under Unreleased instead.
+    """
+    head = line.split("(")[0].rstrip()
+    if not head:
+        return False
+    r = subprocess.run(
+        ["git", "-C", str(root), "show", f"{tag}:CHANGELOG.md"],
+        capture_output=True,
+        text=True,
+    )
+    if r.returncode != 0:
+        return False
+    return any(
+        at_tag_line.startswith(head)
+        for at_tag_line in r.stdout.split("\n")
+    )
+
+
 mislabeled = []
 section = None
 for line in text.split("\n"):
@@ -186,7 +212,14 @@ for line in text.split("\n"):
         if line_at_tag(line, section):
             continue
         head = line[:72].rstrip()
-        mislabeled.append(f"{section}: {head}")
+        if line_head_at_tag(line, section):
+            mislabeled.append(
+                f"{section}: {head} "
+                "[post-tag edit of a released entry: restore the at-tag text "
+                "verbatim and record the follow-up under Unreleased (#1486)]"
+            )
+        else:
+            mislabeled.append(f"{section}: {head}")
 
 if mislabeled:
     print("\n".join(mislabeled))
@@ -352,6 +385,42 @@ if out="$(check "$SYNREPO/CHANGELOG.md" "$SYNREPO")"; then
   pass "the inner-issue shape does not false-fire"
 else
   fail "the inner-issue shape does not false-fire" "$out"
+fi
+
+# ─── Test 3b: a post-tag EDIT of a released entry gets the distinct message ─
+
+echo "── synthetic: an in-place post-tag edit of a released entry is named as such"
+
+# The #1486 shape: a released section's entry was rewritten in place after
+# the tag (the follow-up landing rewrote "the half lives in #200" to "has
+# since landed (#200)"). The exact line no longer matches the tag (the
+# at-tag carve-out misses) but the bullet head did exist at the tag, so the
+# checker must name the post-tag-edit class and its remedy, not the generic
+# mislabel wording. The red-first run of this case against the pre-hardening
+# checker showed the generic message; this test pins the distinct one.
+cat > "$SYNREPO/CHANGELOG.md" << 'MD'
+# Changelog
+
+## [Unreleased]
+
+## [v1.0.0] - 2026-01-01
+
+### Fixed
+- Fixed the real thing that shipped in v1.0.0 (#100).
+- Documented the runbook gaps tracked by the inner issue (#200): the tail now says the workflow half has since landed (#200).
+
+MD
+git -C "$SYNREPO" add -A
+git -C "$SYNREPO" commit --quiet -m "fix: land the workflow half (#200)"
+
+if out="$(check "$SYNREPO/CHANGELOG.md" "$SYNREPO")"; then
+  fail "a post-tag edit of a released entry is named as such" "check passed on the edited released entry"
+else
+  if grep -qF "[post-tag edit of a released entry" <<< "$out" && grep -qF "Documented the runbook gaps" <<< "$out"; then
+    pass "a post-tag edit of a released entry is named as such, remedy stated"
+  else
+    fail "a post-tag edit of a released entry is named as such, remedy stated" "wrong output: $out"
+  fi
 fi
 
 # ─── Test 4: the real tree, when the checkout can verify it ─────────────────
