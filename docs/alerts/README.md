@@ -178,6 +178,18 @@ Alert rules aligned with the SLOs in [`../slo.md`](../slo.md):
   is gone", not "N% of calls failed", so a ratio threshold would be the
   wrong shape; see `runbooks/mcp-server-operations/README.md` for triage
   (issue #1425).
+- `MCPServerDeprecatedToolCalls` - at least one tool call in the last
+  24h was dispatched through a deprecated tool-name alias
+  (`mcpserver_deprecated_tool_calls_total{tool}`, recorded by both
+  servers' dispatch legs when a `tools/call` name resolves through a
+  registered alias rather than a current tool name). Informational by
+  design: the call succeeds through the alias (the v1.0 deprecation
+  cycle, kubestellar-mcp#1469), so no SLO is breached - the alert exists
+  so an alias's sunset stays data-driven, showing which old names still
+  have un-migrated clients before the removal version arrives. Each
+  dispatch also emits a `deprecated tool alias called` structured log
+  line carrying the tool, replacement, and removal version for
+  correlating the offending clients.
 - `MCPServerHighExecFanoutFailureRate` — per-cluster failure rate of the
   exec-based fan-out tools (`mcpserver_exec_fanout_total{status="error"}`,
   recorded by `pkg/deploy/mcp/helm`'s `aggregateHelmResults` and

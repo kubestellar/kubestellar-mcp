@@ -553,3 +553,34 @@ spec:
               the other alerts in this file can fire once this happens,
               since they all depend on live mcpserver_* series. See
               runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md#diagnosing-a-scrape-target-outage.
+
+        # Deprecated-alias usage (kubestellar-mcp#1469): the v1.0
+        # "breaking changes only via deprecation cycle" contract relies on
+        # this counter to make the sunset data-driven - an alias is
+        # removed once this series shows its clients have migrated.
+        # Informational severity (no SLO is breached by a client using an
+        # old name; the call still succeeds through the alias), like the
+        # drift-check-errors rule's count-based shape: fire on any
+        # non-zero count in 24h so a single migrating client is visible,
+        # while the removal decision itself stays with the maintainer
+        # reading the series.
+        - alert: MCPServerDeprecatedToolCalls
+          expr: increase(mcpserver_deprecated_tool_calls_total[24h]) > 0
+          labels:
+            severity: info
+          annotations:
+            summary: "kubestellar-mcp tool calls are still using a deprecated alias"
+            description: >-
+              At least one tool call in the last 24h was dispatched
+              through a deprecated tool-name alias rather than the
+              tool's current name. The call succeeded (the alias still
+              resolves to the replacement's handler until its removal
+              version), so no SLO is breached - this alert exists so the
+              alias's sunset stays data-driven: clients that have not
+              migrated are counted here, and the alias is removed once
+              this series goes quiet for its full deprecation window
+              (the policy in docs/ARCHITECTURE.md). To find which
+              clients, correlate the server's "deprecated tool alias
+              called" log lines, which carry the tool, replacement, and
+              removal version; see
+              runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md#using-the-metrics-endpoint.

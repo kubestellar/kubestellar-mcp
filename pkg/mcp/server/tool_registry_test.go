@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -55,8 +56,12 @@ func TestFindToolHandler_ReturnsHandlerForKnownTool(t *testing.T) {
 
 func TestRegisteredTools_CountMatchesRegistry(t *testing.T) {
 	tools := registeredTools()
-	assert.Equal(t, len(toolRegistry.Defs()), len(tools),
-		"registeredTools() length should match toolRegistry length")
+	// registeredTools() serves every tool plus every deprecated alias
+	// (the v1.0 deprecation cycle, kubestellar-mcp#1469): the old names
+	// stay listed until their removal version, so the length identity is
+	// defs + aliases, not defs alone.
+	assert.Equal(t, len(toolRegistry.Defs())+len(toolRegistry.Aliases()), len(tools),
+		"registeredTools() length should match toolRegistry defs plus aliases")
 }
 
 func TestRegisteredTools_InputSchemaHasObjectType(t *testing.T) {
@@ -64,4 +69,50 @@ func TestRegisteredTools_InputSchemaHasObjectType(t *testing.T) {
 		assert.Equal(t, "object", td.Schema.InputSchema.Type,
 			"tool %q InputSchema.Type should be 'object'", td.Schema.Name)
 	}
+}
+
+// TestRegisterDeprecatedTool pins the v1.0 deprecation-cycle registration
+// seam (kubestellar-mcp#1469): RegisterDeprecatedTool binds an old name to
+// a currently-registered tool's handler, the alias's entry in
+// registeredTools() carries the deprecation notice naming the replacement,
+// and dispatch through the old name returns the new name's result.
+func TestRegisterDeprecatedTool(t *testing.T) {
+	// Guard against the test mutating the package-level registry for
+	// other tests: verify the alias afterwards but use a tool that is
+	// definitely registered (list_clusters, pinned by
+	// tools_registry_validation_test.go).
+	RegisterDeprecatedTool("list_cluster", "list_clusters", "v0.9.27", "v0.11.0")
+
+	handler := findToolHandler("list_cluster")
+	require.NotNil(t, handler, "findToolHandler should resolve the deprecated alias")
+
+	alias, ok := toolRegistry.Alias("list_cluster")
+	require.True(t, ok, "Alias(list_cluster) should resolve after registration")
+	assert.Equal(t, "list_clusters", alias.NewName)
+	assert.Equal(t, "v0.9.27", alias.SinceVersion)
+	assert.Equal(t, "v0.11.0", alias.RemovalVersion)
+
+	// The alias appears in tools/list output with its notice.
+	found := false
+	for _, tool := range registeredTools() {
+		if tool.Name == "list_cluster" {
+			found = true
+			assert.Contains(t, tool.Description, "DEPRECATED since v0.9.27")
+			assert.Contains(t, tool.Description, "list_clusters")
+			assert.Contains(t, tool.Description, "v0.11.0")
+		}
+	}
+	assert.True(t, found, "registeredTools() should list the deprecated alias")
+}
+
+// TestRegisterDeprecatedToolUnknownTargetPins pins the fail-fast contract:
+// an alias whose replacement names no registered tool panics at
+// registration rather than dispatching nil at the first client call.
+func TestRegisterDeprecatedToolUnknownTargetPins(t *testing.T) {
+	defer func() {
+		r := recover()
+		require.NotNil(t, r, "RegisterDeprecatedTool with an unregistered target should panic")
+		assert.Contains(t, fmt.Sprint(r), "not registered")
+	}()
+	RegisterDeprecatedTool("old_thing", "definitely_not_a_tool_xyz", "v0.9.27", "v0.11.0")
 }

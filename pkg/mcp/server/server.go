@@ -221,6 +221,22 @@ func (s *Server) handleToolsCall(ctx context.Context, req *Request) {
 			return rpcloop.ToolCallOutcome{Found: false}
 		}
 
+		// The v1.0 deprecation cycle (kubestellar-mcp#1469): a call that
+		// resolved through a deprecated alias records the sunset counter
+		// and one structured log line carrying the migration target, so
+		// the removal decision is data-driven rather than a guessed date.
+		// Recorded inside the dispatch closure, after the handler was
+		// found but before it runs, so a call through an alias that then
+		// fails is still counted as a deprecated call.
+		if alias, ok := toolRegistry.Alias(params.Name); ok {
+			metrics.RecordDeprecatedToolCall(alias.OldName)
+			klog.V(2).InfoS("deprecated tool alias called",
+				"tool", alias.OldName,
+				"replacement", alias.NewName,
+				"deprecated_since", alias.SinceVersion,
+				"removal_version", alias.RemovalVersion)
+		}
+
 		start := time.Now()
 		result, isError = handler(ctx, s.deps(), params.Arguments)
 		return rpcloop.ToolCallOutcome{

@@ -237,6 +237,34 @@ If the tool changes the user experience, update the relevant files:
 - `README.md` or `docs/index.md` tool tables — `make docs-check` fails CI until every registered tool appears in them, so add the row in the same PR
 - matching markdown in `commands/` if the Claude Code command descriptions should surface the new workflow (same check: every `commands/<name>.md` needs its slash-command table row)
 
+## Deprecating and renaming a tool (the v1.0 stable-API contract)
+
+The v1.0 roadmap promises "breaking changes only via deprecation cycle" for
+MCP tool names (ROADMAP.md, tracked in #1469). A rename is therefore never a
+hard break: the old name is registered as a **deprecated alias** of the new
+one, and both stay served until the removal version.
+
+- `kubestellar-ops`: call `RegisterDeprecatedTool(oldName, newName,
+  sinceVersion, removalVersion)` from `pkg/mcp/server` (it binds the alias
+  to the new name's registered handler and panics if `newName` is not
+  registered, so a typo'd migration target fails at startup).
+- `kubestellar-deploy`: call the `Server.RegisterDeprecatedTool(...)` method
+  with the same arguments (same fail-fast contract).
+
+Each call dispatched through an alias still executes the replacement's
+handler, so existing clients keep working, and the server records
+`mcpserver_deprecated_tool_calls_total{tool}` (the old name is the label)
+plus one structured `deprecated tool alias called` log line carrying the
+replacement and removal version. `tools/list` keeps serving the old name
+with a `DEPRECATED since ... use ... instead` description until the removal.
+
+**Policy: a renamed tool serves both names for two minor releases, then
+removes the old one.** The removal itself is a normal registry edit (delete
+the `RegisterDeprecatedTool` call); make it once
+`mcpserver_deprecated_tool_calls_total` has been quiet for the full window -
+the counter and the informational `MCPServerDeprecatedToolCalls` alert exist
+precisely so that decision is data-driven rather than a guessed date.
+
 ## Testing approach
 
 The repository is mostly covered by Go unit tests colocated with the implementation.
