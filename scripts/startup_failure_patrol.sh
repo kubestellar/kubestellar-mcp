@@ -32,21 +32,72 @@
 #     Renders the markdown body for the burst issue from the TSV on
 #     stdin (the output of list-runs): the lookback window, the run
 #     count, the run table, and the runbook link.
+#   startup_failure_patrol.sh clean-window-body
+#     Renders the single resolution comment body the workflow posts on
+#     the still-open burst-tracking issue when a patrol window comes
+#     back clean (run_count == 0): the burst-tracking issue's close
+#     condition ("the burst clears and a patrol window reports a clean
+#     pass", runbooks/mcp-server-operations/ci-incidents-and-
+#     escalation.md's collateral-close section) has no detector without
+#     this mode - on a clean window every patrol step is skipped, so
+#     the patrol goes silent exactly when the issue is waiting for its
+#     all-clear. The body names the clean window, the close condition
+#     and this run; closing the issue stays a human act, so an incident
+#     is never ended by automation alone.
+#   startup_failure_patrol.sh patrol-summary
+#     Emits the single-line, machine-readable outcome record for the
+#     patrol run itself: `PATROL_SUMMARY:
+#     {"status":"pass|burst|query_error","run_count":"0|N|unknown",
+#     "lookback_hours":26,"action":"none|issue|comment|clean_window|
+#     skipped"}` plus the generic $GITHUB_STEP_SUMMARY table when that
+#     variable is set (the same convention check-g204-ledger.sh and
+#     check-fuzz-matrix-completeness.sh already use in this repo). The
+#     patrol is the only detector for the burst class, so its own
+#     outcome record is the one place a silently skipped or failing
+#     patrol would otherwise leave nothing grep-able behind: without it
+#     a clean window, a detected burst and a dead query are
+#     indistinguishable in the job log.
 #
 # Required env vars:
-#   REPOSITORY        - e.g. "kubestellar/kubestellar-mcp" (both modes)
+#   REPOSITORY        - e.g. "kubestellar/kubestellar-mcp" (list-runs,
+#                       patrol-body, clean-window-body, patrol-summary)
+#   PATROL_STATUS     - patrol-summary only: "pass" (query succeeded,
+#                       zero in-window runs - a clean window), "burst"
+#                       (query succeeded, one or more runs), or
+#                       "query_error" (the list step's query failed;
+#                       run_count is unknown, never zero - a dead query
+#                       must not read as a clean window)
+#   RUN_COUNT         - patrol-summary only: the list step's run_count
+#                       output (0 for a clean window; for query_error
+#                       pass the literal "unknown" so the record cannot
+#                       be mistaken for a clean zero)
 # Optional:
 #   LOOKBACK_HOURS    - lookback window for list-runs / window line in
-#                       the body (default 26)
+#                       the body / lookback_hours field in the summary
+#                       (default 26)
 #   GH                - override the gh binary (used by tests)
 #   NOW               - override the timestamp line (used by tests)
 #   PATROL_RUN_URL    - link to the patrol run itself, appended to the
 #                       body when set (used by the workflow)
+#   PATROL_ACTION     - patrol-summary only: what the workflow did
+#                       about the window ("none" for a clean window
+#                       with no open tracking issue, "issue" or
+#                       "comment" when a burst issue was filed or
+#                       commented on, "clean_window" when the
+#                       resolution comment was posted on a still-open
+#                       tracking issue, "skipped" when a later step was
+#                       skipped after a query error); defaults to
+#                       "unknown"
 #
 # list-runs exit status: 0 on a successful query whether or not any runs
 # were found (an empty window is a clean window, not a failure), 1 on a
 # failed query so a dead patrol never reports a false all-clear.
 # patrol-body exit status: 0 on success, 1 on missing env var.
+# clean-window-body exit status: 0 on success, 1 on missing env var.
+# patrol-summary exit status: 0 when PATROL_STATUS is "pass" or
+# "burst", 1 on "query_error" or any other value (the record is emitted
+# first so the failure is still grep-able, then the exit status carries
+# it to the job conclusion for an if: always() step).
 #
 # Pagination: pages are fetched until one returns fewer than PER_PAGE
 # runs (that partial page is the last), capped at MAX_PAGES so a
@@ -179,8 +230,75 @@ EOF2
     printf -- '---\n'
     printf '*This issue was automatically created by the startup-failure patrol workflow.*\n'
     ;;
+  clean-window-body)
+    # The resolution half of the burst-tracking issue's close condition:
+    # the burst half was always covered (the steps above), but "and a
+    # patrol window reports a clean pass" (the runbook's
+    # collateral-close section) had no detector - on a clean window
+    # every one of those steps is skipped, so the issue waited forever
+    # for an all-clear the patrol never delivered. The workflow calls
+    # this mode from its clean-window resolution step (run_count == 0 &&
+    # an open dedup issue exists) and posts the body as one comment.
+    # The issue is not closed here: a human closes it with this
+    # evidence, keeping a person in the loop on ending an incident.
+    # Mirrors the landed kubestellar/homebrew-tap implementation
+    # (clean-window-body mode, PR #879), the hardened sibling this
+    # patrol's script half was cut from.
+    require REPOSITORY
+    printf '## Clean window: pull_request_target startup_failure burst\n\n'
+    printf 'The scheduled Actions-API patrol found **zero** `pull_request_target` workflow runs that concluded `startup_failure` in the last %s hours.\n\n' "$lookback_hours"
+    printf '| Detail | Value |\n'
+    printf '|--------|-------|\n'
+    printf '| **Repository** | `%s` |\n' "$REPOSITORY"
+    printf '| **Clean window reported** | %s |\n' "$now"
+    if [ -n "${PATROL_RUN_URL:-}" ]; then
+      printf '| **Patrol run** | %s |\n' "$PATROL_RUN_URL"
+    fi
+    printf '\n'
+    printf "This is the close condition this issue was waiting on: the runbook's collateral-close section keeps the auto-filed burst issue open until the burst clears **and** a patrol window reports a clean pass. Both halves now hold: the burst steps of the patrol stopped firing, and this run's %s-hour lookback found no in-class run.\n\n" "$lookback_hours"
+    printf "A maintainer can close this issue with this comment as the evidence (the patrol deliberately does not close it itself, so ending an incident stays a human act). If the burst recurs, the patrol files or comments on this issue again within its next %s-hour window.\n\n" "$lookback_hours"
+    printf -- '---\n'
+    printf '*This comment was automatically created by the startup-failure patrol workflow.*\n'
+    ;;
+  patrol-summary)
+    # The single-line, machine-readable outcome record for the patrol
+    # run itself, emitted on every exit path (the workflow calls this
+    # from an if: always() final step). Without it a clean window, a
+    # detected burst and a dead query are indistinguishable in the job
+    # log: the patrol is the ONLY detector for this burst class (see
+    # the workflow header), so its own outcome record is the one place
+    # a silently skipped or failing patrol would otherwise leave
+    # nothing grep-able behind. run_count keeps its caller-given form -
+    # 0 for a clean window, N for a burst, or the literal "unknown"
+    # after a failed query - and is forced through the string type so
+    # "unknown" cannot be read as a clean zero by anything parsing the
+    # record numerically. The key order is the stable grep marker.
+    # A query_error (or an unexpected status value) must not read as a
+    # passing patrol: the record is emitted first (so the failure is
+    # still grep-able), then the exit status carries it to the job
+    # conclusion. Mirrors the landed kubestellar/homebrew-tap
+    # implementation (patrol-summary mode via its lib_emit_summary.sh,
+    # PR #845); this repository has no shared emit-summary lib, so this
+    # mode owns its one-line JSON emission itself.
+    require REPOSITORY
+    require PATROL_STATUS
+    require RUN_COUNT
+    printf 'PATROL_SUMMARY: {"status":"%s","run_count":"%s","lookback_hours":%s,"action":"%s"}\n' \
+      "$PATROL_STATUS" "$RUN_COUNT" "$lookback_hours" "${PATROL_ACTION:-unknown}"
+    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+      printf '### Patrol summary\n\n' >> "$GITHUB_STEP_SUMMARY"
+      printf '| status | run_count | lookback_hours | action |\n' >> "$GITHUB_STEP_SUMMARY"
+      printf '|--------|-----------|----------------|--------|\n' >> "$GITHUB_STEP_SUMMARY"
+      printf '| %s | %s | %s | %s |\n' \
+        "$PATROL_STATUS" "$RUN_COUNT" "$lookback_hours" "${PATROL_ACTION:-unknown}" \
+        >> "$GITHUB_STEP_SUMMARY"
+    fi
+    if [ "$PATROL_STATUS" != "pass" ] && [ "$PATROL_STATUS" != "burst" ]; then
+      exit 1
+    fi
+    ;;
   *)
-    echo "startup_failure_patrol.sh: unknown mode '$mode' (expected list-runs|patrol-body)" >&2
+    echo "startup_failure_patrol.sh: unknown mode '$mode' (expected list-runs|patrol-body|clean-window-body|patrol-summary)" >&2
     exit 1
     ;;
 esac

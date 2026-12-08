@@ -657,6 +657,28 @@ vector), and a maintainer seeing the metadata sweep close the tracker
 again - with or without a keyword - should reopen it rather than let
 the patrol orphan the record.
 
+#### Closing the loop: the tracker's close condition
+
+The auto-filed burst tracker closes when the burst clears **and** a
+patrol window reports a clean pass, with the all-clear delivered as a
+comment on the tracker and the close itself a human act (the patrol
+never closes the issue it files, so ending an incident stays a person's
+decision with the evidence in place). The script half of that contract
+is landed: `scripts/startup_failure_patrol.sh clean-window-body` (see
+triage step 5 above) renders the resolution comment a clean window
+posts on the still-open tracker. The workflow half - the
+clean-window resolution step that posts it, gated on
+`run_count == 0` with the dedup check widened to run on a clean window
+too - is specified verbatim in the folded finding on the closed
+[#1432](https://github.com/kubestellar/kubestellar-mcp/issues/1432)
+for a workflows-capable lane; until it lands, a maintainer judging the
+close condition runs the patrol's own query manually
+(`scripts/startup_failure_patrol.sh list-runs` with `REPOSITORY` set)
+and closes the tracker with the output as evidence. If the burst
+recurs after a close, the patrol's next run files or comments on a
+tracker again within its 26-hour window, so a premature close costs
+one duplicated comment, not the record.
+
 #### Triage and response
 
 1. **Correlate across sibling repositories before changing anything.** The
@@ -740,7 +762,22 @@ the patrol orphan the record.
    `workflow-failure,kind/bug,lifecycle/frozen` so `stale.yml` cannot
    auto-close an unresolved burst tracker. It exits non-zero on a dead
    query so a broken patrol fails loudly rather than reporting a false
-   all-clear. The gap was tracked in
+   all-clear. The script also carries two modes the workflow has **not
+   wired yet**, both landed with their regression tests and specified
+   for the workflows-capable lane (the folded finding on the closed
+   [#1432](https://github.com/kubestellar/kubestellar-mcp/issues/1432)
+   carries the exact workflow steps):
+   `clean-window-body` renders the resolution comment a clean window
+   owes the still-open burst tracker (without it, every patrol step is
+   skipped on a clean window, so the tracker's close condition below
+   waited forever for an all-clear the patrol never delivered), and
+   `patrol-summary` emits the single-line
+   `PATROL_SUMMARY: {"status","run_count","lookback_hours","action"}`
+   outcome record that keeps a clean window, a detected burst and a
+   dead query distinguishable in the job log. Until the workflow wires
+   them, the manual check in item 2's `gh run list` plus the tracker's
+   own dated comments remain the only record of a clean window. The
+   gap was tracked in
    [#1440](https://github.com/kubestellar/kubestellar-mcp/issues/1440)
    (which supersedes the collateral-closed
    [#1405](https://github.com/kubestellar/kubestellar-mcp/issues/1405),
