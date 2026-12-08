@@ -47,6 +47,13 @@
 #      only the tool-error metrics - an operator following the link during
 #      an SLO 2 breach was never shown the dedicated metric (the sharpest
 #      instance of case 1's class).
+#   5. the same source-driven direction for docs/slo.md's "Prometheus
+#      metrics (opt-in)" enumeration: every registered mcpserver_* metric
+#      must appear backticked in that paragraph (kubestellar-mcp#1496:
+#      mcpserver_deprecated_tool_calls_total landed with its runbook row,
+#      alert rule and dashboard panel while the SLO reference's own
+#      enumeration - which explicitly cross-references the alerts built on
+#      the listed metrics - omitted it, and no gate noticed).
 
 set -euo pipefail
 
@@ -179,6 +186,44 @@ if grep -q 'mcpserver_discovery_latency_seconds' <<< "$latency_section"; then
 else
   fail "the SLO 2 latency section never mentions mcpserver_discovery_latency_seconds" \
     "MCPServerHighDiscoveryLatencyP95 links to this section; add the metric to its step-2 grep so the linked procedure shows the metric the alert fired on"
+fi
+
+# Case 5: docs/slo.md's "Prometheus metrics (opt-in)" enumeration names
+# every registered mcpserver_* metric. The paragraph is the reference-doc
+# enumeration an operator reads to learn what /metrics exposes and which
+# alerts are built on it (#1496: the deprecation counter shipped with its
+# runbook row and alert while this enumeration stayed silent). Extraction
+# mirrors the runbook arm: backticked tokens, sorted unique - but the
+# whole paragraph is one bullet, so the section slice is the bullet line
+# starting at "- **Prometheus metrics (opt-in):**" (single physical line;
+# the repo's markdown keeps it unwrapped).
+SLO_MD="$ROOT/docs/slo.md"
+if [ ! -f "$SLO_MD" ]; then
+  echo "metrics-inventory-doc-drift.test.sh: docs/slo.md not found at $SLO_MD" >&2
+  exit 2
+fi
+slo_enum="$(grep '^- \*\*Prometheus metrics (opt-in):\*\*' "$SLO_MD" | head -1)"
+if [ -z "$slo_enum" ]; then
+  echo "metrics-inventory-doc-drift.test.sh: 'Prometheus metrics (opt-in)' bullet not found in docs/slo.md - the paragraph was likely restructured; update this test's extraction in the same change" >&2
+  exit 2
+fi
+slo_metrics="$(grep -oE '`mcpserver_[^`]+`' <<< "$slo_enum" | tr -d '`' | sort -u)"
+if [ -z "$slo_metrics" ]; then
+  echo "metrics-inventory-doc-drift.test.sh: no backticked mcpserver_* names found in the slo.md enumeration - the paragraph was likely restructured; update this test's extraction in the same change" >&2
+  exit 2
+fi
+
+missing_from_slo=""
+while IFS= read -r m; do
+  if ! grep -qxF "$m" <<< "$slo_metrics"; then
+    missing_from_slo="$missing_from_slo $m"
+  fi
+done <<< "$registered_metrics"
+if [ -z "$missing_from_slo" ]; then
+  pass "every registered mcpserver_* metric appears in the slo.md metrics enumeration"
+else
+  fail "registered metrics missing from the slo.md enumeration:$missing_from_slo" \
+    "add the metric to the 'Prometheus metrics (opt-in)' bullet in docs/slo.md (same one-line framing the runbook and alerts README carry, citing the alert built on it), in the same PR that adds the metric to pkg/metrics/metrics.go"
 fi
 
 echo ""
