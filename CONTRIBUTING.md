@@ -25,7 +25,7 @@ Thanks for contributing to kubestellar-mcp.
 ### Integration tests
 
 - The repository has a `test/integration/` package (kubestellar-mcp#1063) that exercises MCP tool handlers end-to-end against a real `kube-apiserver`, using [`sigs.k8s.io/controller-runtime/pkg/envtest`](https://pkg.go.dev/sigs.k8s.io/controller-runtime/pkg/envtest) to start a local `kube-apiserver` + `etcd` pair (no kubelet, no container runtime, no `kind`/Docker, no live cluster required).
-- Every file in `test/integration/` carries the `//go:build integration` build tag, so it is excluded from the default `go test ./...` / `make test` fast path and from the per-package coverage ratchet (`.github/go-package-coverage-ratchet.txt`, which only scans `pkg/`, `cmd/`, `internal/`). See `test/integration/README.md` for what is covered (currently `pkg/deploy/mcp/kubectl` apply/delete and all seven `pkg/mcp/server/workloads` tools) and why `pkg/deploy/mcp/helm` is a documented gap for this harness.
+- Every file in `test/integration/` carries the `//go:build integration` build tag, so it is excluded from the default `go test ./...` / `make test` fast path and from the per-package coverage ratchet (`.github/go-package-coverage-ratchet.txt`, which only scans `pkg/`, `cmd/`, `internal/`). See `test/integration/README.md` for what is covered (currently `pkg/deploy/mcp/kubectl` apply/delete, all seven `pkg/mcp/server/workloads` tools, and all five `pkg/deploy/mcp/deploy` tools) and why `pkg/deploy/mcp/helm` is a documented gap for this harness.
 - Run it locally with:
 
   ```sh
