@@ -63,6 +63,7 @@ Ask Claude:
 ## Developer Documentation
 
 - [Architecture and Developer Guide](./ARCHITECTURE.md)
+- [MCP Tool Schemas](./tool-schemas.md) - every tool's parameter contract, generated from the Go registration sites
 
 ## Operations
 

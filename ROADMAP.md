@@ -65,8 +65,8 @@ File an issue or comment here to influence what gets prioritized.
 ## Mid-term — v1.0 (Q4 2026 / Q1 2027)
 
 ### Stable API contract
-- Finalize MCP tool names and parameter schemas — breaking changes only via deprecation cycle (the deprecation-cycle machinery shipped: `RegisterDeprecatedTool` alias dispatch with a DEPRECATED notice in `tools/list`, `mcpserver_deprecated_tool_calls_total`, and the `MCPServerDeprecatedToolCalls` alert, #1469/PR #1495; the parameter-schemas half is tracked in #1492)
-- Publish tool schemas to docs site (tracked in #1492: source-driven generator emitting `docs/tool-schemas.md` for the 61 registered tools, with a drift gate in `make docs-check`; the kubestellar/docs site page mirrors it as a follow-on)
+- Finalize MCP tool names and parameter schemas — breaking changes only via deprecation cycle (the deprecation-cycle machinery shipped: `RegisterDeprecatedTool` alias dispatch with a DEPRECATED notice in `tools/list`, `mcpserver_deprecated_tool_calls_total`, and the `MCPServerDeprecatedToolCalls` alert, #1469/PR #1495; the parameter-schemas half now has its published reference: `docs/tool-schemas.md`, generated from the registration sites with a `make docs-check` drift gate, #1492)
+- Publish tool schemas to docs site (tracked in #1492: the source-driven generator `scripts/generate_tool_schemas.py` emits `docs/tool-schemas.md` for all 61 registered tools, with a drift gate in `make docs-check`; the kubestellar/docs site page mirrors it as a follow-on)
 
 ### KubeStellar core integration
 - Use KubeStellar `BindingPolicy` for intelligent workload placement via `kubestellar-deploy`
