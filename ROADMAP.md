@@ -65,8 +65,8 @@ File an issue or comment here to influence what gets prioritized.
 ## Mid-term — v1.0 (Q4 2026 / Q1 2027)
 
 ### Stable API contract
-- Finalize MCP tool names and parameter schemas — breaking changes only via deprecation cycle
-- Publish tool schemas to docs site
+- Finalize MCP tool names and parameter schemas — breaking changes only via deprecation cycle (deprecation-cycle half tracked in #1469)
+- Publish tool schemas to docs site (tracked in #1492: source-driven generator emitting `docs/tool-schemas.md` for the 61 registered tools, with a drift gate in `make docs-check`; the kubestellar/docs site page mirrors it as a follow-on)
 
 ### KubeStellar core integration
 - Use KubeStellar `BindingPolicy` for intelligent workload placement via `kubestellar-deploy`
