@@ -1,6 +1,8 @@
 package gitops
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +13,21 @@ import (
 )
 
 func TestValidateRepoURL(t *testing.T) {
+	// The "valid https" row carries a hostname (github.com), so
+	// validateRepoURLWithSchemes resolves it through gitopsHostResolver to
+	// apply the SSRF blocked-IP guard. Pointing the resolver at a stub that
+	// returns a public IP keeps the row deterministic: on 2026-12-06 the
+	// main-branch Build and Test run (47673853700) went red because the
+	// runner's stub resolver (127.0.0.53:53) timed out for 3s and the live
+	// lookup surfaced as "DNS lookup failed ... i/o timeout", a
+	// network-environment failure, not a code failure. This mirrors the
+	// stubResolver seam pkg/security/netguard's own tests use
+	// (resolve_test.go) and the Helm side's setHelmMockResolver.
+	orig := gitopsHostResolver
+	t.Cleanup(func() { gitopsHostResolver = orig })
+	gitopsHostResolver = func(_ context.Context, _ string) ([]string, error) {
+		return []string{"140.82.112.4"}, nil // public IP, no live DNS
+	}
 	tests := []struct {
 		name    string
 		url     string
@@ -40,6 +57,47 @@ func TestValidateRepoURL(t *testing.T) {
 				t.Errorf("validateRepoURLWithSchemes(%q) error = %v, wantErr %v", tt.url, err, tt.wantErr)
 			}
 		})
+	}
+}
+
+// TestValidateRepoURL_HostnameBlockedIPRejected pins the hostname-resolving
+// arm of the SSRF guard: a host whose DNS answer includes a blocked address
+// (RFC 1918 here) must be rejected even when the scheme and URL shape are
+// valid. Deterministic via the gitopsHostResolver stub; previously this
+// branch was only reachable from the "valid https" row's live lookup, which
+// could never return a blocked IP on a healthy network.
+func TestValidateRepoURL_HostnameBlockedIPRejected(t *testing.T) {
+	orig := gitopsHostResolver
+	t.Cleanup(func() { gitopsHostResolver = orig })
+	gitopsHostResolver = func(_ context.Context, _ string) ([]string, error) {
+		return []string{"140.82.112.4", "10.0.0.1"}, nil // public + private
+	}
+	err := validateRepoURLWithSchemes("https://github.com/org/repo.git", allowedRepoSchemes)
+	if err == nil {
+		t.Fatal("expected blocked-IP error for hostname resolving to 10.0.0.1, got nil")
+	}
+	if !strings.Contains(err.Error(), "blocked IP") {
+		t.Fatalf("expected 'blocked IP' error, got %v", err)
+	}
+}
+
+// TestValidateRepoURL_DNSFailurePropagates pins the resolver-error arm: a
+// hostname that cannot be resolved must fail closed ("cannot verify
+// safety"), matching the fail-closed contract documented on
+// revalidateRepoHost and netguard.ResolveAndBlock. Deterministic via the
+// stub; no live DNS.
+func TestValidateRepoURL_DNSFailurePropagates(t *testing.T) {
+	orig := gitopsHostResolver
+	t.Cleanup(func() { gitopsHostResolver = orig })
+	gitopsHostResolver = func(_ context.Context, _ string) ([]string, error) {
+		return nil, errors.New("lookup github.com: i/o timeout")
+	}
+	err := validateRepoURLWithSchemes("https://github.com/org/repo.git", allowedRepoSchemes)
+	if err == nil {
+		t.Fatal("expected DNS-failure error, got nil")
+	}
+	if !strings.Contains(err.Error(), "DNS lookup failed") {
+		t.Fatalf("expected 'DNS lookup failed' error, got %v", err)
 	}
 }
 

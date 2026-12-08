@@ -23,6 +23,15 @@ var validGitBranchPattern = regexp.MustCompile(`^[a-zA-Z0-9._/-]+$`)
 // gitopsDNSTimeout bounds hostname resolution for repo URL validation.
 const gitopsDNSTimeout = 3 * time.Second
 
+// gitopsHostResolver resolves a hostname to IP strings, mirroring
+// net.DefaultResolver.LookupHost's signature. It is a package-level
+// variable so tests can substitute a deterministic stand-in (the same
+// seam pkg/security/netguard.DefaultResolver and the Helm-side
+// helmHostResolver/SetHostResolver already provide) instead of
+// depending on the host's real DNS. The default is the standard
+// library resolver used by the production path.
+var gitopsHostResolver = net.DefaultResolver.LookupHost
+
 // isGitopsBlockedIP returns true if ip falls into a range that must not be
 // contacted by git clone (loopback, private, link-local, unspecified, CGNAT,
 // cloud metadata). Delegates to the shared predicate in pkg/security/netguard
@@ -66,7 +75,7 @@ func validateRepoURLWithSchemes(repo string, schemes map[string]bool) error {
 		} else {
 			ctx, cancel := context.WithTimeout(context.Background(), gitopsDNSTimeout)
 			defer cancel()
-			ips, err := net.DefaultResolver.LookupHost(ctx, host)
+			ips, err := gitopsHostResolver(ctx, host)
 			if err != nil {
 				return fmt.Errorf("repo URL %q: DNS lookup failed — cannot verify safety: %w", repo, err)
 			}
