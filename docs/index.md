@@ -525,6 +525,12 @@ kubestellar-ops watch-upgrade --context=prod-cluster --interval=5s
 
 # Show version information
 kubestellar-ops version
+
+# Generate shell completion
+kubestellar-ops completion bash
+
+# List available commands
+kubestellar-ops help
 ```
 
 #### Live Progress Bar
@@ -551,6 +557,9 @@ kubestellar-deploy version
 
 # Generate shell completion
 kubestellar-deploy completion bash
+
+# List available commands
+kubestellar-deploy help
 ```
 
 `kubestellar-deploy` does not currently expose standalone deployment subcommands. Outside MCP server mode, the CLI only provides informational commands such as `version`, `completion`, and `help`. App deployment, GitOps, Helm, kubectl, kustomize, and labeling workflows are available through the MCP tool server started with `--mcp-server`. To target a different Kubernetes environment, point `KUBECONFIG` at the desired kubeconfig (or switch the active context in that kubeconfig) before starting the binary.

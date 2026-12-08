@@ -77,6 +77,56 @@ DEPLOY_REGISTRARS = [
 COMMANDS_DIR = "commands"
 COMMAND_EXCLUDES = {"README.md", "TEMPLATE.md"}
 
+# --- Check 5 sources: environment variables read by the binaries. ---------
+# Non-test Go trees walked for os.Getenv/os.LookupEnv literals. Kept explicit
+# so a top-level dir moving is visible here, matching the registrars above.
+GO_SOURCE_DIRS = ["pkg", "cmd", "internal"]
+# os.Getenv("NAME") / os.LookupEnv("NAME"), double-quoted literal.
+GETENV_RE = re.compile(r'os\.(?:Getenv|LookupEnv)\(\s*"([A-Z][A-Z0-9_]*)"\s*\)')
+
+# --- Check 6 sources: the two binaries' cobra subcommand trees. -----------
+# A Use: literal's first word is the subcommand name (`Use: "health
+# [cluster-name]"` registers `health`). Sites are explicit (never globbed)
+# so a moved file is a usage error, not a silently shrunk tree — the same
+# contract the registrars above carry. The roots (pkg/cmd/root.go,
+# pkg/deploy/cmd/root.go) are validated to exist but not collected: their
+# Use: literal names the binary itself.
+#
+# OPS_SUBCOMMAND_TREE maps each kubestellar-ops registration site to the
+# invocation prefix its commands live under in the docs (`kubestellar-ops`
+# for root-level commands, `kubestellar-ops clusters` for the clusters
+# group's children); DEPLOY likewise. The prefix is what makes a nested
+# command checkable: `clusters list` is documented as
+# `kubestellar-ops clusters list`, so the gate must ask for that form, not
+# for a nonexistent `kubestellar-ops list`.
+OPS_ROOT = "pkg/cmd/root.go"
+OPS_SUBCOMMAND_TREE = [
+    ("kubestellar-ops", ["pkg/cmd/ai/query.go", "pkg/cmd/upgrade/watch.go",
+                         "internal/version/versioncmd/cmd.go"]),
+    # The clusters group's Use: literal (`clusters`) names the group itself;
+    # its invocation form `kubestellar-ops clusters` is implied by the
+    # children's `kubestellar-ops clusters list` lines, so the group file
+    # contributes only the prefix and its children are what get checked.
+    ("kubestellar-ops clusters", ["pkg/cmd/clusters/health.go",
+                                  "pkg/cmd/clusters/list.go"]),
+]
+DEPLOY_ROOT = "pkg/deploy/cmd/root.go"
+DEPLOY_SUBCOMMAND_TREE = [
+    ("kubestellar-deploy", ["pkg/deploy/cmd/root.go",
+                            "internal/version/versioncmd/cmd.go"]),
+]
+# Cobra injects these on every root that has subcommands; the docs list them
+# as informational commands, so they are required like registered ones.
+COBRA_INJECTED = ["completion", "help"]
+
+# A Use: literal at a command registration site: Use:   "health
+# [cluster-name]" (gofmt aligns the value, and the literal may continue with
+# an argument placeholder; only the first word is the subcommand name).
+USE_LIT_RE = re.compile(r'Use:\s*"([a-z][a-z0-9_-]*)[ "]')
+# Root Use: literals (one per binary) are excluded from the collected trees:
+# they name the binary itself, so matching one against `binary subcommand`
+# would demand `kubestellar-deploy kubestellar-deploy`.
+ROOT_USE_LITERALS = {"kubestellar-ops", "kubestellar-deploy"}
 # A tool-name literal at a registration site: Name: "get_roles",
 NAME_LIT_RE = re.compile(r'Name:\s*"([a-z][a-z0-9_]*)"')
 # A quoted string inside the expectedToolsByRegistry map body: "get_roles",
@@ -156,6 +206,54 @@ def command_docs(root: str) -> list[str]:
     return names
 
 
+def env_var_names(root: str) -> list[str]:
+    """Return env var names read via os.Getenv/os.LookupEnv in non-test Go.
+
+    Walks GO_SOURCE_DIRS recursively, skipping *_test.go files: a test-only
+    var (t.Setenv fixtures) is not part of the documented runtime surface.
+    """
+    names: set[str] = set()
+    seen_dir = False
+    for top in GO_SOURCE_DIRS:
+        d = os.path.join(root, top)
+        if not os.path.isdir(d):
+            die(f"Go source dir not found: {top} (looked under {root})")
+        seen_dir = True
+        for dirpath, _dirnames, filenames in os.walk(d):
+            for fn in filenames:
+                if not fn.endswith(".go") or fn.endswith("_test.go"):
+                    continue
+                path = os.path.join(dirpath, fn)
+                with open(path, "r", encoding="utf-8") as fh:
+                    names.update(GETENV_RE.findall(fh.read()))
+    if not seen_dir:
+        die("no Go source dirs found")
+    return sorted(names)
+
+
+def subcommand_invocations(tree: list[tuple[str, list[str]]], root: str) -> list[str]:
+    """Return full `binary [group] sub` invocation forms from Use: literals.
+
+    Each site must yield at least one literal, else the gate would be
+    pinning a tree it can no longer read (exit 2, matching the registrars).
+    Root Use: literals (the binary's own name) are skipped: a group file
+    like pkg/cmd/clusters/clusters.go contributes `clusters` under the
+    `kubestellar-ops clusters` prefix, and the root literals would demand
+    `kubestellar-deploy kubestellar-deploy`.
+    """
+    invocations: list[str] = []
+    for prefix, sites in tree:
+        for rel in sites:
+            found = USE_LIT_RE.findall(read(rel, root))
+            if not found:
+                die(f'no `Use: "..."` literals found in {rel}')
+            for name in found:
+                if name in ROOT_USE_LITERALS:
+                    continue
+                invocations.append(f"{prefix} {name}")
+    return invocations
+
+
 def check_doc(
     doc_rel: str,
     text: str,
@@ -163,6 +261,9 @@ def check_doc(
     upgrade_tools: Iterable[str],
     deploy_tools: Iterable[str],
     commands: Iterable[str],
+    env_vars: Iterable[str],
+    ops_subcommands: Iterable[str],
+    deploy_subcommands: Iterable[str],
 ) -> list[str]:
     """Return a list of MISSING findings for one doc file."""
     fails: list[str] = []
@@ -180,6 +281,17 @@ def check_doc(
         # A real table row, not a passing prose mention.
         if f"`/{cmd}`" not in text:
             fails.append(f"MISSING COMMAND {doc_rel}: `/{cmd}` (commands/{cmd}.md)")
+    for var in sorted(env_vars):
+        # Check 5: a table row in the Environment Variables section, not a
+        # passing prose/backtick mention — the same row-level convention as
+        # check 4, so a reader can find every variable in one place.
+        if not re.search(rf"^\|\s*`{var}`\s*\|", text, re.MULTILINE):
+            fails.append(f"MISSING ENV VAR {doc_rel}: `{var}` (Environment Variables table)")
+    for invocation in sorted(set(ops_subcommands) | set(deploy_subcommands)):
+        # Check 6: the full `binary [group] sub` invocation form inside the
+        # doc's CLI Usage section, so a reader sees it is invocable.
+        if invocation not in text:
+            fails.append(f"MISSING SUBCOMMAND {doc_rel}: `{invocation}` (CLI Usage)")
     return fails
 
 
@@ -216,10 +328,27 @@ def main() -> int:
         return 2
 
     commands = command_docs(root)
+    env_vars = env_var_names(root)
+    # Check 6: each binary's subcommand tree = the Use: literals at its
+    # registration sites plus cobra's injected informational commands. The
+    # root's own Use: literal names the binary itself, not a subcommand, so
+    # the roots are validated to exist (via read()) but not collected.
+    read(OPS_ROOT, root)
+    read(DEPLOY_ROOT, root)
+    ops_subcommands = sorted(
+        set(subcommand_invocations(OPS_SUBCOMMAND_TREE, root))
+        | {f"kubestellar-ops {c}" for c in COBRA_INJECTED}
+    )
+    deploy_subcommands = sorted(
+        set(subcommand_invocations(DEPLOY_SUBCOMMAND_TREE, root))
+        | {f"kubestellar-deploy {c}" for c in COBRA_INJECTED}
+    )
     print(
         f"{PROG}: registered surface = "
         f"{len(ops_from_test)} ops + {len(upgrade_tools)} upgrade "
-        f"+ {len(deploy_tools)} deploy tools, {len(commands)} command docs"
+        f"+ {len(deploy_tools)} deploy tools, {len(commands)} command docs, "
+        f"{len(env_vars)} env vars, {len(ops_subcommands)} ops + "
+        f"{len(deploy_subcommands)} deploy subcommands"
     )
 
     docs = []
@@ -234,11 +363,27 @@ def main() -> int:
     fails: list[str] = []
     for rel, text in docs:
         n_checked = (
-            len(ops_from_test) + len(upgrade_tools) + len(deploy_tools) + len(commands)
+            len(ops_from_test)
+            + len(upgrade_tools)
+            + len(deploy_tools)
+            + len(commands)
+            + len(env_vars)
+            + len(ops_subcommands)
+            + len(deploy_subcommands)
         )
         total += n_checked
         fails.extend(
-            check_doc(rel, text, ops_from_test, upgrade_tools, deploy_tools, commands)
+            check_doc(
+                rel,
+                text,
+                ops_from_test,
+                upgrade_tools,
+                deploy_tools,
+                commands,
+                env_vars,
+                ops_subcommands,
+                deploy_subcommands,
+            )
         )
 
     if fails:
