@@ -696,18 +696,21 @@ The auto-filed burst tracker closes when the burst clears **and** a
 patrol window reports a clean pass, with the all-clear delivered as a
 comment on the tracker and the close itself a human act (the patrol
 never closes the issue it files, so ending an incident stays a person's
-decision with the evidence in place). The script half of that contract
-is landed: `scripts/startup_failure_patrol.sh clean-window-body` (see
+decision with the evidence in place). Both halves of that contract are
+landed: `scripts/startup_failure_patrol.sh clean-window-body` (see
 triage step 5 above) renders the resolution comment a clean window
-posts on the still-open tracker. The workflow half - the
+posts on the still-open tracker, and the workflow half - the
 clean-window resolution step that posts it, gated on
 `run_count == 0` with the dedup check widened to run on a clean window
-too - is specified verbatim in the folded finding on the closed
-[#1432](https://github.com/kubestellar/kubestellar-mcp/issues/1432)
-for a workflows-capable lane; until it lands, a maintainer judging the
-close condition runs the patrol's own query manually
-(`scripts/startup_failure_patrol.sh list-runs` with `REPOSITORY` set)
-and closes the tracker with the output as evidence. If the burst
+too (`always() && steps.list.outcome == 'success'`, so a failed query
+still skips it) - is wired into
+`.github/workflows/startup-failure-patrol.yml`, which ends with an
+`if: always()` patrol-summary step so a clean window, a detected burst
+and a dead query stay distinguishable in the job log. A maintainer
+judging the close condition can still run the patrol's own query
+manually (`scripts/startup_failure_patrol.sh list-runs` with
+`REPOSITORY` set) as the independent check before closing the tracker
+with the output as evidence. If the burst
 recurs after a close, the patrol's next run files or comments on a
 tracker again within its 26-hour window, so a premature close costs
 one duplicated comment, not the record.
@@ -795,11 +798,12 @@ one duplicated comment, not the record.
    `workflow-failure,kind/bug,lifecycle/frozen` so `stale.yml` cannot
    auto-close an unresolved burst tracker. It exits non-zero on a dead
    query so a broken patrol fails loudly rather than reporting a false
-   all-clear. The script also carries two modes the workflow has **not
-   wired yet**, both landed with their regression tests and specified
-   for the workflows-capable lane (the folded finding on the closed
+   all-clear. The script also carries two modes the workflow now wires
+   (both landed with their regression tests first, via #1494, and wired
+   into the workflow by the workflows-capable lane the folded finding
+   on the closed
    [#1432](https://github.com/kubestellar/kubestellar-mcp/issues/1432)
-   carries the exact workflow steps):
+   called for):
    `clean-window-body` renders the resolution comment a clean window
    owes the still-open burst tracker (without it, every patrol step is
    skipped on a clean window, so the tracker's close condition below
@@ -807,9 +811,14 @@ one duplicated comment, not the record.
    `patrol-summary` emits the single-line
    `PATROL_SUMMARY: {"status","run_count","lookback_hours","action"}`
    outcome record that keeps a clean window, a detected burst and a
-   dead query distinguishable in the job log. Until the workflow wires
-   them, the manual check in item 2's `gh run list` plus the tracker's
-   own dated comments remain the only record of a clean window. The
+   dead query distinguishable in the job log. The workflow's dedup
+   check runs on a clean window too (`always() &&` the list step's
+   success), so a clean window with an open tracker posts its
+   all-clear comment, and a dead query still skips it and reds the job
+   through the summary step's `query_error` exit. The manual check in
+   item 2's `gh run list` plus the tracker's
+   own dated comments remain the independent backstop for a clean
+   window. The
    gap was tracked in
    [#1440](https://github.com/kubestellar/kubestellar-mcp/issues/1440)
    (which supersedes the collateral-closed

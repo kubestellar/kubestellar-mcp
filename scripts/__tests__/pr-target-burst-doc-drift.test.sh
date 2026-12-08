@@ -507,24 +507,34 @@ else
     "the runbook's triage step 5 cites the record's key order as the grep marker; renaming it must update the runbook in the same PR"
 fi
 
-# Case 21: the not-yet-wired workflow half stays pinned in BOTH
-# directions. The runbook must say the workflow has not wired the two
-# modes yet (otherwise a reader believes a clean window already posts
-# its all-clear, which is false on the current workflow), and the
-# workflow must indeed not wire them (if a workflows-capable lane lands
-# them, the not-yet-wired sentence flips in the same change - the
-# both-directions pattern alert-canary-staleness-doc-drift.test.sh uses).
+# Case 21: the wired workflow half stays pinned in BOTH directions.
+# The runbook must say the workflow wires the two modes (a reader must
+# know a clean window posts its all-clear on an open tracker, and that
+# a dead query reds the job through the summary step), and the
+# workflow must indeed wire them (the widened dedup check, the
+# clean-window resolution step, and the if: always() patrol-summary
+# step - if any is dropped, the runbook's wired sentence claims
+# coverage the workflow lost, the exact silent-drift case this test
+# exists to catch). The pre-wiring pins flipped when the workflows-
+# capable lane landed the half - the both-directions pattern
+# alert-canary-staleness-doc-drift.test.sh uses.
 if grep -q 'has \*\*not' "$RUNBOOK" && grep -q 'wired yet' "$RUNBOOK"; then
-  pass "the runbook states the two patrol modes are not wired into the workflow yet"
+  fail "the runbook still says the patrol modes are not wired" \
+    "the workflow half landed; flip the runbook's not-yet-wired sentence (triage step 5 and the Closing-the-loop section) in the same PR as this flip"
 else
-  fail "the runbook's not-yet-wired sentence for clean-window-body/patrol-summary vanished" \
-    "either the workflow half landed (then flip this sentence and these pins in the same PR) or the sentence drifted; both must be updated together"
+  pass "the runbook no longer carries the not-yet-wired sentence for the patrol modes"
 fi
-if grep -q 'clean-window-body\|patrol-summary' "$PATROL_WF" 2>/dev/null; then
-  fail "the patrol workflow now wires clean-window-body/patrol-summary" \
-    "the workflow half landed; flip the runbook's not-yet-wired sentence and this case together, and keep the wired state pinned in the other direction"
+if grep -q 'clean-window-body' "$PATROL_WF" && grep -q 'patrol-summary' "$PATROL_WF"; then
+  pass "the patrol workflow wires clean-window-body/patrol-summary"
 else
-  pass "the patrol workflow does not yet wire the two modes, as the runbook states"
+  fail "the patrol workflow lost its clean-window-body/patrol-summary wiring" \
+    "restore the clean-window resolution step and the if: always() patrol-summary step, or update the runbook's wired wording and this case together"
+fi
+if grep -q "always() && steps.list.outcome == 'success'" "$PATROL_WF"; then
+  pass "the patrol workflow widens the dedup check to clean windows"
+else
+  fail "the patrol workflow lost the widened dedup check" \
+    "the clean-window resolution step needs the dedup step to run on a clean window too; restore the always() && steps.list.outcome == 'success' guard or the all-clear is never posted"
 fi
 
 echo ""
