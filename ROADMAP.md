@@ -40,7 +40,7 @@ File an issue or comment here to influence what gets prioritized.
 ## Near-term - v0.9.x close-out (Q1 2027)
 
 ### Discovery and distribution
-- [x] Publish to the [MCP Registry](https://registry.modelcontextprotocol.io) — [listed as `io.github.kubestellar/kubestellar-mcp`](https://registry.modelcontextprotocol.io/v0/servers?search=kubestellar), active since 2026-09-25 and republished by every release run (`publish-mcp-registry.yml`, wired into `release.yml` by #951; the one-off 422 from the over-100-char description was fixed by #979). A direct `modelcontextprotocol/servers` PR is superseded: that repository's README now routes community servers to the Registry instead of accepting directory PRs, so the Registry entry this repo already ships is the current submission channel.
+- [x] Publish to the [MCP Registry](https://registry.modelcontextprotocol.io) — [listed as `io.github.kubestellar/kubestellar-mcp`](https://registry.modelcontextprotocol.io/v0/servers?search=kubestellar), active since 2026-09-25 (`publish-mcp-registry.yml`, wired into `release.yml` by #951; the one-off 422 from the over-100-char description was fixed by #979). A direct `modelcontextprotocol/servers` PR is superseded: that repository's README now routes community servers to the Registry instead of accepting directory PRs, so the Registry entry this repo already ships is the current submission channel. **Caveat (2026-12-08): the entry is stale** - the registry last updated it 2026-09-25 and still serves `0.9.16-nightly.20260925` while every release run's publish job reports success; ten stable releases (v0.9.17-v0.9.26) are absent from the channel. No post-publish verification exists (#354's smoke-test half never landed). Tracked in #1497.
 - [x] List on [glama.ai/mcp/servers](https://glama.ai/mcp/servers) — [listed as `kubestellar/kubestellar-mcp`](https://glama.ai/mcp/servers/kubestellar/kubestellar-mcp) with the README, LICENSE, and release-download links (auto-ingested from the GitHub repository and the MCP Registry; no manual form submission was needed)
 - [x] Add GitHub topics: `mcp`, `model-context-protocol`, `kubernetes`, `multi-cluster`, `ai-agents` - set 2026-12-04 in the org-wide settings pass (this repo now carries `ai`, `kubernetes`, `kubernetes-operator`, `kubestellar`, `llm`, `mcp`, `model-context-protocol`)
 - [x] Link from main `kubestellar/kubestellar` README ecosystem section - linked in the ecosystem table and the AI-native stack callout
@@ -65,7 +65,7 @@ File an issue or comment here to influence what gets prioritized.
 ## Mid-term — v1.0 (Q4 2026 / Q1 2027)
 
 ### Stable API contract
-- Finalize MCP tool names and parameter schemas — breaking changes only via deprecation cycle (deprecation-cycle half tracked in #1469)
+- Finalize MCP tool names and parameter schemas — breaking changes only via deprecation cycle (the deprecation-cycle machinery shipped: `RegisterDeprecatedTool` alias dispatch with a DEPRECATED notice in `tools/list`, `mcpserver_deprecated_tool_calls_total`, and the `MCPServerDeprecatedToolCalls` alert, #1469/PR #1495; the parameter-schemas half is tracked in #1492)
 - Publish tool schemas to docs site (tracked in #1492: source-driven generator emitting `docs/tool-schemas.md` for the 61 registered tools, with a drift gate in `make docs-check`; the kubestellar/docs site page mirrors it as a follow-on)
 
 ### KubeStellar core integration
@@ -111,4 +111,4 @@ File an issue or comment here to influence what gets prioritized.
 
 ---
 
-*Maintained by the KubeStellar MCP sub-project. Last updated: 2026-12-04.*
+*Maintained by the KubeStellar MCP sub-project. Last updated: 2026-12-08.*
