@@ -78,7 +78,7 @@ jobs:
           printf '%s\n' "$RUNS" > "$GITHUB_WORKSPACE/patrol-runs.tsv"
 
       - name: Check for existing open issue
-        if: steps.list.outputs.run_count != '0'
+        if: always() && steps.list.outcome == 'success'
         id: check
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -86,6 +86,14 @@ jobs:
         # Dedup against one stable title so repeated patrol runs during a
         # multi-day burst comment one issue instead of filing one per day
         # (the same title-anchored dedup alert-canary.yml performs).
+        # Deliberately widened beyond run_count != '0' (always() on a
+        # successful list step): a clean window must still find the open
+        # tracker so the clean-window resolution step below can post its
+        # all-clear there - without the widening, every post-list step is
+        # skipped on a clean window and the tracker's close condition
+        # ("the burst clears AND a patrol window reports a clean pass")
+        # waits forever for an all-clear the patrol never delivers
+        # (#1494's not-yet-wired gap, wired here).
         run: |
           TITLE="Workflow failure: pull_request_target startup_failure burst"
           EXISTING=$(gh issue list --repo "$REPOSITORY" --state open \
@@ -152,3 +160,53 @@ jobs:
             --body-file "$BODY_FILE"
 
           rm -f "$BODY_FILE"
+
+      - name: Post clean-window all-clear on the open tracker
+        # The resolution half of the tracker's close condition: the burst
+        # steps above fire only while the burst runs, so on a clean window
+        # the open tracker would otherwise wait forever for the all-clear
+        # its own close condition names. Body rendering delegated to
+        # scripts/startup_failure_patrol.sh clean-window-body
+        # (regression-tested, landed via #1494) rather than inlined here.
+        # The patrol deliberately does not close the issue itself - a
+        # human closes it with this comment as the evidence, so ending an
+        # incident stays a person's decision (the runbook's
+        # Closing-the-loop section).
+        if: steps.list.outputs.run_count == '0' && steps.check.outputs.exists == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ steps.check.outputs.issue_number }}
+          PATROL_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          BODY_FILE="$GITHUB_WORKSPACE/startup-failure-patrol-clean-window.md"
+          scripts/startup_failure_patrol.sh clean-window-body > "$BODY_FILE"
+
+          gh issue comment "$ISSUE_NUMBER" \
+            --repo "$REPOSITORY" \
+            --body-file "$BODY_FILE"
+
+          rm -f "$BODY_FILE"
+
+      - name: Patrol summary
+        # The single-line, machine-readable outcome record, emitted on
+        # every exit path so a clean window, a detected burst and a dead
+        # query stay distinguishable in the job log (the patrol is the
+        # only detector for this class; its own outcome record is the one
+        # place a silently skipped patrol would leave nothing grep-able
+        # behind). A query_error exits 1 and reds the job instead of
+        # reading as a clean window. PATROL_STATUS keys on
+        # steps.list.outcome, not on run_count: the list step's
+        # `grep -c . || true` still writes run_count=0 when the query
+        # fails, so only the step outcome distinguishes a clean window
+        # from a dead one. PATROL_ACTION reads steps.check.outputs.exists
+        # (the tap's proven expression shape, homebrew-tap's patrol), so
+        # this step runs after the check/comment/issue steps rather than
+        # right after list.
+        if: always()
+        env:
+          REPOSITORY: ${{ github.repository }}
+          PATROL_STATUS: ${{ steps.list.outcome == 'success' && (steps.list.outputs.run_count == '0' && 'pass' || 'burst') || 'query_error' }}
+          RUN_COUNT: ${{ steps.list.outcome != 'success' && 'unknown' || steps.list.outputs.run_count }}
+          PATROL_ACTION: ${{ steps.list.outcome != 'success' && 'skipped' || ((steps.list.outputs.run_count != '0' && steps.list.outputs.run_count != '') && (steps.check.outputs.exists == 'true' && 'commented' || 'filed') || (steps.check.outputs.exists == 'true' && 'clean-window-all-clear' || 'clean-window-no-tracker')) }}
+        run: scripts/startup_failure_patrol.sh patrol-summary
