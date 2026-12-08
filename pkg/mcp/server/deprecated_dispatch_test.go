@@ -3,7 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
-	"strings"
+	"flag"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
