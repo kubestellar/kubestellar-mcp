@@ -108,6 +108,16 @@
 # (created=<since>..*) so a page is bounded to the window by the API
 # rather than by newest-first ordering.
 #
+# A cap-exhausted walk (MAX_PAGES full pages) is FATAL, not silent
+# (kubestellar-mcp#1515, the port of homebrew-tap#905): the API's own
+# total_count for the same window query is compared against the fetched
+# total, and a window the cap cannot cover fails the mode (exit 1) with
+# both numbers rather than reporting a truncated burst as the whole
+# window - the dropped runs are the oldest ones, which establish burst
+# duration. A response carrying no total_count cannot be verified
+# either way, so the walk is reported unverified rather than assumed
+# complete; no silent path remains.
+#
 # Stdout-only structured output: no exporter, metrics backend, or
 # off-box data flow is added.
 
@@ -152,27 +162,80 @@ case "$mode" in
     since_iso="$(date -u -d "${lookback_hours} hours ago" '+%Y-%m-%dT%H:%M:%SZ')"
     runs_json=""
     page=1
+    window_total=""
+    fetched_total=0
     while [ "$page" -le "$MAX_PAGES" ]; do
       page_json=""
       # No quotes around the command substitution, and 2>&1 inside it so a
       # failed query's error text is captured in page_json. A failure is
       # fatal: the patrol must not report a false all-clear.
+      #
+      # The projection emits the page's own bookkeeping before the run
+      # lines: `# page_runs <n>` (this page's in-class run count, after
+      # the server-side event filter, so the stop condition compares
+      # like with like) and, when the API response carries it,
+      # `# window_total <n>` (the server-computed total_count for the
+      # same window query, read by the cap check below). Both are
+      # stripped from the page before the runs are appended.
       if ! page_json="$("$gh_bin" api \
         "repos/${REPOSITORY}/actions/runs?status=startup_failure&event=pull_request_target&created=${since_iso}..*&per_page=${PER_PAGE}&page=${page}" \
-        --jq '.workflow_runs
-              | map([(.id | tostring), .name, .created_at, .head_branch // ""] | @tsv)
-              | .[]' 2>&1)"; then
+        --jq '(if .total_count then "# window_total " + (.total_count | tostring) else empty end),
+              (.workflow_runs
+              | (. | length | "# page_runs " + tostring),
+                (map([(.id | tostring), .name, .created_at, .head_branch // ""] | @tsv)
+                | .[]))' 2>&1)"; then
         echo "startup_failure_patrol.sh: list-runs: gh api failed for repo=${REPOSITORY} page=${page}: ${page_json}" >&2
         exit 1
       fi
-      runs_json="${runs_json}${page_json}
+      # Marker lines are pagination bookkeeping, not runs: read them,
+      # then strip them from the page before appending.
+      page_lines="$(printf '%s\n' "$page_json" | sed -n 's/^# page_runs //p')"
+      page_window_total="$(printf '%s\n' "$page_json" | sed -n 's/^# window_total //p')"
+      if [ -n "$page_window_total" ]; then
+        window_total="$page_window_total"
+      fi
+      # In-class runs collected so far, summed per page (page_lines is
+      # the current page's in-class count): this is the number the cap
+      # check below compares against the API's total_count, so it must
+      # count every fetched page exactly once.
+      fetched_total=$(( fetched_total + ${page_lines:-0} ))
+      runs_json="${runs_json}$(printf '%s\n' "$page_json" | grep -v '^# \(page_runs\|window_total\) ')
 "
-      page_lines="$(printf '%s' "$page_json" | grep -c . || true)"
-      if [ "$page_lines" -lt "$PER_PAGE" ]; then
+      if [ "${page_lines:-0}" -lt "$PER_PAGE" ]; then
         break
       fi
       page=$((page + 1))
     done
+    # The cap must not truncate silently (kubestellar-mcp#1515, the
+    # port of homebrew-tap#905): when the walk consumed MAX_PAGES full
+    # pages without a partial one, the window may hold more runs than
+    # were fetched. The API's total_count (the same server-computed
+    # field the tap's canary-run-count mode reads since its #903) is
+    # the exact in-window in-class total, so when it exceeds the
+    # fetched total the mode fails loudly with both numbers instead of
+    # reporting a truncated window as complete - the burst body's
+    # counts, the workflow's run_count and the PATROL_SUMMARY record
+    # would all otherwise carry a ceiling as if it were the window. A
+    # stub or API variant that omits total_count cannot be checked
+    # this way; the walk is then reported unverified rather than
+    # assumed complete, so no silent path remains either way.
+    if [ "$page" -gt "$MAX_PAGES" ]; then
+      # A non-numeric total_count marker (corrupt response, stub drift)
+      # must not crash the comparison: treat it as absent so the
+      # unverified-capped branch below reports it rather than a bash
+      # arithmetic error mid-diagnostic.
+      case "$window_total" in
+        ''|*[!0-9]*) window_total="" ;;
+      esac
+      if [ -n "$window_total" ] && [ "$window_total" -gt "$fetched_total" ]; then
+        echo "startup_failure_patrol.sh: list-runs: page cap truncated the window for repo=${REPOSITORY}: the API reports ${window_total} startup_failure pull_request_target runs since ${since_iso} but the ${MAX_PAGES}-page walk fetched only ${fetched_total}; raise MAX_PAGES (currently ${MAX_PAGES} pages x ${PER_PAGE} runs) so the patrol reports the whole window - the burst class's oldest runs, which establish burst duration, are the ones a cap drops first (#1515, the homebrew-tap#905 contract ported)" >&2
+        exit 1
+      fi
+      if [ -z "$window_total" ]; then
+        echo "startup_failure_patrol.sh: list-runs: page cap reached for repo=${REPOSITORY} and the API response carried no total_count to verify the window against: fetched ${fetched_total} runs in ${MAX_PAGES} full pages; raise MAX_PAGES (currently ${MAX_PAGES} pages x ${PER_PAGE} runs) or verify the window total by hand - a capped walk must not report a truncated window as complete (#1515, the homebrew-tap#905 contract ported)" >&2
+        exit 1
+      fi
+    fi
     # Defense-in-depth window filter: the created= parameter already
     # bounds the server-side result, but the client-side datediff loop
     # keeps LOOKBACK_HOURS exactly authoritative (tests override it
