@@ -192,8 +192,14 @@ down with no one aware, for an unbounded number of weeks.
      daily new issues) and close it once the workflow's next scheduled
      run carries a `notify` job conclusion. A zero count means the job
      is genuinely dropped or renamed: that is the real alert, follow it.
-     The durable fix - gating the arm on that same main-side check - is
-     specced verbatim in #1501 for a workflows-capable lane.
+     The durable fix - gating the arm on that same main-side check -
+     landed with #1501's workflow half: when the newest scheduled run
+     has no `notify` job but the workflow file on current `main` still
+     defines one, the canary prints an informational note instead of
+     filing, so the next mid-week landing no longer opens a six-day
+     false-alarm window. The manual `gh api contents` verify above is
+     still the triage path for a firing from a run that predates the
+     gate itself.
    The manual backstop for both checks remains the
    `gh run list --workflow <wf> --event schedule --limit 5` check in
    safeguard 2 above: the canary files an issue when a watched workflow
