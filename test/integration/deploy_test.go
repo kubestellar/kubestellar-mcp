@@ -17,7 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/util/yaml"
+	k8syaml "k8s.io/apimachinery/pkg/util/yaml"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
@@ -431,7 +431,7 @@ func TestDeployAppAndFindClusters(t *testing.T) {
 		require.Len(t, deployResults, 1)
 		require.Equal(t, "would-apply", deployResults[0].Status, "dry-run should report would-apply")
 
-		_, err := clientset.CoreV1().ConfigMaps(namespace).Get(ctx, cmName, metav1.GetOptions{})
+		_, err = clientset.CoreV1().ConfigMaps(namespace).Get(ctx, cmName, metav1.GetOptions{})
 		require.Truef(t, apierrors.IsNotFound(err), "dry-run must not create the ConfigMap; got err=%v", err)
 	})
 
