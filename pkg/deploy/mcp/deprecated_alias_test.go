@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"strings"
 	"testing"
@@ -24,7 +25,14 @@ func TestHandleToolCallDeprecatedAlias(t *testing.T) {
 	server := newHelmTestServer(t, map[string]string{"alpha": "https://alpha.invalid"})
 	server.RegisterDeprecatedTool("helm_rolls_back", "helm_rollback", "v0.9.27", "v0.11.0")
 
+	// klog defaults to --logtostderr=true and the deprecation line is
+	// V(2)-gated, so disable the former and raise verbosity before
+	// capturing, matching captureKlog's pattern in rpcloop_test.go.
 	var buf strings.Builder
+	fs := flag.NewFlagSet("test", flag.ContinueOnError)
+	klog.InitFlags(fs)
+	require.NoError(t, fs.Set("logtostderr", "false"))
+	require.NoError(t, fs.Set("v", "2"))
 	klog.SetOutput(&buf)
 	defer klog.SetOutput(nil)
 
@@ -80,16 +88,12 @@ func TestHandleListToolsIncludesDeprecatedAlias(t *testing.T) {
 	resp := server.handleListTools(&protocol.Request{JSONRPC: "2.0", ID: 1})
 	require.NotNil(t, resp)
 
-	payload, ok := resp.Result.(map[string]interface{})
-	require.True(t, ok, "result is not a map")
-	tools, ok := payload["tools"].([]interface{})
-	require.True(t, ok, "tools is not a list")
+	payload := resp.Result.(map[string]interface{})
+	tools := payload["tools"].([]map[string]interface{})
 	require.NotEmpty(t, tools)
 
 	found := false
-	for _, raw := range tools {
-		tool, ok := raw.(map[string]interface{})
-		require.True(t, ok, "tool entry is not a map")
+	for _, tool := range tools {
 		if tool["name"] == "helm_rolls_back" {
 			found = true
 			desc, _ := tool["description"].(string)

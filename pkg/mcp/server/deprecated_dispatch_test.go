@@ -23,7 +23,14 @@ import (
 func TestHandleToolsCallDeprecatedAlias(t *testing.T) {
 	RegisterDeprecatedTool("list_clusters_alias_test", "list_clusters", "v0.9.27", "v0.11.0")
 
-	var buf strings.Builder
+	// klog defaults to --logtostderr=true and the deprecation line is
+	// V(2)-gated, so disable the former and raise verbosity before
+	// capturing, matching captureKlog's pattern in rpcloop_test.go.
+	var buf bytes.Buffer
+	fs := flag.NewFlagSet("test", flag.ContinueOnError)
+	klog.InitFlags(fs)
+	require.NoError(t, fs.Set("logtostderr", "false"))
+	require.NoError(t, fs.Set("v", "2"))
 	klog.SetOutput(&buf)
 	defer klog.SetOutput(nil)
 
@@ -33,7 +40,7 @@ func TestHandleToolsCallDeprecatedAlias(t *testing.T) {
 	before := deprecatedToolCallsTotalFor(t, "list_clusters_alias_test")
 
 	result, rpcErr := callTool(t, &Server{
-		discoverer: stubDiscoverer{discoverClusters: func(source string) ([]clusterInfo, error) {
+		discoverer: stubDiscoverer{discoverClusters: func(source string) ([]cluster.ClusterInfo, error) {
 			return []cluster.ClusterInfo{{Name: "alpha", Context: "alpha", Source: "kubeconfig", Server: "https://alpha", Current: true, Status: "Healthy"}}, nil
 		}},
 	}, "list_clusters_alias_test", map[string]interface{}{"source": "all"})

@@ -25,9 +25,22 @@ func RegisterTool(schema Tool, handler ToolHandler) {
 	toolRegistry.Register(schema, handler)
 }
 
-// registeredTools returns all registered tool schemas.
+// registeredTools returns all registered tool schemas, with deprecated
+// aliases appended after them so a client still sees (and can call) the
+// old names until their removal version; each alias's description carries
+// the deprecation notice and the replacement name.
 func registeredTools() []Tool {
-	return toolRegistry.Tools()
+	tools := toolRegistry.Tools()
+	for _, alias := range toolRegistry.Aliases() {
+		tools = append(tools, Tool{
+			Name: alias.OldName,
+			Description: fmt.Sprintf("DEPRECATED since %s, removal planned for %s: use %q instead. ",
+				alias.SinceVersion, alias.RemovalVersion, alias.NewName) +
+				"Deprecated alias kept for the v1.0 deprecation cycle (docs/ARCHITECTURE.md); calls through it are counted in mcpserver_deprecated_tool_calls_total.",
+			InputSchema: InputSchema{},
+		})
+	}
+	return tools
 }
 
 // findToolHandler looks up a handler by tool name. Returns nil if not found.
@@ -51,22 +64,4 @@ func RegisterDeprecatedTool(oldName, newName, sinceVersion, removalVersion strin
 		panic("server: RegisterDeprecatedTool(" + oldName + ", " + newName + "): " + newName + " is not registered")
 	}
 	toolRegistry.RegisterDeprecated(oldName, newName, sinceVersion, removalVersion, target)
-}
-
-// registeredTools returns all registered tool schemas, with deprecated
-// aliases appended after them so a client still sees (and can call) the
-// old names until their removal version; each alias's description carries
-// the deprecation notice and the replacement name.
-func registeredTools() []Tool {
-	tools := toolRegistry.Tools()
-	for _, alias := range toolRegistry.Aliases() {
-		tools = append(tools, Tool{
-			Name: alias.OldName,
-			Description: fmt.Sprintf("DEPRECATED since %s, removal planned for %s: use %q instead. ",
-				alias.SinceVersion, alias.RemovalVersion, alias.NewName) +
-				"Deprecated alias kept for the v1.0 deprecation cycle (docs/ARCHITECTURE.md); calls through it are counted in mcpserver_deprecated_tool_calls_total.",
-			InputSchema: InputSchema{},
-		})
-	}
-	return tools
 }
