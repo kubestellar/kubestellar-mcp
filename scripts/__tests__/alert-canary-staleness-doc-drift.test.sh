@@ -222,6 +222,29 @@ else
     "the triage steps must keep the gh api contents check that distinguishes a pre-landing run from a genuinely dropped job"
 fi
 
+# Case 8: #1501's workflow half landed, so the canary's no-notify-job arm
+# must be gated on the workflow file on current main. When the gate is
+# missing, the runbook's "landed with #1501's workflow half" wording claims
+# discrimination the canary no longer performs, and the next mid-week
+# notify-job landing reopens the six-day false-alarm window (#1500) this
+# fix exists to close. The pins are the arm's main-side query, the
+# informational-note echo, and the count test against the job definition.
+if grep -q 'no-notify-job' "$CANARY" && \
+   grep -q 'NOTIFY_ON_MAIN' "$CANARY" && \
+   grep -q 'ref=main' "$CANARY" && \
+   grep -qF "predates its notify job landing" "$CANARY"; then
+  pass "canary gates the no-notify-job arm on main's workflow file (#1501)"
+else
+  fail "canary lost the no-notify-job main-side gate" \
+    "NOTIFY_ON_MAIN, the ref=main contents query or the informational note is missing from alert-canary.yml; restore the #1501 gate or update the runbook's landed wording and this test together"
+fi
+if grep -qF "landed with #1501's workflow half" <<< "$item8_block"; then
+  pass "runbook item 8 records the #1501 gate as landed"
+else
+  fail "runbook item 8 does not record the gate as landed" \
+    "the durable-fix sentence still says the gate is only specced; update it together with the canary edit so the runbook cannot claim coverage the canary lost"
+fi
+
 echo ""
 if [ "$TESTS_FAILED" -eq 0 ]; then
   echo "✅ alert-canary-staleness-doc-drift: ${TESTS_PASSED} / ${TESTS_RUN} checks passed"

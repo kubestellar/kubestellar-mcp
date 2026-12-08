@@ -62,8 +62,26 @@ jobs:
             # from the workflow, so that workflow's scheduled-run-failure
             # alert can never fire. The old canary treated this as healthy
             # because it only compared the conclusion against "failure".
+            # The arm is gated on the workflow file on current main (#1501):
+            # a notify job that lands between a workflow's cron slots leaves
+            # the newest scheduled run predating the landing, which reads as
+            # an empty conclusion here even though the job is healthy on
+            # main. When main still defines the job the run simply predates
+            # its landing, so print an informational note and wait for the
+            # next scheduled slot to carry it; only a job absent from main
+            # too is a real drop and fails the canary. The extra gh api call
+            # runs only on this rare empty-conclusion path, and under
+            # set -euo pipefail a dead query here reds the canary run - the
+            # same dead-query-reds-the-detector convention as list-runs and
+            # the run-count query.
             if [ -z "$CONCLUSION" ]; then
-              FAILED="$FAILED $WORKFLOW(no-notify-job)"
+              NOTIFY_ON_MAIN=$(gh api "repos/$REPOSITORY/contents/.github/workflows/$WORKFLOW?ref=main" \
+                --jq '.content' | base64 -d | grep -c '^  notify:' || true)
+              if [ "$NOTIFY_ON_MAIN" -gt 0 ]; then
+                echo "  -> $WORKFLOW run $RUN_ID predates its notify job landing (main defines the job); informational until the next scheduled run carries it"
+              else
+                FAILED="$FAILED $WORKFLOW(no-notify-job)"
+              fi
             fi
             # Staleness leg: the notify-job check above only ever sees the
             # NEWEST scheduled run, whenever it happened. A workflow that
