@@ -103,6 +103,11 @@ docs-check:
 	# added/renamed/removed without updating README.md or docs/index.md
 	# fails here instead of shipping a stale Features table.
 	python3 scripts/check_docs_tool_coverage.py
+	# Generated tool-schema reference drift gate (kubestellar-mcp#1492):
+	# docs/tool-schemas.md is generated from the same registration sites,
+	# so a parameter added/renamed/retyped without regenerating the
+	# reference fails here instead of shipping a stale contract page.
+	python3 scripts/generate_tool_schemas.py --check
 
 .PHONY: shell-lint
 shell-lint:
@@ -128,5 +133,5 @@ help:
 	@echo "  lint          - Run linter"
 	@echo "  dashboard-lint - Validate docs/dashboards/*.json syntax and required fields"
 	@echo "  alert-lint    - Validate docs/alerts/*.yaml syntax and required fields"
-	@echo "  docs-check    - Verify README/docs/index tool tables match the registered MCP tools"
+	@echo "  docs-check    - Verify README/docs/index tool tables and docs/tool-schemas.md match the registered MCP tools"
 	@echo "  shell-lint    - Run shellcheck over scripts/*.sh and scripts/__tests__/*.sh"

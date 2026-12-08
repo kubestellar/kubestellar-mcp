@@ -31,6 +31,7 @@ Additional documentation lives in [`docs/`](docs/):
 
 - [`docs/index.md`](docs/index.md) - expanded setup, plugin workflow, CLI usage, and operational guidance
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) - architecture overview and contributor guide for the two MCP servers, request lifecycle, and how to add new tools
+- [`docs/tool-schemas.md`](docs/tool-schemas.md) - every MCP tool's parameter contract, generated from the registration sites (what a live `tools/list` returns, in readable form)
 
 If you are contributing new MCP capabilities, start with [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); it is the best guide to how the servers are organized and where new tools should be added.
 
