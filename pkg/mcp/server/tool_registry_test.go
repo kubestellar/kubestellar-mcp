@@ -56,8 +56,12 @@ func TestFindToolHandler_ReturnsHandlerForKnownTool(t *testing.T) {
 
 func TestRegisteredTools_CountMatchesRegistry(t *testing.T) {
 	tools := registeredTools()
-	assert.Equal(t, len(toolRegistry.Defs()), len(tools),
-		"registeredTools() length should match toolRegistry length")
+	// registeredTools() serves every tool plus every deprecated alias
+	// (the v1.0 deprecation cycle, kubestellar-mcp#1469): the old names
+	// stay listed until their removal version, so the length identity is
+	// defs + aliases, not defs alone.
+	assert.Equal(t, len(toolRegistry.Defs())+len(toolRegistry.Aliases()), len(tools),
+		"registeredTools() length should match toolRegistry defs plus aliases")
 }
 
 func TestRegisteredTools_InputSchemaHasObjectType(t *testing.T) {

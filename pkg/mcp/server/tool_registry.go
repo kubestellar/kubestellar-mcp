@@ -37,7 +37,7 @@ func registeredTools() []Tool {
 			Description: fmt.Sprintf("DEPRECATED since %s, removal planned for %s: use %q instead. ",
 				alias.SinceVersion, alias.RemovalVersion, alias.NewName) +
 				"Deprecated alias kept for the v1.0 deprecation cycle (docs/ARCHITECTURE.md); calls through it are counted in mcpserver_deprecated_tool_calls_total.",
-			InputSchema: InputSchema{},
+			InputSchema: InputSchema{Type: "object"},
 		})
 	}
 	return tools

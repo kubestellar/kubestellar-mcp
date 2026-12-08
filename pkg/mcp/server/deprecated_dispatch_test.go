@@ -84,7 +84,11 @@ func deprecatedToolCallsTotalFor(t *testing.T, tool string) float64 {
 // carries the deprecation notice, and its entry decodes into the protocol
 // Tool shape clients consume.
 func TestHandleToolsListIncludesDeprecatedAlias(t *testing.T) {
-	RegisterDeprecatedTool("list_clusters_alias_test", "list_clusters", "v0.9.27", "v0.11.0")
+	// A different old name than the dispatch test's alias: both tests
+	// register into the shared package-level registry, and a second
+	// registration of the same old name panics by design (the duplicate
+	// guard pinned in handlers' TestRegistry_RegisterDeprecatedAlias).
+	RegisterDeprecatedTool("list_clusters_legacy_test", "list_clusters", "v0.9.27", "v0.11.0")
 
 	var buf bytes.Buffer
 	s := &Server{writer: &buf}
@@ -99,7 +103,7 @@ func TestHandleToolsListIncludesDeprecatedAlias(t *testing.T) {
 
 	found := false
 	for _, tool := range result.Tools {
-		if tool.Name == "list_clusters_alias_test" {
+		if tool.Name == "list_clusters_legacy_test" {
 			found = true
 			assert.Contains(t, tool.Description, "DEPRECATED since v0.9.27")
 			assert.Contains(t, tool.Description, "use \"list_clusters\" instead")
@@ -107,4 +111,8 @@ func TestHandleToolsListIncludesDeprecatedAlias(t *testing.T) {
 		}
 	}
 	assert.True(t, found, "tools/list should still serve the deprecated alias")
+	assert.Contains(t, result.Tools[len(result.Tools)-1].Name, "_test",
+		"the alias entry should be appended after the registered tools")
+	assert.Equal(t, "object", result.Tools[len(result.Tools)-1].InputSchema.Type,
+		"the alias entry carries an empty object schema (the replacement defines the contract), matching every other listed tool")
 }
