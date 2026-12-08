@@ -42,8 +42,11 @@ jobs:
 
       - name: Install mcp-publisher
         run: |
-          VERSION="v1.8.1"
-          EXPECTED_SHA256="a06c9096dcb9727c13555b6be26c7effa707b01f06a4c561ba7a3635443cf2cc"
+          # v1.8.23 (2026-12-06): submission validation unify, record size
+          # bounds, metadata size limit. Bumped from v1.8.1 (Aug 6), 22
+          # patches behind, per kubestellar-mcp#1506.
+          VERSION="v1.8.23"
+          EXPECTED_SHA256="d338561760933e87af6dfce4673b0b9e76d2bb7b954f8d090a9285a77a2d449c"
           PLATFORM="$(uname -s | tr '[:upper:]' '[:lower:]')"
           ARCH="$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
           TARBALL="mcp-publisher_${PLATFORM}_${ARCH}.tar.gz"
@@ -58,3 +61,32 @@ jobs:
 
       - name: Publish server metadata
         run: ./mcp-publisher publish
+
+      - name: Verify registry received the published version
+        # Post-publish guard (kubestellar-mcp#1506): the publish job being
+        # green says the tool exited 0, not that the registry received the
+        # version - the #1497 "frozen registry" misreading went unchallenged
+        # for a day because nobody had a check that looked. The default
+        # search page returns only the oldest 30 entries with no next_cursor
+        # (a pagination artifact that caused the misreading), so query with
+        # limit=100; retry briefly for the registries-cache delay.
+        run: |
+          VERSION="$(jq -r '.version' server.json)"
+          echo "Verifying registry lists version ${VERSION}..."
+          FOUND="false"
+          for ATTEMPT in 1 2 3; do
+            RESPONSE="$(curl -sf "https://registry.modelcontextprotocol.io/v0/servers?search=kubestellar&limit=100" || true)"
+            if [ -n "$RESPONSE" ]; then
+              FOUND="$(printf '%s' "$RESPONSE" | jq -r --arg v "$VERSION" '[.servers[].server.version] | index($v) != null')"
+              if [ "$FOUND" = "true" ]; then
+                break
+              fi
+            fi
+            echo "Attempt ${ATTEMPT}: version not visible yet (registries-cache delay); retrying in 60s..."
+            [ "$ATTEMPT" -lt 3 ] && sleep 60
+          done
+          if [ "$FOUND" != "true" ]; then
+            echo "::error::Registry does not list published version ${VERSION} (checked with limit=100 pagination, 3 attempts)"
+            exit 1
+          fi
+          echo "Registry lists published version ${VERSION}."
