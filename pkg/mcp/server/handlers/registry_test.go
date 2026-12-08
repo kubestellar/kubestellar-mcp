@@ -62,3 +62,79 @@ func TestRegistry_DefsReturnsCopy(t *testing.T) {
 		t.Fatal("mutating Defs() result must not affect the registry")
 	}
 }
+
+// TestRegistry_RegisterDeprecatedAlias pins the v1.0 deprecation-cycle
+// mechanism (kubestellar-mcp#1469): an old name registered as a deprecated
+// alias resolves through Find to the tool's handler, is reported by
+// Alias/Aliases with its migration metadata, and a duplicate registration
+// of the same old name panics instead of silently shadowing.
+func TestRegistry_RegisterDeprecatedAlias(t *testing.T) {
+	r := NewRegistry()
+	var calls int
+	r.Register(protocol.Tool{Name: "get_roles"}, func(context.Context, *Deps, map[string]interface{}) (string, bool) {
+		calls++
+		return "roles", false
+	})
+
+	if _, ok := r.Alias("get_role"); ok {
+		t.Fatal("Alias(get_role) should not resolve before registration")
+	}
+
+	r.RegisterDeprecated("get_role", "get_roles", "v0.9.27", "v0.11.0",
+		func(ctx context.Context, d *Deps, args map[string]interface{}) (string, bool) {
+			return r.Find("get_roles")(ctx, d, args)
+		})
+
+	h := r.Find("get_role")
+	if h == nil {
+		t.Fatal("Find(get_role) returned nil after alias registration")
+	}
+	if res, isErr := h(context.Background(), &Deps{}, nil); res != "roles" || isErr || calls != 1 {
+		t.Fatalf("alias handler = (%q, %v), underlying calls = %d; want (roles, false, 1)", res, isErr, calls)
+	}
+
+	alias, ok := r.Alias("get_role")
+	if !ok {
+		t.Fatal("Alias(get_role) should resolve after registration")
+	}
+	if alias.OldName != "get_role" || alias.NewName != "get_roles" ||
+		alias.SinceVersion != "v0.9.27" || alias.RemovalVersion != "v0.11.0" {
+		t.Fatalf("alias record = %+v; want old=get_role new=get_roles since=v0.9.27 removal=v0.11.0", alias)
+	}
+	if alias.Handler == nil {
+		t.Fatal("alias record should carry the handler")
+	}
+
+	aliases := r.Aliases()
+	if len(aliases) != 1 || aliases[0].OldName != "get_role" {
+		t.Fatalf("Aliases() = %+v; want single get_role entry", aliases)
+	}
+
+	// Find on a name that is neither a tool nor an alias still fails.
+	if r.Find("get_rolez") != nil {
+		t.Fatal("Find(get_rolez) should return nil")
+	}
+
+	// A second alias with the same old name must panic, not shadow.
+	defer func() {
+		if recover() == nil {
+			t.Fatal("re-registering the same alias should panic")
+		}
+	}()
+	r.RegisterDeprecated("get_role", "get_roles", "v0.9.27", "v0.11.0", nil)
+}
+
+// TestRegistry_AliasesReturnsCopy guards against Aliases() handing out the
+// internal slice: mutating the returned record must not change what
+// Alias() reports.
+func TestRegistry_AliasesReturnsCopy(t *testing.T) {
+	r := NewRegistry()
+	r.Register(protocol.Tool{Name: "alpha"}, nil)
+	r.RegisterDeprecated("old_alpha", "alpha", "v0.9.27", "v0.11.0", nil)
+
+	aliases := r.Aliases()
+	aliases[0].NewName = "mutated"
+	if got, _ := r.Alias("old_alpha"); got.NewName != "alpha" {
+		t.Fatalf("mutating Aliases() result changed the registry: %+v", got)
+	}
+}

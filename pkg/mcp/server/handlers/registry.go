@@ -18,8 +18,12 @@ type ToolDef struct {
 
 // Registry is an ordered collection of tool definitions. Domain packages
 // register into it; the protocol server lists and dispatches from it.
+// Deprecated aliases for renamed tools (the v1.0 deprecation cycle,
+// kubestellar-mcp#1469) live alongside the defs, resolved by Find and
+// reported by Alias/Aliases.
 type Registry struct {
-	defs []ToolDef
+	defs    []ToolDef
+	aliases []DeprecatedAlias
 }
 
 // NewRegistry returns an empty Registry.
@@ -49,11 +53,81 @@ func (r *Registry) Tools() []protocol.Tool {
 }
 
 // Find looks up a handler by tool name. It returns nil if not found.
+// A name registered as a deprecated alias resolves through Find too, so
+// dispatch needs no separate call path; use Alias to learn whether a
+// resolved name was deprecated.
 func (r *Registry) Find(name string) ToolHandler {
 	for _, td := range r.defs {
 		if td.Schema.Name == name {
 			return td.Handler
 		}
 	}
+	for _, a := range r.aliases {
+		if a.OldName == name {
+			return a.Handler
+		}
+	}
 	return nil
+}
+
+// DeprecatedAlias is the registry record for a renamed tool's old name: it
+// resolves to the tool's handler so existing clients keep working, while
+// carrying the metadata an operator needs to see the sunset coming (the
+// v1.0 "breaking changes only via deprecation cycle" contract,
+// kubestellar-mcp#1469). Handler is captured at registration rather than
+// looked up lazily, so an alias registered before its target (or whose
+// target is later re-registered in a test) always dispatches the handler
+// the registering site bound - matching how Register binds its own schema
+// and handler in one call.
+type DeprecatedAlias struct {
+	OldName string
+	// NewName is the tool's current name, shown in the deprecation notice
+	// and the tools/list description so a client can migrate.
+	NewName string
+	// SinceVersion is the release the rename (and this alias) landed in.
+	SinceVersion string
+	// RemovalVersion is the release the old name stops resolving in; the
+	// policy in docs/ARCHITECTURE.md pins it two minor releases out.
+	RemovalVersion string
+	// Handler is the aliased tool's handler, executed for the old name.
+	Handler ToolHandler
+}
+
+// RegisterDeprecated registers oldName as a deprecated alias of the tool
+// whose handler is supplied, per the deprecation policy in
+// docs/ARCHITECTURE.md. The alias resolves in Find immediately and is
+// listed by Aliases; registering the same old name twice panics, matching
+// how a duplicated tool name would otherwise silently shadow one entry.
+func (r *Registry) RegisterDeprecated(oldName, newName, sinceVersion, removalVersion string, handler ToolHandler) {
+	for _, a := range r.aliases {
+		if a.OldName == oldName {
+			panic("handlers: deprecated alias " + oldName + " registered twice")
+		}
+	}
+	r.aliases = append(r.aliases, DeprecatedAlias{
+		OldName:        oldName,
+		NewName:        newName,
+		SinceVersion:   sinceVersion,
+		RemovalVersion: removalVersion,
+		Handler:        handler,
+	})
+}
+
+// Aliases returns a copy of all registered deprecated aliases.
+func (r *Registry) Aliases() []DeprecatedAlias {
+	out := make([]DeprecatedAlias, len(r.aliases))
+	copy(out, r.aliases)
+	return out
+}
+
+// Alias returns the deprecated-alias record for name, and whether one
+// exists. Dispatch sites use it after Find resolves a handler, so a call
+// through an old name can emit its deprecation notice and metric.
+func (r *Registry) Alias(name string) (DeprecatedAlias, bool) {
+	for _, a := range r.aliases {
+		if a.OldName == name {
+			return a, true
+		}
+	}
+	return DeprecatedAlias{}, false
 }

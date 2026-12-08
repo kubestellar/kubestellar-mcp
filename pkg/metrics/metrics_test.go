@@ -707,3 +707,34 @@ func TestRecordResponseWriteFailure(t *testing.T) {
 		t.Errorf("expected counter >= 2 after two recordings, got %v", after[0].GetCounter().GetValue())
 	}
 }
+
+func TestRecordDeprecatedToolCall(t *testing.T) {
+	RecordDeprecatedToolCall("get_role")
+
+	families := gather(t)
+
+	found := false
+	for _, m := range families["mcpserver_deprecated_tool_calls_total"].GetMetric() {
+		if labelValue(m, "tool") == "get_role" {
+			found = true
+			if m.GetCounter().GetValue() < 1 {
+				t.Errorf("expected counter >= 1, got %v", m.GetCounter().GetValue())
+			}
+		}
+	}
+	if !found {
+		t.Fatal("expected mcpserver_deprecated_tool_calls_total series for get_role")
+	}
+}
+
+func TestRecordDeprecatedToolCallRejectsEmptyName(t *testing.T) {
+	RecordDeprecatedToolCall("")
+
+	families := gather(t)
+
+	for _, m := range families["mcpserver_deprecated_tool_calls_total"].GetMetric() {
+		if labelValue(m, "tool") == "" {
+			t.Fatal("empty tool name must not create a series")
+		}
+	}
+}

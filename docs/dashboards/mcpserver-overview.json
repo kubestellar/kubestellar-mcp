@@ -411,6 +411,27 @@
           "legendFormat": "{{job}} - responses lost"
         }
       ]
+    },
+    {
+      "id": 20,
+      "title": "Deprecated tool calls (by tool)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 76
+      },
+      "targets": [
+        {
+          "expr": "sum by (tool, job) (rate(mcpserver_deprecated_tool_calls_total{job=~\"$job\"}[5m]))",
+          "legendFormat": "{{job}} - {{tool}} - via deprecated alias"
+        }
+      ]
     }
   ]
 }

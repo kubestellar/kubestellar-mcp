@@ -260,6 +260,22 @@ var (
 		Name: "mcpserver_response_write_failures_total",
 		Help: "Total number of JSON-RPC responses that failed to write to the transport.",
 	})
+
+	// DeprecatedToolCallsTotal counts tool invocations dispatched through
+	// a deprecated alias rather than the tool's current name, by tool
+	// (the alias's old name - the name the client actually sent, which
+	// is what a migration effort needs to count). tool stays bounded the
+	// same way mcpserver_tool_calls_total's does: aliases come from the
+	// fixed registry, never from client input. Recorded by
+	// rpcloop.InstrumentToolCall's deprecation leg in both servers, so
+	// the sunset of a renamed tool is data-driven: the deprecation
+	// policy (docs/ARCHITECTURE.md) removes an alias once this counter
+	// shows its clients have migrated, instead of guessing a date
+	// (kubestellar-mcp#1469).
+	DeprecatedToolCallsTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "mcpserver_deprecated_tool_calls_total",
+		Help: "Total number of MCP tool invocations dispatched through a deprecated alias, by tool.",
+	}, []string{"tool"})
 )
 
 func init() {
@@ -282,6 +298,7 @@ func init() {
 		DiscoveryLatencySeconds,
 		ProtocolErrorsTotal,
 		ResponseWriteFailuresTotal,
+		DeprecatedToolCallsTotal,
 	)
 }
 
@@ -556,6 +573,20 @@ func RecordProtocolError(kind ProtocolErrorKind) {
 // series per process.
 func RecordResponseWriteFailure() {
 	ResponseWriteFailuresTotal.Inc()
+}
+
+// RecordDeprecatedToolCall records that a tool call was dispatched through
+// a deprecated alias rather than the tool's current name (the v1.0
+// deprecation cycle, kubestellar-mcp#1469). tool must be the alias's old
+// name - the registered alias the call resolved through, never a raw
+// client-supplied string - so the label stays bounded; an empty tool is
+// rejected rather than silently widening the label space, mirroring
+// RecordProtocolError.
+func RecordDeprecatedToolCall(tool string) {
+	if tool == "" {
+		return
+	}
+	DeprecatedToolCallsTotal.WithLabelValues(tool).Inc()
 }
 
 // StartServer starts an HTTP server exposing the /metrics endpoint on addr

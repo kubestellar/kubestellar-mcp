@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"k8s.io/client-go/rest"
+	"k8s.io/klog/v2"
 
 	"github.com/kubestellar/kubestellar-mcp/internal/version"
 	"github.com/kubestellar/kubestellar-mcp/pkg/gitops"
@@ -59,6 +60,24 @@ type Server struct {
 	// discoveryTimer measures SLO 2 (Cluster Discovery Latency, docs/slo.md)
 	// from this server's handleInitialize to its first handleListTools.
 	discoveryTimer rpcloop.DiscoveryTimer
+	// deprecatedAliases holds this server's deprecated tool-name aliases
+	// (the v1.0 deprecation cycle, kubestellar-mcp#1469): an old tool name
+	// resolving to its replacement's definition. Mutated only by
+	// RegisterDeprecatedTool before the server starts serving; read-only
+	// during dispatch.
+	deprecatedAliases map[string]deprecatedAlias
+}
+
+// deprecatedAlias is the deploy server's record for a renamed tool's old
+// name, mirroring handlers.DeprecatedAlias on the ops side: the alias
+// resolves in findToolDef so existing clients keep working, while the
+// metadata feeds the deprecation notice, the
+// mcpserver_deprecated_tool_calls_total counter, and the structured log
+// line emitted per call through the old name.
+type deprecatedAlias struct {
+	NewName        string
+	SinceVersion   string
+	RemovalVersion string
 }
 
 // NewServer creates a new MCP server
@@ -176,15 +195,32 @@ func (s *Server) handleInitialize(req *protocol.Request) *protocol.Response {
 // contributed by its domain sub-package's Tools(...) constructor via the
 // <domain>_adapter.go wiring (see registry.go); this loop just projects those
 // definitions into the MCP tools/list response shape, preserving registration
-// order.
+// order. Deprecated aliases are appended after them, each carrying its
+// deprecation notice (kubestellar-mcp#1469).
 func (s *Server) handleListTools(req *protocol.Request) *protocol.Response {
 	defs := s.toolDefs()
-	tools := make([]map[string]interface{}, 0, len(defs))
+	tools := make([]map[string]interface{}, 0, len(defs)+len(s.deprecatedAliases))
 	for _, d := range defs {
 		tools = append(tools, map[string]interface{}{
 			"name":        d.Name,
 			"description": d.Description,
 			"inputSchema": d.InputSchema,
+		})
+	}
+	// Deprecated aliases stay listed (with their notice) until their
+	// removal version, so existing clients keep discovering the old
+	// names; the order is registration-map order only for aliases, which
+	// carry no contract (kubestellar-mcp#1469).
+	for oldName, alias := range s.deprecatedAliases {
+		tools = append(tools, map[string]interface{}{
+			"name": oldName,
+			"description": fmt.Sprintf("DEPRECATED since %s, removal planned for %s: use %q instead. ",
+				alias.SinceVersion, alias.RemovalVersion, alias.NewName) +
+				"Deprecated alias kept for the v1.0 deprecation cycle (docs/ARCHITECTURE.md); calls through it are counted in mcpserver_deprecated_tool_calls_total.",
+			"inputSchema": map[string]interface{}{
+				"type":       "object",
+				"properties": map[string]interface{}{},
+			},
 		})
 	}
 
@@ -227,6 +263,22 @@ func (s *Server) handleToolCall(ctx context.Context, req *protocol.Request) *pro
 		def, ok := s.findToolDef(params.Name)
 		if !ok {
 			return rpcloop.ToolCallOutcome{Found: false}
+		}
+		// The v1.0 deprecation cycle (kubestellar-mcp#1469): a call that
+		// resolved through a deprecated alias records the sunset counter
+		// and one structured log line carrying the migration target, so
+		// the removal decision is data-driven rather than a guessed date.
+		// Recorded after the definition was found but before the handler
+		// runs, so a call through an alias that then fails is still
+		// counted as a deprecated call. Mirrors the kubestellar-ops
+		// server's identical leg.
+		if alias, ok := s.deprecatedAliases[params.Name]; ok {
+			metrics.RecordDeprecatedToolCall(params.Name)
+			klog.V(2).InfoS("deprecated tool alias called",
+				"tool", params.Name,
+				"replacement", alias.NewName,
+				"deprecated_since", alias.SinceVersion,
+				"removal_version", alias.RemovalVersion)
 		}
 		start := time.Now()
 		result, err = def.Handler(ctx, params.Arguments)
