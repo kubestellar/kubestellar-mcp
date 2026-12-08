@@ -99,16 +99,32 @@ Covered packages:
   the whole install → inspect → change mode → list violations → uninstall
   lifecycle, including the "already exists" update branch and the
   not-found branches before install and after uninstall.
-- `pkg/deploy/mcp/deploy` — `scale_app`, `patch_app`,
-  `list_cluster_capabilities` (`deploy_test.go`): seeds a Deployment
-  directly through the typed clientset, then drives `deploy.HandleScaleApp`
-  (verifying the new replica count on the live object),
-  `deploy.HandlePatchApp` (verifying a strategic-merge label patch on the
-  live object), and `deploy.HandleListClusterCapabilities` (the real
-  `Nodes().List` path — envtest has no kubelet, so it reports zero nodes),
-  plus an app-not-found case. `deploy_app`'s git-manifest-syncer path is
-  left to the package's own unit tests. Wired the same way as
-  `kubectl_test.go`/`labels_test.go`.
+- `pkg/deploy/mcp/deploy` — all five tools (`deploy_test.go`):
+  `scale_app`, `patch_app`, `list_cluster_capabilities`
+  (`TestDeployScalePatchCapabilities`: seeds a Deployment directly through
+  the typed clientset, then drives `deploy.HandleScaleApp` (verifying the
+  new replica count on the live object), `deploy.HandlePatchApp` (verifying
+  a strategic-merge label patch on the live object), and
+  `deploy.HandleListClusterCapabilities` (the real `Nodes().List` path —
+  envtest has no kubelet, so it reports zero nodes), plus an app-not-found
+  case). `deploy_app` and `find_clusters_for_workload`
+  (`TestDeployAppAndFindClusters`): `deploy_app` runs with the REAL
+  factories the production `*Server` binds — the `gitops.ManifestReader`
+  for the inline manifest string and the real `gitops.Syncer` for the
+  dynamic-client create plus the server-side-apply re-apply round-trip —
+  so RESTMapper discovery and the create/update classification run against
+  the live apiserver (the package's unit tests stub the syncer); the
+  dry-run arm asserts `would-apply` plus that no object lands, and the
+  sensitive-kind gate is asserted end-to-end through the same validator
+  shape. `find_clusters_for_workload` runs behind a real
+  `multicluster.Selector` over a kubeconfig-backed
+  `ClientManager`/`Executor` (the exact wiring `pkg/deploy/mcp/server.go`
+  builds) against a seeded GPU Node carrying a
+  `topology.kubernetes.io/region` label, so `GetCapabilitiesForCluster` →
+  `isClusterLabel` → `clusterMeetsRequirements` all run live — the match
+  case (GPU type/count, memory, CPU, region label) and the no-match case.
+  The Node is deleted in a `t.Cleanup` so the zero-node assertions in
+  `cluster_test.go` and `upgrades_test.go` keep holding.
 - `pkg/deploy/mcp/app` — `get_app_instances`, `get_app_status`
   (`app_test.go`): seeds a Deployment with a hand-written `/status`
   reporting full availability (envtest runs no controller-manager), then
