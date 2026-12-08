@@ -167,6 +167,33 @@ down with no one aware, for an unbounded number of weeks.
      job is renamed or dropped; the conclusion variable is then empty.
      the landed #1432 replacement treats an empty conclusion as a `no-notify-job`
      failure, so the canary now files on it instead of exiting green.
+     **Triage the mid-week-landing window before acting on a
+     `no-notify-job` firing** (#1501): the canary compares the newest
+     *scheduled* run's job list against the workflow definition on `main`
+     *as of the canary run*, so a `notify` job that lands between a
+     workflow's cron slots reads as missing until that workflow's next
+     scheduled slot fires (a `workflow_dispatch` or push run does not
+     refresh the canary's sample, which only reads `--event schedule`
+     runs). This fired live on 2026-12-08 (#1500): the `notify` job
+     landed on `main` at 2026-12-07T21:38Z (`962ca762`, #1484's workflow
+     half) nine hours after that week's scheduled `actionlint.yml` run
+     had started, and the weekly cron meant the canary kept reading the
+     pre-landing run - and commenting on #1500 daily - for the six days
+     until the 2026-12-14 slot. Verify which world a firing is in before
+     changing any workflow file:
+     ```bash
+     gh api "repos/kubestellar/kubestellar-mcp/actions/runs/<run-id>" --jq '.head_sha'
+     gh api "repos/kubestellar/kubestellar-mcp/contents/.github/workflows/<wf>.yml?ref=main" \
+       --jq '.content' | base64 -d | grep -c '^  notify:'
+     ```
+     A non-zero count means the job exists on `main` and the run simply
+     predates its landing: leave the auto-filed issue open (the canary
+     dedups by open title, so closing it early turns daily comments into
+     daily new issues) and close it once the workflow's next scheduled
+     run carries a `notify` job conclusion. A zero count means the job
+     is genuinely dropped or renamed: that is the real alert, follow it.
+     The durable fix - gating the arm on that same main-side check - is
+     specced verbatim in #1501 for a workflows-capable lane.
    The manual backstop for both checks remains the
    `gh run list --workflow <wf> --event schedule --limit 5` check in
    safeguard 2 above: the canary files an issue when a watched workflow

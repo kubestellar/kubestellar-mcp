@@ -195,6 +195,33 @@ else
     "the fuzz list's authority pointer was dropped; restore it so readers know which artifact is authoritative"
 fi
 
+# Case 7: the runbook's no-notify-job bullet carries the mid-week-landing
+# window triage (#1501): a notify job that lands between a workflow's cron
+# slots reads as missing until the next slot fires, so a no-notify-job
+# firing must be triaged against the workflow file on main before any
+# workflow churn. The pins are the window's heading phrase, the live
+# #1500 example, and the main-side verify command; dropping any of them
+# leaves the next firing to be re-derived from scratch (the exact cost
+# the 2026-12-08 firing paid).
+if grep -qF 'Triage the mid-week-landing window before acting on a' <<< "$item8_block"; then
+  pass "runbook item 8 triages the no-notify-job mid-week-landing window"
+else
+  fail "runbook item 8 lost the mid-week-landing window triage" \
+    "the no-notify-job bullet no longer tells the triager to check whether the run predates the job's landing; restore the #1501 window-class wording together with this pin"
+fi
+if grep -q '#1500' <<< "$item8_block" && grep -q '#1501' <<< "$item8_block"; then
+  pass "runbook item 8 cites the live #1500 firing and the #1501 fix tracker"
+else
+  fail "runbook item 8 dropped the #1500/#1501 citations" \
+    "the window-class triage must keep naming the live firing it was derived from and the issue carrying the durable fix, or a reader cannot find the replacement text"
+fi
+if grep -qF "contents/.github/workflows/<wf>.yml?ref=main" <<< "$item8_block"; then
+  pass "runbook item 8 gives the main-side verify command for the window"
+else
+  fail "runbook item 8 lost the main-side verify command" \
+    "the triage steps must keep the gh api contents check that distinguishes a pre-landing run from a genuinely dropped job"
+fi
+
 echo ""
 if [ "$TESTS_FAILED" -eq 0 ]; then
   echo "✅ alert-canary-staleness-doc-drift: ${TESTS_PASSED} / ${TESTS_RUN} checks passed"
