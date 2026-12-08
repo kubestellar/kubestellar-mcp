@@ -458,6 +458,75 @@ else
     "it is the writing convention that keeps future burst-record PRs from collateral-closing the live tracker (#1483)"
 fi
 
+# Case 19: the runbook's "Closing the loop" section states the burst
+# tracker's close condition durably (burst clears AND a patrol window
+# reports a clean pass; the close itself a human act). Before this
+# section, the condition lived only in a closed issue's comments - the
+# #1440/#1405 lesson: closed issues are not durable homes.
+if grep -qF "#### Closing the loop: the tracker's close condition" "$RUNBOOK"; then
+  pass "the Closing-the-loop section keeps its heading"
+else
+  fail "the Closing-the-loop section heading vanished" \
+    "the tracker's close condition needs a durable home in the runbook, not a closed issue's comments"
+fi
+if grep -qF 'patrol window reports a clean pass' "$RUNBOOK"; then
+  pass "the close condition still names the clean-pass half"
+else
+  fail "the clean-pass half of the close condition vanished" \
+    "the condition has two halves (burst clears, patrol reports clean); dropping one un-ends incidents early"
+fi
+if grep -qF 'never closes the issue it files' "$RUNBOOK"; then
+  pass "the human-closes-the-tracker rule stays stated"
+else
+  fail "the human-closes-the-tracker rule vanished" \
+    "ending an incident stays a person's decision; the patrol posts evidence, a human closes"
+fi
+
+# Case 20: the clean-window-body and patrol-summary script modes the
+# runbook names are real in the script (the runbook's triage step 5 says
+# the workflow has not wired them yet, so the citation is the only thing
+# keeping the modes discoverable; a removed mode must flip the runbook's
+# not-yet-wired sentence in the same PR, the pin-then-flip convention
+# case 16 uses for the script itself).
+if grep -q 'clean-window-body)' -- "$PATROL_SCRIPT"; then
+  pass "clean-window-body mode exists in the patrol script"
+else
+  fail "clean-window-body mode vanished from scripts/startup_failure_patrol.sh" \
+    "the runbook's Closing-the-loop section names it as the landed script half; remove the citation and this pin in the same PR"
+fi
+if grep -q 'patrol-summary)' -- "$PATROL_SCRIPT"; then
+  pass "patrol-summary mode exists in the patrol script"
+else
+  fail "patrol-summary mode vanished from scripts/startup_failure_patrol.sh" \
+    "the runbook's triage step 5 names it as the landed outcome-record half; remove the citation and this pin in the same PR"
+fi
+if grep -q 'PATROL_SUMMARY' "$PATROL_SCRIPT"; then
+  pass "the PATROL_SUMMARY record name is stable in the script"
+else
+  fail "the PATROL_SUMMARY record name vanished from the script" \
+    "the runbook's triage step 5 cites the record's key order as the grep marker; renaming it must update the runbook in the same PR"
+fi
+
+# Case 21: the not-yet-wired workflow half stays pinned in BOTH
+# directions. The runbook must say the workflow has not wired the two
+# modes yet (otherwise a reader believes a clean window already posts
+# its all-clear, which is false on the current workflow), and the
+# workflow must indeed not wire them (if a workflows-capable lane lands
+# them, the not-yet-wired sentence flips in the same change - the
+# both-directions pattern alert-canary-staleness-doc-drift.test.sh uses).
+if grep -q 'has \*\*not' "$RUNBOOK" && grep -q 'wired yet' "$RUNBOOK"; then
+  pass "the runbook states the two patrol modes are not wired into the workflow yet"
+else
+  fail "the runbook's not-yet-wired sentence for clean-window-body/patrol-summary vanished" \
+    "either the workflow half landed (then flip this sentence and these pins in the same PR) or the sentence drifted; both must be updated together"
+fi
+if grep -q 'clean-window-body\|patrol-summary' "$PATROL_WF" 2>/dev/null; then
+  fail "the patrol workflow now wires clean-window-body/patrol-summary" \
+    "the workflow half landed; flip the runbook's not-yet-wired sentence and this case together, and keep the wired state pinned in the other direction"
+else
+  pass "the patrol workflow does not yet wire the two modes, as the runbook states"
+fi
+
 echo ""
 if [ "$TESTS_FAILED" -ne 0 ]; then
   echo "✗ $TESTS_FAILED of $TESTS_RUN drift checks failed"

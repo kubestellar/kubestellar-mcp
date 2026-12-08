@@ -39,8 +39,31 @@
 #        break out of the inline-code span, split the table row, or
 #        plant live link syntax; benign values render unchanged;
 #    11. missing REPOSITORY exits 1 with the required-env-var message.
+#   clean-window-body:
+#    13. renders the resolution body: the clean-window heading, the
+#        zero-run lookback line, the detail table (repository, clean
+#        window reported, patrol run link when set), the close-condition
+#        sentence naming the runbook's collateral-close section, and
+#        the human-closes-the-issue sentence - the burst-tracking
+#        issue's all-clear, which had no detector while every patrol
+#        step was skipped on a clean window;
+#    14. omits the patrol-run row when PATROL_RUN_URL is unset;
+#    15. missing REPOSITORY exits 1 with the required-env-var message.
+#   patrol-summary:
+#    16. pass/burst emit the single PATROL_SUMMARY line with the
+#        stable key order (status, run_count, lookback_hours, action)
+#        and exit 0;
+#    17. query_error emits run_count as the literal "unknown" (never a
+#        readable zero), emits the record, then exits 1 so a dead query
+#        can never read as a clean window;
+#    18. an unexpected status value also emits-then-exits-1;
+#    19. the $GITHUB_STEP_SUMMARY table is appended when the variable
+#        is set and not touched when it is unset;
+#    20. missing PATROL_STATUS or RUN_COUNT exits 1 with the
+#        required-env-var message.
 #   error contract:
-#    12. unknown or missing mode exits 1 with the expected message.
+#    12. unknown or missing mode exits 1 with the expected message
+#        (the message names all four modes).
 
 set -uo pipefail
 
@@ -346,11 +369,133 @@ output=$("$SCRIPT" bogus-mode 2>&1)
 code=$?
 assert_exit_code "unknown mode exit" 1 "$code"
 assert_contains "unknown mode message" "$output" "unknown mode 'bogus-mode'"
+assert_contains "unknown mode names all four modes" "$output" \
+  'expected list-runs|patrol-body|clean-window-body|patrol-summary'
 
 output=$("$SCRIPT" 2>&1)
 code=$?
 assert_exit_code "no mode exit" 1 "$code"
 assert_contains "no mode message" "$output" "unknown mode ''"
+
+# --- 13. clean-window-body base case ---
+output=$(NOW="2026-12-08 02:00 UTC" \
+  LOOKBACK_HOURS=26 REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_RUN_URL="https://github.com/kubestellar/kubestellar-mcp/actions/runs/999" \
+  "$SCRIPT" clean-window-body 2>&1)
+code=$?
+assert_exit_code "clean-window-body exit" 0 "$code"
+assert_contains "clean-window-body heading" "$output" \
+  '## Clean window: pull_request_target startup_failure burst'
+assert_contains "clean-window-body zero-run line" "$output" \
+  'found **zero** `pull_request_target` workflow runs that concluded `startup_failure` in the last 26 hours'
+assert_contains "clean-window-body repository row" "$output" \
+  '| **Repository** | `kubestellar/kubestellar-mcp` |'
+assert_contains "clean-window-body reported row" "$output" \
+  '| **Clean window reported** | 2026-12-08 02:00 UTC |'
+assert_contains "clean-window-body patrol-run row" "$output" \
+  '| **Patrol run** | https://github.com/kubestellar/kubestellar-mcp/actions/runs/999 |'
+assert_contains "clean-window-body close-condition sentence" "$output" \
+  'until the burst clears **and** a patrol window reports a clean pass'
+assert_contains "clean-window-body both-halves sentence" "$output" \
+  "this run's 26-hour lookback found no in-class run"
+assert_contains "clean-window-body human-closes sentence" "$output" \
+  'the patrol deliberately does not close it itself'
+assert_contains "clean-window-body recurrence sentence" "$output" \
+  'within its next 26-hour window'
+assert_contains "clean-window-body footer" "$output" \
+  'automatically created by the startup-failure patrol workflow'
+
+# --- 14. clean-window-body omits the patrol-run row when unset ---
+output=$(NOW="2026-12-08 02:00 UTC" \
+  REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" clean-window-body 2>&1)
+code=$?
+assert_exit_code "clean-window-body no-url exit" 0 "$code"
+assert_not_contains "clean-window-body no patrol-run row" "$output" \
+  '| **Patrol run** |'
+
+# --- 15. clean-window-body missing REPOSITORY ---
+output=$("$SCRIPT" clean-window-body 2>&1)
+code=$?
+assert_exit_code "clean-window-body missing env exit" 1 "$code"
+assert_contains "clean-window-body missing env message" "$output" \
+  'missing required env var REPOSITORY'
+
+# --- 16. patrol-summary pass/burst emit the record and exit 0 ---
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_STATUS=pass RUN_COUNT=0 LOOKBACK_HOURS=26 PATROL_ACTION=clean_window \
+  "$SCRIPT" patrol-summary 2>&1)
+code=$?
+assert_exit_code "patrol-summary pass exit" 0 "$code"
+assert_contains "patrol-summary pass line" "$output" \
+  'PATROL_SUMMARY: {"status":"pass","run_count":"0","lookback_hours":26,"action":"clean_window"}'
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_STATUS=burst RUN_COUNT=83 LOOKBACK_HOURS=26 PATROL_ACTION=comment \
+  "$SCRIPT" patrol-summary 2>&1)
+code=$?
+assert_exit_code "patrol-summary burst exit" 0 "$code"
+assert_contains "patrol-summary burst line" "$output" \
+  'PATROL_SUMMARY: {"status":"burst","run_count":"83","lookback_hours":26,"action":"comment"}'
+
+# --- 17. patrol-summary query_error emits unknown then exits 1 ---
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_STATUS=query_error RUN_COUNT=unknown LOOKBACK_HOURS=26 PATROL_ACTION=skipped \
+  "$SCRIPT" patrol-summary 2>&1)
+code=$?
+assert_exit_code "patrol-summary query_error exit" 1 "$code"
+assert_contains "patrol-summary query_error line" "$output" \
+  'PATROL_SUMMARY: {"status":"query_error","run_count":"unknown","lookback_hours":26,"action":"skipped"}'
+assert_contains "patrol-summary query_error never a zero" "$output" \
+  '"run_count":"unknown"'
+
+# --- 18. patrol-summary unexpected status emits-then-exits-1 ---
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_STATUS=bogus RUN_COUNT=5 \
+  "$SCRIPT" patrol-summary 2>&1)
+code=$?
+assert_exit_code "patrol-summary bogus-status exit" 1 "$code"
+assert_contains "patrol-summary bogus-status still emits" "$output" \
+  'PATROL_SUMMARY: {"status":"bogus"'
+
+# --- 19. patrol-summary appends the GITHUB_STEP_SUMMARY table when set ---
+summary_file="$(mktemp)"
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_STATUS=burst RUN_COUNT=83 LOOKBACK_HOURS=26 PATROL_ACTION=comment \
+  GITHUB_STEP_SUMMARY="$summary_file" \
+  "$SCRIPT" patrol-summary 2>&1)
+code=$?
+assert_exit_code "patrol-summary summary-file exit" 0 "$code"
+assert_contains "patrol-summary stdout line" "$output" \
+  'PATROL_SUMMARY: {"status":"burst","run_count":"83","lookback_hours":26,"action":"comment"}'
+assert_contains "patrol-summary step-summary heading" "$(cat "$summary_file")" \
+  '### Patrol summary'
+assert_contains "patrol-summary step-summary table" "$(cat "$summary_file")" \
+  '| burst | 83 | 26 | comment |'
+assert_not_contains "patrol-summary step-summary not on stdout" "$output" \
+  '### Patrol summary'
+rm -f "$summary_file"
+
+# --- 20. patrol-summary missing env vars ---
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" RUN_COUNT=0 \
+  "$SCRIPT" patrol-summary 2>&1)
+code=$?
+assert_exit_code "patrol-summary missing status exit" 1 "$code"
+assert_contains "patrol-summary missing status message" "$output" \
+  'missing required env var PATROL_STATUS'
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" PATROL_STATUS=pass \
+  "$SCRIPT" patrol-summary 2>&1)
+code=$?
+assert_exit_code "patrol-summary missing count exit" 1 "$code"
+assert_contains "patrol-summary missing count message" "$output" \
+  'missing required env var RUN_COUNT'
+
+output=$("$SCRIPT" patrol-summary 2>&1)
+code=$?
+assert_exit_code "patrol-summary missing repository exit" 1 "$code"
+assert_contains "patrol-summary missing repository message" "$output" \
+  'missing required env var REPOSITORY'
 
 echo ""
 if [ "$TESTS_FAILED" -ne 0 ]; then
