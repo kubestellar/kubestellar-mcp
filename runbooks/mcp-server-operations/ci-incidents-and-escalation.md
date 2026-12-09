@@ -798,7 +798,16 @@ one duplicated comment, not the record.
    `workflow-failure,kind/bug,lifecycle/frozen` so `stale.yml` cannot
    auto-close an unresolved burst tracker. It exits non-zero on a dead
    query so a broken patrol fails loudly rather than reporting a false
-   all-clear. The script also carries two modes the workflow now wires
+   all-clear. A cap-exhausted walk (10 full pages) is fatal the same
+   way, not silent ([#1515](https://github.com/kubestellar/kubestellar-mcp/issues/1515),
+   the [homebrew-tap #905](https://github.com/kubestellar/homebrew-tap/pull/905)
+   contract ported): the API's own `total_count` for the window query
+   is compared against the fetched total, and a window the cap cannot
+   cover exits 1 with both numbers - re-run with a narrower
+   `LOOKBACK_HOURS` after triage, or raise `MAX_PAGES` in the script -
+   rather than reporting the newest 1000 runs as the whole burst while
+   dropping the oldest half (the runs that establish burst duration).
+   The script also carries two modes the workflow now wires
    (both landed with their regression tests first, via #1494, and wired
    into the workflow by the workflows-capable lane the folded finding
    on the closed
