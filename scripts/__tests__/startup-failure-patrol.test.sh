@@ -73,6 +73,29 @@
 #        is set and not touched when it is unset;
 #    20. missing PATROL_STATUS or RUN_COUNT exits 1 with the
 #        required-env-var message.
+#   audit-tracker-closes (#1502's reopen ask, the console-kb spec 9
+#   port):
+#    21. a closed tracker with no clean-window all-clear on its
+#        timeline is reported as a VIOLATION (the collateral-close
+#        shape - keyword, sweep, or silent) and still exits 0
+#        (recorded fact, not a gate regression);
+#    22. the listing query carries state=closed, per_page and page,
+#        with the server-side projection; the comments query is keyed
+#        on the tracker number the listing returned;
+#    23. a closed tracker whose timeline carries the all-clear heading
+#        the clean-window-body mode renders is OK;
+#    24. prose describing the close condition does not count as the
+#        all-clear - only the heading does;
+#    25. an all-clear heading after leading whitespace still counts;
+#    26. issues closed under other titles are skipped entirely;
+#    27. a failed listing query exits 1 so a dead query can never read
+#        as a clean audit;
+#    28. a partial listing page ends the walk;
+#    29. the step-summary table appends when GITHUB_STEP_SUMMARY is
+#        set;
+#    30. missing REPOSITORY exits 1 with the required-env-var message;
+#    31. the audit's classification key is the SAME heading constant
+#        the clean-window-body mode renders (cross-mode pin).
 #   error contract:
 #    12. unknown or missing mode exits 1 with the expected message
 #        (the message names all four modes).
@@ -529,8 +552,8 @@ output=$("$SCRIPT" bogus-mode 2>&1)
 code=$?
 assert_exit_code "unknown mode exit" 1 "$code"
 assert_contains "unknown mode message" "$output" "unknown mode 'bogus-mode'"
-assert_contains "unknown mode names all four modes" "$output" \
-  'expected list-runs|patrol-body|clean-window-body|patrol-summary'
+assert_contains "unknown mode names all five modes" "$output" \
+  'expected list-runs|patrol-body|clean-window-body|patrol-summary|audit-tracker-closes'
 
 output=$("$SCRIPT" 2>&1)
 code=$?
@@ -656,6 +679,191 @@ code=$?
 assert_exit_code "patrol-summary missing repository exit" 1 "$code"
 assert_contains "patrol-summary missing repository message" "$output" \
   'missing required env var REPOSITORY'
+
+# --- 21. audit-tracker-closes: the close-event observer ---
+# make_stub_gh_audit <dir> <listing_json> <comments_json> [exit_code]
+# Writes a fake gh that answers ONLY `gh api` invocations (argv recorded
+# per call: the listing first, then one comments call per tracker), so
+# the audit's two query shapes and their projections are pinnable. The
+# listing fixture is the POST-projection page (the map({number, title,
+# closed_at, state}) result gh applies itself); the comments fixture is
+# the same for map({body, created_at}).
+make_stub_gh_audit() {
+  local dir="$1" listing="$2" comments="$3" exit_code="${4:-0}"
+  mkdir -p "$dir"
+  cat > "$dir/gh" <<STUB
+#!/bin/bash
+n="\$(cat "$dir/gh.calls" 2>/dev/null || echo 0)"
+n=\$(( n + 1 ))
+printf '%s\n' "\$n" > "$dir/gh.calls"
+printf '%s\n' "\$*" > "$dir/gh.argv.\$n"
+if [ "\$1" != "api" ]; then
+  echo "unexpected gh invocation: \$*" >&2
+  exit 99
+fi
+case "\$3" in
+  *"state=closed"*)
+    printf '%s' '$listing'
+    ;;
+  *"/comments"*)
+    printf '%s' '$comments'
+    ;;
+  *)
+    echo "unexpected api path: \$*" >&2
+    exit 98
+    ;;
+esac
+exit $exit_code
+STUB
+  chmod +x "$dir/gh"
+}
+
+# A closed tracker with no clean-window all-clear on its timeline is a
+# VIOLATION: this is the collateral-close shape (keyword, sweep, or
+# silent) the audit exists to observe. Reported, exit 0 (recorded fact,
+# not a gate regression).
+audit_dir="$work_dir/audit_violation"
+make_stub_gh_audit "$audit_dir" \
+  '[{"number":1472,"title":"Workflow failure: pull_request_target startup_failure burst","closed_at":"2026-12-07T20:21:02Z","state":"closed"}]' \
+  '[{"body":"Reopened: the close condition is unmet.","created_at":"2026-12-07T17:29:55Z"}]'
+output=$(GH="$audit_dir/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" audit-tracker-closes 2>&1)
+code=$?
+assert_exit_code "audit violation exit" 0 "$code"
+assert_contains "audit violation verdict" "$output" \
+  'burst-tracker close audit: #1472 closed 2026-12-07T20:21:02Z: VIOLATION - closed with no clean-window all-clear comment on its timeline'
+assert_contains "audit violation summary record" "$output" \
+  'BURST_TRACKER_CLOSE_AUDIT_SUMMARY: {"level":"warn","status":"violations","trackers":1,"violations":1}'
+
+# The listing query shape: closed state, page size and page number.
+audit_argv="$(cat "$audit_dir/gh.argv.1")"
+assert_contains "audit listing argv" "$audit_argv" \
+  'repos/kubestellar/kubestellar-mcp/issues?state=closed&per_page=100&page=1'
+assert_contains "audit listing projection" "$audit_argv" \
+  'map({number, title, closed_at, state})'
+
+# The comments query shape, keyed on the tracker number from the listing.
+audit_argv2="$(cat "$audit_dir/gh.argv.2")"
+assert_contains "audit comments argv" "$audit_argv2" \
+  'repos/kubestellar/kubestellar-mcp/issues/1472/comments?per_page=100'
+assert_contains "audit comments projection" "$audit_argv2" \
+  'map({body, created_at})'
+
+# A closed tracker whose timeline carries the clean-window all-clear
+# (the heading the clean-window-body mode renders) is OK.
+audit_ok_dir="$work_dir/audit_ok"
+ALL_CLEAR_BODY='## Clean window: pull_request_target startup_failure burst
+
+The scheduled Actions-API patrol found **zero** `pull_request_target` workflow runs.'
+make_stub_gh_audit "$audit_ok_dir" \
+  '[{"number":1463,"title":"Workflow failure: pull_request_target startup_failure burst","closed_at":"2026-12-06T09:00:00Z","state":"closed"}]' \
+  "[{\"body\":\"$ALL_CLEAR_BODY\",\"created_at\":\"2026-12-06T08:00:00Z\"}]"
+output=$(GH="$audit_ok_dir/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" audit-tracker-closes 2>&1)
+code=$?
+assert_exit_code "audit ok exit" 0 "$code"
+assert_contains "audit ok verdict" "$output" \
+  'burst-tracker close audit: #1463 closed 2026-12-06T09:00:00Z: OK - clean-window all-clear present on the timeline'
+assert_contains "audit ok summary record" "$output" \
+  'BURST_TRACKER_CLOSE_AUDIT_SUMMARY: {"level":"info","status":"pass","trackers":1,"violations":0}'
+
+# Prose describing the close condition does not count as the all-clear
+# (every collateral close's reopen comment described it); only the
+# heading the clean-window-body mode renders does.
+audit_prose_dir="$work_dir/audit_prose"
+make_stub_gh_audit "$audit_prose_dir" \
+  '[{"number":1472,"title":"Workflow failure: pull_request_target startup_failure burst","closed_at":"2026-12-07T20:21:02Z","state":"closed"}]' \
+  '[{"body":"The close condition: the burst clears AND a patrol window reports a clean pass. Both must hold before closing.","created_at":"2026-12-07T17:29:55Z"}]'
+output=$(GH="$audit_prose_dir/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" audit-tracker-closes 2>&1)
+code=$?
+assert_exit_code "audit prose exit" 0 "$code"
+assert_contains "audit prose is a violation" "$output" \
+  'burst-tracker close audit: #1472 closed 2026-12-07T20:21:02Z: VIOLATION'
+
+# An all-clear heading after leading whitespace still counts.
+audit_ws_dir="$work_dir/audit_ws"
+make_stub_gh_audit "$audit_ws_dir" \
+  '[{"number":1463,"title":"Workflow failure: pull_request_target startup_failure burst","closed_at":"2026-12-06T09:00:00Z","state":"closed"}]' \
+  "[{\"body\":\"\n  $ALL_CLEAR_BODY\",\"created_at\":\"2026-12-06T08:00:00Z\"}]"
+output=$(GH="$audit_ws_dir/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" audit-tracker-closes 2>&1)
+code=$?
+assert_exit_code "audit leading-ws exit" 0 "$code"
+assert_contains "audit leading-ws all-clear counts" "$output" \
+  'burst-tracker close audit: #1463 closed 2026-12-06T09:00:00Z: OK'
+
+# Issues closed under other titles are not burst trackers and are
+# skipped (no comments call is made for them).
+audit_skip_dir="$work_dir/audit_skip"
+make_stub_gh_audit "$audit_skip_dir" \
+  '[{"number":1405,"title":"docs: some unrelated record","closed_at":"2026-12-05T12:00:00Z","state":"closed"}]' \
+  '[]'
+output=$(GH="$audit_skip_dir/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" audit-tracker-closes 2>&1)
+code=$?
+assert_exit_code "audit skip exit" 0 "$code"
+assert_contains "audit no-trackers line" "$output" \
+  'burst-tracker close audit: no closed Workflow failure: pull_request_target startup_failure burst issues found'
+assert_contains "audit skip summary record" "$output" \
+  'BURST_TRACKER_CLOSE_AUDIT_SUMMARY: {"level":"info","status":"pass","trackers":0,"violations":0}'
+assert_not_contains "audit skips other titles" "$output" '#1405'
+
+# A failed listing query exits 1 so a dead query can never read as a
+# clean audit.
+audit_dead_dir="$work_dir/audit_dead"
+make_stub_gh_audit "$audit_dead_dir" '[]' '[]' 1
+output=$(GH="$audit_dead_dir/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" audit-tracker-closes 2>&1)
+code=$?
+assert_exit_code "audit dead-query exit" 1 "$code"
+assert_contains "audit dead-query diagnostic" "$output" \
+  'audit-tracker-closes: gh api failed for repo=kubestellar/kubestellar-mcp page=1'
+
+# A partial (short) listing page ends the walk after one page.
+audit_partial_dir="$work_dir/audit_partial"
+make_stub_gh_audit "$audit_partial_dir" \
+  '[{"number":1472,"title":"Workflow failure: pull_request_target startup_failure burst","closed_at":"2026-12-07T20:21:02Z","state":"closed"}]' \
+  '[]'
+output=$(GH="$audit_partial_dir/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" audit-tracker-closes 2>&1)
+code=$?
+assert_exit_code "audit partial-page exit" 0 "$code"
+assert_contains "audit partial-page one verdict" "$output" '#1472 closed'
+
+# The step-summary table appends when GITHUB_STEP_SUMMARY is set.
+audit_summary_file="$(mktemp)"
+output=$(GH="$audit_ok_dir/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  GITHUB_STEP_SUMMARY="$audit_summary_file" \
+  "$SCRIPT" audit-tracker-closes 2>&1)
+code=$?
+assert_exit_code "audit step-summary exit" 0 "$code"
+assert_contains "audit step-summary heading" "$(cat "$audit_summary_file")" \
+  '### Burst tracker close audit'
+assert_contains "audit step-summary table row" "$(cat "$audit_summary_file")" \
+  '| pass | 1 | 0 |'
+assert_not_contains "audit step-summary not on stdout" "$output" \
+  '### Burst tracker close audit'
+rm -f "$audit_summary_file"
+
+# Missing REPOSITORY exits 1 with the required-env-var message.
+output=$("$SCRIPT" audit-tracker-closes 2>&1)
+code=$?
+assert_exit_code "audit missing env exit" 1 "$code"
+assert_contains "audit missing env message" "$output" \
+  'missing required env var REPOSITORY'
+
+# The audit's classification key is the SAME heading constant the
+# clean-window-body mode renders (the console-kb spec 9 cross-mode
+# pin): the two modes cannot drift apart silently.
+script_text="$(cat "$SCRIPT")"
+cw_heading_count="$(printf '%s' "$script_text" | grep -cF '## Clean window: pull_request_target startup_failure burst')"
+if [ "$cw_heading_count" -ge 2 ]; then
+  pass "audit shares the clean-window heading constant"
+else
+  fail "audit shares the clean-window heading constant" \
+    "expected the heading to appear in both the renderer and the audit's classification constant; found $cw_heading_count occurrence(s)"
+fi
 
 echo ""
 if [ "$TESTS_FAILED" -ne 0 ]; then

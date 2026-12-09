@@ -57,10 +57,32 @@
 #     patrol would otherwise leave nothing grep-able behind: without it
 #     a clean window, a detected burst and a dead query are
 #     indistinguishable in the job log.
+#   startup_failure_patrol.sh audit-tracker-closes
+#     The post-hoc close-event observer for the burst-tracking issue's
+#     close contract (runbooks/mcp-server-operations/ci-incidents-
+#     and-escalation.md's collateral-close section; the console-kb
+#     spec 9 port, landed there as #4107/#4120 and in
+#     console-marketplace #1250): a closed burst-tracking issue is
+#     compliant only when its comment timeline carries the
+#     clean-window all-clear the clean-window-body mode renders.
+#     Whatever closed the tracker - a PR-body closing keyword, the
+#     PR-claim metadata sweep over a merged PR, a Development-side
+#     connection, or the silent close with no comment at all (the
+#     shape that closed #1472 at 20:21:02Z Dec 7 and #1502 at 11:55:20Z
+#     Dec 8, invisible to any comments-list read) - the audit prints
+#     one verdict line per closed tracker, `burst-tracker close
+#     audit: #<n> closed <at>: OK|VIOLATION - <reason>`, plus the
+#     BURST_TRACKER_CLOSE_AUDIT_SUMMARY record. The closed-issue
+#     listing walk pages to its end with a loud page cap (the #1515
+#     polarity rule: a truncated read must never read as a clean
+#     audit). Historical violations are reported and exit 0 (recorded
+#     facts, not gate regressions); only a failed query exits 1, so a
+#     dead query can never read as a clean audit.
 #
 # Required env vars:
 #   REPOSITORY        - e.g. "kubestellar/kubestellar-mcp" (list-runs,
-#                       patrol-body, clean-window-body, patrol-summary)
+#                       patrol-body, clean-window-body, patrol-summary,
+#                       audit-tracker-closes)
 #   PATROL_STATUS     - patrol-summary only: "pass" (query succeeded,
 #                       zero in-window runs - a clean window), "burst"
 #                       (query succeeded, one or more runs), or
@@ -98,6 +120,11 @@
 # "burst", 1 on "query_error" or any other value (the record is emitted
 # first so the failure is still grep-able, then the exit status carries
 # it to the job conclusion for an if: always() step).
+# audit-tracker-closes exit status: 0 on a successful audit (clean or
+# with historical violations - both are recorded facts), 1 on a failed
+# listing or comments query, on an unparsable page, or on a page cap
+# the closed-issue listing still fills (a truncated read must never
+# read as a clean audit).
 #
 # Pagination: pages are fetched until one returns fewer than PER_PAGE
 # runs (that partial page is the last), capped at MAX_PAGES so a
@@ -140,6 +167,15 @@ require() {
     exit 1
   fi
 }
+
+# The burst tracker's stable title (the patrol's own dedup key) and the
+# clean-window all-clear heading the clean-window-body mode renders.
+# Both live here, beside the only two modes that read them, so the
+# audit's classification key and the renderer it validates against
+# cannot drift apart (the console-kb spec 9 rule: one shared constant,
+# cross-pinned by the test suite).
+BURST_TRACKER_TITLE="Workflow failure: pull_request_target startup_failure burst"
+CLEAN_WINDOW_HEADING="## Clean window: pull_request_target startup_failure burst"
 
 case "$mode" in
   list-runs)
@@ -360,8 +396,132 @@ EOF2
       exit 1
     fi
     ;;
+  audit-tracker-closes)
+    # The post-hoc close-event observer for the tracker-state contract
+    # (the console-kb spec 9 port, #1502's reopen ask): a closed
+    # burst-tracking issue is compliant only when its comment timeline
+    # carries the clean-window all-clear the clean-window-body mode
+    # renders. Whatever closed it - a PR-body closing keyword, the
+    # PR-claim metadata sweep over a merged PR, a Development-side
+    # connection, or the silent no-comment close the runbook's Dec-7/8
+    # record documents (three instances on this tracker line alone) -
+    # the audit reports the violation, so the collateral-close war is
+    # observable by more than a lane reading the tracker by hand. The
+    # closed-issue listing walk pages to its end with a loud page cap
+    # (the #1515 polarity rule: a truncated read must never read as a
+    # clean audit). Historical violations are reported and exit 0 -
+    # recorded facts, not gate regressions; only a failed query exits
+    # 1, so a dead query can never read as a clean audit.
+    require REPOSITORY
+    gh_bin="${GH:-gh}"
+    LISTING_PAGE_SIZE=100
+    LISTING_PAGE_CAP=50
+    trackers_found=0
+    violations=0
+    page=1
+    audit_records=""
+    while [ "$page" -le "$LISTING_PAGE_CAP" ]; do
+      # Server-side projection (#1515's shape applied to the audit's
+      # own read): only the four fields the audit consumes cross the
+      # pipe. 2>&1 inside the substitution captures the error text; a
+      # failed query is fatal so a dead query can never read as a
+      # clean audit.
+      if ! page_json="$("$gh_bin" api \
+        "repos/${REPOSITORY}/issues?state=closed&per_page=${LISTING_PAGE_SIZE}&page=${page}" \
+        --jq 'map({number, title, closed_at, state})' 2>&1)"; then
+        echo "startup_failure_patrol.sh: audit-tracker-closes: gh api failed for repo=${REPOSITORY} page=${page}: ${page_json}" >&2
+        exit 1
+      fi
+      # Select this page's closed burst trackers by the exact title
+      # (the same dedup key the workflow's dedup step searches for). A
+      # failed parse of the projected JSON is fatal for the same
+      # reason as a failed query.
+      page_trackers="$(printf '%s\n' "$page_json" | jq -r --arg title "$BURST_TRACKER_TITLE" \
+        '.[] | select(.title == $title) | [.number, (.closed_at // ""), .state] | @tsv' 2>&1)" || {
+        echo "startup_failure_patrol.sh: audit-tracker-closes: listing parse failed for page=${page}: ${page_trackers}" >&2
+        exit 1
+      }
+      while IFS="$(printf '\t')" read -r tracker_number closed_at tracker_state; do
+        [ -n "$tracker_number" ] || continue
+        trackers_found=$((trackers_found + 1))
+        # The tracker's comment timeline, projected to body+created_at
+        # (the two fields the classification reads). A possibly-
+        # truncated timeline is not judged: the comments listing caps
+        # at 100 per page here, and a page the cap truncates is
+        # reported unverified rather than audited as clean (the
+        # #1515 polarity rule applied to the timeline read).
+        if ! comments_json="$("$gh_bin" api \
+          "repos/${REPOSITORY}/issues/${tracker_number}/comments?per_page=100" \
+          --jq 'map({body, created_at})' 2>&1)"; then
+          echo "startup_failure_patrol.sh: audit-tracker-closes: gh api failed for issue=${tracker_number}: ${comments_json}" >&2
+          exit 1
+        fi
+        # Classification: only a comment whose body STARTS with the
+        # clean-window heading (after leading whitespace) counts as
+        # the all-clear - prose describing the close condition, the
+        # shape every collateral close's reopen comment took, does
+        # not. The all-clear is not time-ordered against the close:
+        # the contract is "closed WITH that comment as the evidence",
+        # so an all-clear present on the timeline is the evidence
+        # regardless of which second each event landed in.
+        if ! compliant="$(printf '%s\n' "$comments_json" | jq -r --arg heading "$CLEAN_WINDOW_HEADING" \
+          '[.[] | select(((.body // "") | sub("^\\s+"; "") | startswith($heading)))] | if any then "true" else "false" end' 2>&1)"; then
+          echo "startup_failure_patrol.sh: audit-tracker-closes: comments parse failed for issue=${tracker_number}: ${compliant}" >&2
+          exit 1
+        fi
+        if [ "$compliant" = "true" ]; then
+          audit_records="${audit_records}burst-tracker close audit: #${tracker_number} closed ${closed_at}: OK - clean-window all-clear present on the timeline
+"
+        else
+          violations=$((violations + 1))
+          audit_records="${audit_records}burst-tracker close audit: #${tracker_number} closed ${closed_at}: VIOLATION - closed with no clean-window all-clear comment on its timeline (the clean-window-body mode is the only evidence the close contract accepts)
+"
+        fi
+      done <<EOF5
+$page_trackers
+EOF5
+      # A short page is the listing's end; a full page at the cap is a
+      # truncated read and must fail loudly, never audit as clean. An
+      # unparsable page count is fatal for the same reason as a failed
+      # query: reading it as a short page would audit a truncated
+      # listing as complete.
+      if ! page_count="$(printf '%s\n' "$page_json" | jq 'length' 2>&1)"; then
+        echo "startup_failure_patrol.sh: audit-tracker-closes: page count parse failed for page=${page}: ${page_count}" >&2
+        exit 1
+      fi
+      if [ "$page_count" -lt "$LISTING_PAGE_SIZE" ]; then
+        break
+      fi
+      if [ "$page" -ge "$LISTING_PAGE_CAP" ]; then
+        echo "startup_failure_patrol.sh: audit-tracker-closes: closed-issue listing for ${REPOSITORY} still full at page ${page} (> $(( (LISTING_PAGE_CAP - 1) * LISTING_PAGE_SIZE )) items); refusing to audit a truncated read" >&2
+        exit 1
+      fi
+      page=$((page + 1))
+    done
+    if [ "$trackers_found" -eq 0 ]; then
+      printf 'burst-tracker close audit: no closed %s issues found\n' "$BURST_TRACKER_TITLE"
+    fi
+    printf '%s' "$audit_records"
+    if [ "$violations" -gt 0 ]; then
+      audit_status='violations'
+      audit_level='warn'
+    else
+      audit_status='pass'
+      audit_level='info'
+    fi
+    printf 'BURST_TRACKER_CLOSE_AUDIT_SUMMARY: {"level":"%s","status":"%s","trackers":%s,"violations":%s}\n' \
+      "$audit_level" "$audit_status" "$trackers_found" "$violations"
+    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+      printf '### Burst tracker close audit\n\n' >> "$GITHUB_STEP_SUMMARY"
+      printf '| status | closed trackers | violations |\n' >> "$GITHUB_STEP_SUMMARY"
+      printf '|--------|-----------------|------------|\n' >> "$GITHUB_STEP_SUMMARY"
+      printf '| %s | %s | %s |\n' \
+        "$audit_status" "$trackers_found" "$violations" \
+        >> "$GITHUB_STEP_SUMMARY"
+    fi
+    ;;
   *)
-    echo "startup_failure_patrol.sh: unknown mode '$mode' (expected list-runs|patrol-body|clean-window-body|patrol-summary)" >&2
+    echo "startup_failure_patrol.sh: unknown mode '$mode' (expected list-runs|patrol-body|clean-window-body|patrol-summary|audit-tracker-closes)" >&2
     exit 1
     ;;
 esac
