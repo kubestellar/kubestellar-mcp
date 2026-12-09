@@ -20,9 +20,16 @@ scripts/check_docs_tool_coverage.py reads tool *names*:
 What is extracted per tool: name, server, domain, description, and the
 parameter table (name, type, required, enum values, array item type).
 Properties rendered by shared helpers (`protocol.ClusterProperty()`,
-`tooldef.DryRunProperty()`, ...) are resolved from the helper's own
-definition so the page shows the same contract a live `tools/list`
-returns, without running a server.
+`tooldef.DryRunProperty()`, ...) resolve from the PROPERTY_HELPERS table
+below, a hand-maintained mirror of those helpers' definitions: the
+generator never parses the helper bodies. The table stays honest because
+the same literals are pinned by the Go tests next to the definitions
+(`pkg/mcp/protocol/protocol_test.go`,
+`pkg/deploy/mcp/tooldef/schema_test.go`) and a helper the table does not
+know is a usage error (exit 2), so a helper change must update its Go
+test, this table, and the regenerated page together - the page still
+shows the same contract a live `tools/list` returns, without running a
+server.
 
 Sorting is stable everywhere (server, domain, then tool name; parameters
 alphabetically) so the generated page diffs cleanly and the drift gate
@@ -117,9 +124,15 @@ MAP_PROPS_RE = re.compile(r'"properties":\s*map\[string\]interface\{\}\{')
 
 MAP_TYPE_DECL = "map[string]interface{}"
 
-# Shared property helpers, resolved from their definitions:
+# Shared property helpers. This table is a hand-maintained mirror of the
+# definitions in:
 #   pkg/mcp/protocol/protocol.go    (typed Property helpers, ops server)
 #   pkg/deploy/mcp/tooldef/schema.go (map-literal helpers, deploy server)
+# It is NOT parsed from those files: --check compares the table to the
+# generated page, never to the Go source, so a Go-side helper change
+# passes the gate until this table is updated in the same PR. The Go
+# tests in those packages pin the same literals, which is what keeps an
+# unmirrored Go-only edit from passing CI.
 # name -> (json type, fixed description or None when the helper takes the
 # description as its argument, array item type or None)
 PROPERTY_HELPERS = {
