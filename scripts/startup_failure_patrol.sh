@@ -122,9 +122,10 @@
 # it to the job conclusion for an if: always() step).
 # audit-tracker-closes exit status: 0 on a successful audit (clean or
 # with historical violations - both are recorded facts), 1 on a failed
-# listing or comments query, on an unparsable page, or on a page cap
-# the closed-issue listing still fills (a truncated read must never
-# read as a clean audit).
+# listing or comments query, on an unparsable page, on a page cap
+# the closed-issue listing still fills, or on a comment page that
+# comes back exactly full (a truncated or possibly-truncated read
+# must never read as a clean audit; the #1520 full-page refusal).
 #
 # Pagination: pages are fetched until one returns fewer than PER_PAGE
 # runs (that partial page is the last), capped at MAX_PAGES so a
@@ -416,6 +417,16 @@ EOF2
     gh_bin="${GH:-gh}"
     LISTING_PAGE_SIZE=100
     LISTING_PAGE_CAP=50
+    # Per-tracker comment read page size (the #1520 fix, console-kb
+    # #4118's contract applied to this port): a page that comes back
+    # exactly full can hold more comments past page 1, and the
+    # all-clear the classification keys on can be among them, so a
+    # possibly truncated timeline is refused below instead of judged -
+    # the same truncation-polarity rule the listing walk's cap and the
+    # list-runs window cap (#1515) carry. Measured 2026-12-08 on this
+    # repository's closed tracker chain: 5-15 comments per tracker,
+    # far below the page size.
+    COMMENTS_PAGE_SIZE=100
     trackers_found=0
     violations=0
     page=1
@@ -447,13 +458,32 @@ EOF2
         # The tracker's comment timeline, projected to body+created_at
         # (the two fields the classification reads). A possibly-
         # truncated timeline is not judged: the comments listing caps
-        # at 100 per page here, and a page the cap truncates is
-        # reported unverified rather than audited as clean (the
-        # #1515 polarity rule applied to the timeline read).
+        # at COMMENTS_PAGE_SIZE per page here, and a page that comes
+        # back exactly full is refused loudly below rather than
+        # audited (the #1515 polarity rule applied to the timeline
+        # read; console-kb #4118 found the same gap in its audit and
+        # landed the refusal as #4119 - the all-clear the
+        # classification keys on is the LAST comment on a correctly
+        # closed tracker, the one most likely past page 1).
         if ! comments_json="$("$gh_bin" api \
-          "repos/${REPOSITORY}/issues/${tracker_number}/comments?per_page=100" \
+          "repos/${REPOSITORY}/issues/${tracker_number}/comments?per_page=${COMMENTS_PAGE_SIZE}" \
           --jq 'map({body, created_at})' 2>&1)"; then
           echo "startup_failure_patrol.sh: audit-tracker-closes: gh api failed for issue=${tracker_number}: ${comments_json}" >&2
+          exit 1
+        fi
+        # The full-page refusal the comment block above states
+        # (#1520: the claim existed, the code did not): a page that
+        # returns exactly COMMENTS_PAGE_SIZE items may hold the
+        # all-clear past page 1, so the audit refuses to judge it
+        # rather than reporting a compliant close as a VIOLATION (or
+        # the reverse) on a read it cannot see the end of. A short
+        # page audits as below.
+        comments_count="$(printf '%s\n' "$comments_json" | jq 'length' 2>&1)" || {
+          echo "startup_failure_patrol.sh: audit-tracker-closes: comments count parse failed for issue=${tracker_number}: ${comments_count}" >&2
+          exit 1
+        }
+        if [ "$comments_count" -ge "$COMMENTS_PAGE_SIZE" ]; then
+          echo "startup_failure_patrol.sh: audit-tracker-closes: comment timeline for #${tracker_number} possibly truncated: the page returned exactly ${COMMENTS_PAGE_SIZE} comments, so the timeline may hold more past page 1 and the all-clear can be among them; walk the timeline by hand (or raise COMMENTS_PAGE_SIZE) before judging this close (#1520, the console-kb #4118/#4119 contract)" >&2
           exit 1
         fi
         # Classification: only a comment whose body STARTS with the
