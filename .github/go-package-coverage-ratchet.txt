@@ -3,8 +3,9 @@
 #         <package-path> -                    # excluded (no statements)
 # Lines beginning with # and blank lines are ignored.
 #
-# Enforced by scripts/check-go-coverage-ratchet.sh (run from build-test.yml
-# after the total-coverage ratchet). Package coverage may rise above these
+# Enforced by scripts/check-go-coverage-ratchet.sh (run from build-test.yml,
+# which enforces the total and per-package ratchets in one invocation).
+# Package coverage may rise above these
 # floors, but must never drop below them. When it rises, follow the
 # ::notice:: printed by CI and update the floor in a follow-up ratchet PR.
 #
