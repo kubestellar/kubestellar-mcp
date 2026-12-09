@@ -787,14 +787,14 @@ The boundary runs, verified from the Actions API:
 - The last in-class run in this repository is Copilot PR Automation
   run [48253650433](https://github.com/kubestellar/kubestellar-mcp/actions/runs/48253650433)
   at 2026-12-09T07:38:05Z (branch `scanner/fix-1520-comment-page-guard`),
-  one of a four-run set that morning; 27 in-class runs on 2026-12-09
+  one of a four-run set that morning; 26 in-class runs on 2026-12-09
   in total (03:32:57Z through 07:38:05Z).
 - The first healthy `pull_request_target` start after the policy is
   PR Verifier run [48349854285](https://github.com/kubestellar/kubestellar-mcp/actions/runs/48349854285)
   at 2026-12-09T16:30:17Z (branch `guide/roadmap-registry-caveat-1522`;
   Greetings succeeded in the same second). From that start through
-  the end of the day: 29 healthy `pull_request_target` starts, zero
-  `startup_failure`, across 4 branches - the exact inversion of the
+  the end of the day: 33 healthy `pull_request_target` starts, zero
+  `startup_failure`, across 5 branches - the exact inversion of the
   burst's signature.
 - Today's patrol run
   ([48260697136](https://github.com/kubestellar/kubestellar-mcp/actions/runs/48260697136),

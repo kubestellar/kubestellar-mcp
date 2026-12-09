@@ -552,7 +552,7 @@ else
   fail "the policy id vanished from the window-end record" \
     "the remedy is owner-side infrastructure; the id is what makes the fix verifiable outside the repo"
 fi
-if grep -qF '29 healthy `pull_request_target` starts, zero' "$RUNBOOK" && grep -qF '`startup_failure`, across 4 branches' "$RUNBOOK"; then
+if grep -qF '33 healthy `pull_request_target` starts, zero' "$RUNBOOK" && grep -qF '`startup_failure`, across 5 branches' "$RUNBOOK"; then
   pass "the post-policy healthy-start count stays recorded"
 else
   fail "the post-policy healthy-start count vanished or was rewritten" \
