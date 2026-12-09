@@ -636,6 +636,40 @@ else
     "the audit's outcome record is the grep marker the workflow's step log carries; renaming it must update this pin in the same PR"
 fi
 
+# Case 23: the audit's full-page refusal (#1520, console-kb #4118's
+# contract landed there as #4119). The refusal exists because the
+# all-clear the classification keys on is the LAST comment on a
+# correctly-closed tracker - the one most likely past page 1 - so a
+# comment page that comes back exactly full must never be judged.
+# The pin holds all three halves together: the constant, the refusal
+# branch, and the runbook sentence, so the guard cannot silently
+# un-land (the #1520 finding was a comment block claiming this exact
+# refusal while the code did not implement it).
+if grep -q 'COMMENTS_PAGE_SIZE=100' -- "$PATROL_SCRIPT"; then
+  pass "the audit carries the COMMENTS_PAGE_SIZE constant"
+else
+  fail "the audit lost its COMMENTS_PAGE_SIZE constant" \
+    "the comment read and the full-page refusal must compare against one number; a loose 100 in the URL can drift from the refusal"
+fi
+if grep -qF 'possibly truncated: the page returned exactly' -- "$PATROL_SCRIPT"; then
+  pass "the audit refuses a possibly-truncated comment page"
+else
+  fail "the audit lost its full-comment-page refusal" \
+    "a tracker whose comment page comes back exactly full must exit 1 unjudged (#1520); restoring a refusal must keep the diagnostic naming the tracker and the page size"
+fi
+if grep -q 'comments?per_page=${COMMENTS_PAGE_SIZE}' -- "$PATROL_SCRIPT"; then
+  pass "the comment read uses the COMMENTS_PAGE_SIZE constant"
+else
+  fail "the audit's comment read stopped using the COMMENTS_PAGE_SIZE constant" \
+    "a loose per_page=100 in the URL drifts from the refusal's comparison constant (#1520)"
+fi
+if grep -q 'comes back exactly full (100 comments) is refused' "$RUNBOOK"; then
+  pass "the runbook records the full-page refusal"
+else
+  fail "the runbook no longer records the full-page refusal" \
+    "a responder reading a red audit must know the timeline needs a by-hand walk; flip the runbook sentence and this pin in the same PR"
+fi
+
 echo ""
 if [ "$TESTS_FAILED" -ne 0 ]; then
   echo "✗ $TESTS_FAILED of $TESTS_RUN drift checks failed"

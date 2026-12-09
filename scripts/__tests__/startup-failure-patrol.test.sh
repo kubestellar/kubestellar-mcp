@@ -826,6 +826,45 @@ assert_exit_code "audit dead-query exit" 1 "$code"
 assert_contains "audit dead-query diagnostic" "$output" \
   'audit-tracker-closes: gh api failed for repo=kubestellar/kubestellar-mcp page=1'
 
+# A comment page that comes back exactly full (100 items) is refused
+# (#1520): the all-clear the classification keys on is the LAST
+# comment on a correctly-closed tracker, the one most likely past
+# page 1, so a possibly-truncated timeline is never judged (console-kb
+# #4118's finding, landed there as #4119). Without the refusal this
+# fixture would audit as a VIOLATION on a read that cannot see a
+# page-2 all-clear. jq builds the 100-item fixture (the projection
+# the stub serves is the POST-jq page).
+audit_fullpage_dir="$work_dir/audit_fullpage"
+audit_fullpage_comments="$(jq -cn '[range(0;100) | {body: ("patrol table row " + tostring), created_at: "2026-12-07T08:22:27Z"}]')"
+make_stub_gh_audit "$audit_fullpage_dir" \
+  '[{"number":1472,"title":"Workflow failure: pull_request_target startup_failure burst","closed_at":"2026-12-07T20:21:02Z","state":"closed"}]' \
+  "$audit_fullpage_comments"
+output=$(GH="$audit_fullpage_dir/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" audit-tracker-closes 2>&1)
+code=$?
+assert_exit_code "audit full comment page refused" 1 "$code"
+assert_contains "audit full-page diagnostic names the tracker" "$output" \
+  'comment timeline for #1472 possibly truncated'
+assert_contains "audit full-page diagnostic names the page size" "$output" \
+  'the page returned exactly 100 comments'
+assert_not_contains "audit full page not judged" "$output" \
+  '#1472 closed 2026-12-07T20:21:02Z: VIOLATION'
+
+# The boundary just below the page size (99 comments, the all-clear
+# among them) audits normally: a short page is a complete read.
+audit_99_dir="$work_dir/audit_99"
+audit_99_comments="$(jq -cn --arg h "## Clean window: pull_request_target startup_failure burst" \
+  '[range(0;98) | {body: ("patrol table row " + tostring), created_at: "2026-12-07T08:22:27Z"}] + [{body: $h, created_at: "2026-12-08T08:24:00Z"}]')"
+make_stub_gh_audit "$audit_99_dir" \
+  '[{"number":1463,"title":"Workflow failure: pull_request_target startup_failure burst","closed_at":"2026-12-08T09:00:00Z","state":"closed"}]' \
+  "$audit_99_comments"
+output=$(GH="$audit_99_dir/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" audit-tracker-closes 2>&1)
+code=$?
+assert_exit_code "audit 99-comment boundary exit" 0 "$code"
+assert_contains "audit 99-comment boundary audits" "$output" \
+  '#1463 closed 2026-12-08T09:00:00Z: OK'
+
 # A partial (short) listing page ends the walk after one page.
 audit_partial_dir="$work_dir/audit_partial"
 make_stub_gh_audit "$audit_partial_dir" \

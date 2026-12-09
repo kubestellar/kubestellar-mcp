@@ -799,7 +799,12 @@ compliant only when the issue's own comment timeline carries the
 clean-window all-clear the `clean-window-body` mode renders. Historical
 violations are reported per tracker (exit 0, recorded facts, not gate
 regressions); only a failed query reds the job, because a dead or
-truncated listing read must never read as a clean audit. Between patrol
+truncated listing read must never read as a clean audit. A tracker
+whose comment page comes back exactly full (100 comments) is refused
+rather than judged - the all-clear can sit past page 1, so that
+timeline must be walked by hand before the close is judged (console-kb
+#4118's finding, landed there as #4119; #1520 carried the same refusal
+into this port). Between patrol
 runs the by-hand check is the same command with `REPOSITORY` set.
 
 A maintainer
