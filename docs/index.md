@@ -50,6 +50,14 @@ plugin:kubestellar-ops:kubestellar-ops · ✓ connected
 plugin:kubestellar-deploy:kubestellar-deploy · ✓ connected
 ```
 
+> **Linux and Intel-macOS users:** the plugin manifests currently resolve the
+> binaries at `/opt/homebrew/bin` (the Apple-Silicon Homebrew prefix), so this
+> verification step fails on those platforms even though the binaries installed
+> correctly on your own prefix. Until the claude-plugins manifests are fixed,
+> use the [OpenCode configuration](#opencode) below instead: the same servers,
+> run with the bare `kubestellar-ops --mcp-server` / `kubestellar-deploy
+> --mcp-server` commands that resolve from your PATH on every platform.
+
 ### 4. Start Using
 
 Ask Claude:
@@ -154,6 +162,15 @@ which kubestellar-ops
 which kubestellar-deploy
 ```
 
+> **Linux and Intel-macOS users:** a `which` hit does not clear this failure.
+> The plugin manifests resolve the binaries at `/opt/homebrew/bin` (the
+> Apple-Silicon Homebrew prefix) regardless of your prefix, so the plugin
+> cannot start them even though they are installed and working. Until the
+> claude-plugins manifests are fixed, use the [OpenCode
+> configuration](#opencode) instead: the same servers, run with the bare
+> `kubestellar-ops --mcp-server` / `kubestellar-deploy --mcp-server` commands
+> that resolve from your PATH on every platform.
+
 ### Allow Tools Without Prompts
 
 To avoid permission prompts for each tool call, add to `~/.claude/settings.json`:
@@ -216,6 +233,12 @@ For write workflows, add `create`, `update`, `patch`, and `delete` to the resour
 1. Verify binary is installed: `which kubestellar-ops`
 2. Verify binary works: `kubestellar-ops version`
 3. Restart Claude Code
+4. On Linux or Intel macOS, the above can all pass and the plugin still
+   fails: the plugin manifests hardcode `/opt/homebrew/bin/<binary>` (the
+   Apple-Silicon Homebrew prefix), which does not exist on those platforms.
+   Until the claude-plugins manifests are fixed, use the [OpenCode
+   configuration](#opencode) instead (the same servers as bare
+   PATH-resolving commands).
 
 **Marketplace not found:**
 ```
