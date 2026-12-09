@@ -521,6 +521,62 @@ else
     "the silent close shapes are invisible to a comments-list read; the rule is the only guard against trusting a comments read for tracker state"
 fi
 
+# Case 18c: the window-end record (kubestellar-mcp#1502's second
+# reopen era). The subsection recording the burst's end by owner
+# action - the policy, the boundary runs, the two close-condition
+# clocks, and the corrected first-clean-window arithmetic - cannot
+# silently vanish, because the tracker's residual note names Dec-10
+# as the first fully post-fix window and a responder trusting that
+# note would close the tracker on a burst comment. The Dec-11
+# computation is the load-bearing correction.
+if grep -qF '#### The window ended by owner action, and the close condition runs on two clocks (2026-12-09 evening)' "$RUNBOOK"; then
+  pass "window-end heading is intact (slug preserved for cross-links)"
+else
+  fail "window-end heading not found verbatim"     "the heading was renamed or re-leveled; the boundary-run record and the two-clock close condition it carries must stay findable"
+fi
+if grep -qF '48253650433' "$RUNBOOK"; then
+  pass "the last in-class run (48253650433, 07:38:05Z) stays pinned"
+else
+  fail "the 07:38:05Z last-in-class run bound vanished" \
+    "it is the falsifiable edge every clean-window computation keys on; re-verify the Actions API before changing it"
+fi
+if grep -qF '48349854285' "$RUNBOOK"; then
+  pass "the first healthy post-policy run (48349854285, 16:30:17Z) stays pinned"
+else
+  fail "the 16:30:17Z first-healthy-start bound vanished" \
+    "it is the evidence the owner's stated close condition was satisfied; re-verify before changing it"
+fi
+if grep -qF 'policy id 28096' "$RUNBOOK"; then
+  pass "the owner's Actions policy id stays cited"
+else
+  fail "the policy id vanished from the window-end record" \
+    "the remedy is owner-side infrastructure; the id is what makes the fix verifiable outside the repo"
+fi
+if grep -qF '33 healthy `pull_request_target` starts, zero' "$RUNBOOK" && grep -qF '`startup_failure`, across 5 branches' "$RUNBOOK"; then
+  pass "the post-policy healthy-start count stays recorded"
+else
+  fail "the post-policy healthy-start count vanished or was rewritten" \
+    "the Actions API count is the sizing basis; update it only with re-verified API counts"
+fi
+if grep -qF '**2026-12-11 08:13 UTC**' "$RUNBOOK"; then
+  pass "the corrected first-clean-window slot (2026-12-11 08:13 UTC) stays pinned"
+else
+  fail "the Dec-11 first-clean-window correction vanished" \
+    "the tracker's residual note says Dec-10; without this pin a responder closes on a burst comment (the 26h lookback from Dec-10 08:13 still contains the 07:38:05Z runs)"
+fi
+if grep -qF 'reaches back only to 2026-12-09T06:13' "$RUNBOOK"; then
+  pass "the Dec-10 lookback-edge arithmetic stays recorded"
+else
+  fail "the Dec-10 lookback-edge arithmetic vanished" \
+    "the correction's falsifiability is the edge computation itself (2026-12-10T08:13 minus 26h = 2026-12-09T06:13, before the 07:38:05Z last in-class run)"
+fi
+if grep -qF 'both readings and picks neither' "$RUNBOOK"; then
+  pass "the both-readings framing stays stated"
+else
+  fail "the both-readings framing vanished from the window-end record" \
+    "the owner's stated clock and the runbook's clean-window contract disagree on timing; the record must keep both rather than silently pick one"
+fi
+
 # Case 19: the runbook's "Closing the loop" section states the burst
 # tracker's close condition durably (burst clears AND a patrol window
 # reports a clean pass; the close itself a human act). Before this

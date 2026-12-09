@@ -749,7 +749,10 @@ their comments (the discriminator for the silent shapes below):
   03:07:13Z, console-kb 03:09:19Z, docs 02:55:51Z, console-marketplace
   03:06:57Z, homebrew-tap 02:27:37Z). The classification is unchanged
   (external, sibling-correlated), so response step 2 still applies: no
-  workflow churn.
+  workflow churn. (This bullet freezes the 03:15 UTC verification; the
+  window ended later that day by owner action - the next subsection
+  records the boundary runs, the policy, and the two close-condition
+  clocks.)
 
 The count-record hand-off this runbook makes above ("#1472 carries the
 Dec-7-and-later window") is therefore stale as written: #1472 is
@@ -763,6 +766,72 @@ read, so a re-verification of a burst tracker must read the issue's
 **events** (or its state directly), not its comments - and a reopen
 followed by a comment should be re-checked for the 03:16 UTC
 close-after-comment shape before the session moves on.
+
+#### The window ended by owner action, and the close condition runs on two clocks (2026-12-09 evening)
+
+The burst ended today, and it ended the same way in every sibling:
+by owner action, not by any repository change. Root cause (the
+owner's 15:16 UTC comment on the tracker): GitHub's default Actions
+event policy rejects `pull_request_target` on public repositories
+(enforced since 2026-12-02), which is what produced the
+zero-jobs/no-check-run `startup_failure` signature on every
+`pull_request_target` workflow while the same workflows succeeded on
+their other triggers at the same commits. The remedy (the owner's
+15:41 UTC comment): a narrowly scoped repository Actions policy
+allowing the event on exactly this repository's
+`pull_request_target` workflow files (policy id 28096), the same fix
+applied across the sibling repositories within the same minutes.
+
+The boundary runs, verified from the Actions API:
+
+- The last in-class run in this repository is Copilot PR Automation
+  run [48253650433](https://github.com/kubestellar/kubestellar-mcp/actions/runs/48253650433)
+  at 2026-12-09T07:38:05Z (branch `scanner/fix-1520-comment-page-guard`),
+  one of a four-run set that morning; 26 in-class runs on 2026-12-09
+  in total (03:32:57Z through 07:38:05Z).
+- The first healthy `pull_request_target` start after the policy is
+  PR Verifier run [48349854285](https://github.com/kubestellar/kubestellar-mcp/actions/runs/48349854285)
+  at 2026-12-09T16:30:17Z (branch `guide/roadmap-registry-caveat-1522`;
+  Greetings succeeded in the same second). From that start through
+  the end of the day: 33 healthy `pull_request_target` starts, zero
+  `startup_failure`, across 5 branches - the exact inversion of the
+  burst's signature.
+- Today's patrol run
+  ([48260697136](https://github.com/kubestellar/kubestellar-mcp/actions/runs/48260697136),
+  08:25 UTC) predates the policy and correctly reported the burst
+  (82 in-window runs, comment on the open tracker). That is not a
+  defect: the window it queried still contained the pre-policy
+  morning runs.
+
+The close condition's two clocks, and the arithmetic a responder
+needs before closing the tracker:
+
+- The burst half is met as of 16:30:17Z (no in-class run after
+  07:38:05Z and healthy starts observed).
+- The clean-window half is **not** met by the 2026-12-10 08:13 UTC
+  patrol slot, contrary to the residual note on the tracker (the
+  18:30 UTC comment that said the Dec-10 run "should be the first
+  with a fully post-fix window"): the patrol's 26-hour lookback from
+  2026-12-10T08:13 reaches back only to 2026-12-09T06:13, which
+  still contains the 07:38:05Z in-class runs, so the Dec-10 patrol
+  will comment the burst count again - on an open tracker, per its
+  dedup design, which is a continuation, not a regression. The first
+  slot whose lookback reaches fully past the last in-class run is
+  **2026-12-11 08:13 UTC** (edge 2026-12-10T06:13). A responder
+  reading a Dec-10 burst comment should treat it as expected and
+  wait one more day; the close evidence is the Dec-11 run's
+  `PATROL_SUMMARY` reporting `run_count: "0"` plus the clean-window
+  all-clear comment it posts on the open tracker.
+
+The tracker itself stays open until then, and nothing in this
+repository reopens or closes it: the owner applied the `hold` label
+at 15:17 UTC and stated the close condition in the fix comment ("the
+issue will be closed once the next pull request produces a normal
+`pull_request_target` run" - satisfied at 16:30:17Z, recorded above).
+Under the owner's stated clock the close is due; under the runbook's
+contract it waits for the Dec-11 clean window. This record keeps
+both readings and picks neither, the same shape the console-kb
+record uses for its tenth close.
 
 #### Closing the loop: the tracker's close condition
 
