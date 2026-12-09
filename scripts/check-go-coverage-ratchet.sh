@@ -130,6 +130,27 @@ if is_greater_than "$TOTAL_COVERAGE" "$TOTAL_REQUIRED"; then
 fi
 
 if [ -n "$PACKAGE_THRESHOLD_FILE" ]; then
+  # A package listed more than once is a usage error, not a merge: the loop
+  # below enforces every line independently, so with two entries only the
+  # state a reader happens to see first holds — a stricter later floor is
+  # silently skipped, and a later exclusion sentinel ("-"/"none") silently
+  # deletes a real floor. Two parallel PRs landed exactly this on main for
+  # pkg/deploy/mcp/testsupport (07713c6 + fe0d14a, both fixing
+  # kubestellar-mcp#1236), and nothing flagged it for two months because
+  # check-go-ratchet-completeness.sh deduplicates its view (sort -u) while
+  # this script walks the raw file. Fail loudly, naming the package.
+  DUPLICATE_PACKAGES=$(awk '
+    /^[[:space:]]*($|#)/ { next }
+    { print $1 }
+  ' "$PACKAGE_THRESHOLD_FILE" | sort | uniq -d)
+  if [ -n "$DUPLICATE_PACKAGES" ]; then
+    while IFS= read -r dup_pkg; do
+      [ -z "$dup_pkg" ] && continue
+      echo "::error::Duplicate package threshold entry for ${dup_pkg} in ${PACKAGE_THRESHOLD_FILE}: only the first entry is enforced. Keep exactly one line per package."
+    done <<< "$DUPLICATE_PACKAGES"
+    exit 1
+  fi
+
   while read -r package_path minimum_coverage _rest; do
     if [ -z "${package_path:-}" ] || [[ "$package_path" == \#* ]]; then
       continue

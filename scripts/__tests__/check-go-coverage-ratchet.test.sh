@@ -295,6 +295,50 @@ else
   fail "excluded package (none)" "exit=$EXIT output=$OUT"
 fi
 
+# Case 19a: a package listed TWICE with different floors is a usage error —
+# only the first entry is enforced (the per-package loop has no last-wins
+# merge), so the stricter entry silently disappears. Two parallel PRs landed
+# this on main for pkg/deploy/mcp/testsupport (07713c6 + fe0d14a, both fixing
+# kubestellar-mcp#1236), and no gate noticed for two months because the
+# completeness checker deduplicates (`sort -u`) and the ratchet loops the file
+# line by line. A duplicate must fail loudly, naming the package, so the
+# weaker state cannot hide behind whichever line happens to come first.
+cat > "$WORK/pkg-dup.txt" <<EOF
+pkg/example 100.0
+pkg/example/sub 40.0
+pkg/example/sub 90.0
+EOF
+set +e
+OUT=$(bash "$SUT" "$FIXTURE" "$WORK/total-ok.txt" "$WORK/pkg-dup.txt" 2>&1)
+EXIT=$?
+set -e
+if [ "$EXIT" -eq 1 ] \
+   && grep -q "::error::Duplicate package threshold entry for pkg/example/sub" <<< "$OUT"; then
+  pass "rejects a package listed twice with different floors"
+else
+  fail "duplicate package entry" "exit=$EXIT output=$OUT"
+fi
+
+# Case 19b: a floor entry duplicated by a later exclusion sentinel is the
+# same defect from the other side: the sentinel flips a package that HAS
+# coverable statements to "excluded", silently deleting its floor. Must be
+# the same loud usage error, never a green run.
+cat > "$WORK/pkg-dup-excl.txt" <<EOF
+pkg/example 100.0
+pkg/example/sub 50.0
+pkg/example/sub -
+EOF
+set +e
+OUT=$(bash "$SUT" "$FIXTURE" "$WORK/total-ok.txt" "$WORK/pkg-dup-excl.txt" 2>&1)
+EXIT=$?
+set -e
+if [ "$EXIT" -eq 1 ] \
+   && grep -q "::error::Duplicate package threshold entry for pkg/example/sub" <<< "$OUT"; then
+  pass "rejects a floor entry duplicated by a later exclusion sentinel"
+else
+  fail "duplicate floor + sentinel" "exit=$EXIT output=$OUT"
+fi
+
 # Case 19: invalid non-numeric non-sentinel threshold still fails loudly —
 # the exclusion syntax must not swallow typos like "TODO" or "0.0a".
 cat > "$WORK/pkg-bad.txt" <<EOF
