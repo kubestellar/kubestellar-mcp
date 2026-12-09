@@ -441,7 +441,7 @@ EOF2
         echo "startup_failure_patrol.sh: audit-tracker-closes: listing parse failed for page=${page}: ${page_trackers}" >&2
         exit 1
       }
-      while IFS="$(printf '\t')" read -r tracker_number closed_at tracker_state; do
+      while IFS="$(printf '\t')" read -r tracker_number closed_at _tracker_state; do
         [ -n "$tracker_number" ] || continue
         trackers_found=$((trackers_found + 1))
         # The tracker's comment timeline, projected to body+created_at
