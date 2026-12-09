@@ -752,11 +752,12 @@ assert_contains "audit comments projection" "$audit_argv2" \
   'map({body, created_at})'
 
 # A closed tracker whose timeline carries the clean-window all-clear
-# (the heading the clean-window-body mode renders) is OK.
+# (the heading the clean-window-body mode renders) is OK. The body is a
+# single-quoted string with literal backslash-n escapes, not embedded
+# newlines: the fixtures below interpolate it inside a JSON string, and
+# raw control characters make that JSON unparsable by jq.
 audit_ok_dir="$work_dir/audit_ok"
-ALL_CLEAR_BODY='## Clean window: pull_request_target startup_failure burst
-
-The scheduled Actions-API patrol found **zero** `pull_request_target` workflow runs.'
+ALL_CLEAR_BODY='## Clean window: pull_request_target startup_failure burst\n\nThe scheduled Actions-API patrol found **zero** `pull_request_target` workflow runs.'
 make_stub_gh_audit "$audit_ok_dir" \
   '[{"number":1463,"title":"Workflow failure: pull_request_target startup_failure burst","closed_at":"2026-12-06T09:00:00Z","state":"closed"}]' \
   "[{\"body\":\"$ALL_CLEAR_BODY\",\"created_at\":\"2026-12-06T08:00:00Z\"}]"
@@ -783,7 +784,10 @@ assert_exit_code "audit prose exit" 0 "$code"
 assert_contains "audit prose is a violation" "$output" \
   'burst-tracker close audit: #1472 closed 2026-12-07T20:21:02Z: VIOLATION'
 
-# An all-clear heading after leading whitespace still counts.
+# An all-clear heading after leading whitespace still counts. The
+# backslash-n before the two spaces survives double quoting as the
+# two-character JSON escape, so the decoded body starts with a real
+# newline plus indentation before the heading.
 audit_ws_dir="$work_dir/audit_ws"
 make_stub_gh_audit "$audit_ws_dir" \
   '[{"number":1463,"title":"Workflow failure: pull_request_target startup_failure burst","closed_at":"2026-12-06T09:00:00Z","state":"closed"}]' \
