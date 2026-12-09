@@ -701,7 +701,9 @@ if [ "\$1" != "api" ]; then
   echo "unexpected gh invocation: \$*" >&2
   exit 99
 fi
-case "\$3" in
+# The URL is argv[2]: `gh api <url> --jq <filter>`, so the path shape
+# is matched against \$2, never \$3 (which holds --jq).
+case "\$2" in
   *"state=closed"*)
     printf '%s' '$listing'
     ;;
