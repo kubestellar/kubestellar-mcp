@@ -210,3 +210,22 @@ jobs:
           RUN_COUNT: ${{ steps.list.outcome != 'success' && 'unknown' || steps.list.outputs.run_count }}
           PATROL_ACTION: ${{ steps.list.outcome != 'success' && 'skipped' || ((steps.list.outputs.run_count != '0' && steps.list.outputs.run_count != '') && (steps.check.outputs.exists == 'true' && 'commented' || 'filed') || (steps.check.outputs.exists == 'true' && 'clean-window-all-clear' || 'clean-window-no-tracker')) }}
         run: scripts/startup_failure_patrol.sh patrol-summary
+
+      - name: Audit closed burst trackers
+        # The post-hoc observer of the tracker's close contract (the
+        # console-kb spec 9 close-audit step, applied from #4120's
+        # wiring): a closed burst-tracking issue is compliant only
+        # when its timeline carries the clean-window all-clear. The
+        # close it audits may have landed hours before, between
+        # runs, so the step observes on every run (burst and clean
+        # window alike). Historical violations are reported and exit
+        # 0 (recorded facts, not gate regressions); only a failed
+        # query reds the job (a dead query must never read as a
+        # clean audit). The job's existing permissions already cover
+        # it (issues: write carries the read-only gh api issue
+        # reads).
+        if: always() && steps.list.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+        run: scripts/startup_failure_patrol.sh audit-tracker-closes

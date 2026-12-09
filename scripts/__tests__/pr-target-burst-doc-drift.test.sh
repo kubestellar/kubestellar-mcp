@@ -600,6 +600,42 @@ else
     "the clean-window resolution step needs the dedup step to run on a clean window too; restore the always() && steps.list.outcome == 'success' guard or the all-clear is never posted"
 fi
 
+# Case 22: the audit-tracker-closes mode the runbook's Closing the
+# loop section names is wired into the workflow in BOTH directions.
+# The runbook must say the audit step exists (a reader must know a
+# collateral close is observed automatically, not only by a lane
+# reading the tracker by hand), and the workflow must indeed wire it
+# (the "Audit closed burst trackers" step after the patrol-summary
+# step, guarded on the list step's success so a dead query never
+# audits - if it is dropped, the runbook's audited-close sentence
+# claims coverage the workflow lost). The same both-directions shape
+# case 21 uses for the clean-window half.
+if grep -q 'Audit closed burst trackers' "$PATROL_WF" \
+  && grep -q 'audit-tracker-closes' "$PATROL_WF"; then
+  pass "the patrol workflow wires the audit-tracker-closes mode"
+else
+  fail "the patrol workflow lost its audit-tracker-closes wiring" \
+    "restore the Audit closed burst trackers step, or update the runbook's Closing the loop audit paragraph and this case together"
+fi
+if grep -qF 'Audit closed burst trackers' "$RUNBOOK"; then
+  pass "the runbook names the wired audit step"
+else
+  fail "the runbook's audit paragraph no longer names the wired step" \
+    "the Closing the loop section must name the Audit closed burst trackers step it says is wired, or flip both in the same PR"
+fi
+if grep -q 'audit-tracker-closes)' -- "$PATROL_SCRIPT"; then
+  pass "audit-tracker-closes mode exists in the patrol script"
+else
+  fail "audit-tracker-closes mode vanished from scripts/startup_failure_patrol.sh" \
+    "the runbook's Closing the loop section names the wired audit step; removing the mode must flip the runbook and this pin in the same PR"
+fi
+if grep -q 'BURST_TRACKER_CLOSE_AUDIT_SUMMARY' "$PATROL_SCRIPT"; then
+  pass "the BURST_TRACKER_CLOSE_AUDIT_SUMMARY record name is stable in the script"
+else
+  fail "the BURST_TRACKER_CLOSE_AUDIT_SUMMARY record name vanished from the script" \
+    "the audit's outcome record is the grep marker the workflow's step log carries; renaming it must update this pin in the same PR"
+fi
+
 echo ""
 if [ "$TESTS_FAILED" -ne 0 ]; then
   echo "✗ $TESTS_FAILED of $TESTS_RUN drift checks failed"

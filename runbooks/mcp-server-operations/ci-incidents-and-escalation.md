@@ -780,7 +780,29 @@ too (`always() && steps.list.outcome == 'success'`, so a failed query
 still skips it) - is wired into
 `.github/workflows/startup-failure-patrol.yml`, which ends with an
 `if: always()` patrol-summary step so a clean window, a detected burst
-and a dead query stay distinguishable in the job log. A maintainer
+and a dead query stay distinguishable in the job log.
+
+The close event itself is audited, not just trusted. The tracker this
+runbook tracks (#1502) was collateral-closed four times while the burst
+was live (#1405 by #1406's keyword, #1463 twice by #1464, #1472 by
+#1474, #1502 by #1505, then two further silent sweep closes the Dec-8
+reopen comments document), and every close cost the count record
+continuity the dedup design exists to keep. The landed observer is the
+"**Audit closed burst trackers**" step in
+`.github/workflows/startup-failure-patrol.yml` (after the
+patrol-summary step, `if: always() && steps.list.outcome == 'success'`,
+running `scripts/startup_failure_patrol.sh audit-tracker-closes`):
+whatever closed a burst-tracking issue - a PR-body closing keyword, the
+PR-claim metadata sweep, a Development-side connection, or the silent
+no-comment close invisible to any comments-list read - the close is
+compliant only when the issue's own comment timeline carries the
+clean-window all-clear the `clean-window-body` mode renders. Historical
+violations are reported per tracker (exit 0, recorded facts, not gate
+regressions); only a failed query reds the job, because a dead or
+truncated listing read must never read as a clean audit. Between patrol
+runs the by-hand check is the same command with `REPOSITORY` set.
+
+A maintainer
 judging the close condition can still run the patrol's own query
 manually (`scripts/startup_failure_patrol.sh list-runs` with
 `REPOSITORY` set) as the independent check before closing the tracker
@@ -898,7 +920,16 @@ one duplicated comment, not the record.
    check runs on a clean window too (`always() &&` the list step's
    success), so a clean window with an open tracker posts its
    all-clear comment, and a dead query still skips it and reds the job
-   through the summary step's `query_error` exit. The manual check in
+   through the summary step's `query_error` exit. The script's fourth
+   mode, `audit-tracker-closes` (the console-kb spec 9 port, landed
+   with its regression tests first via #1502's reopen ask), is wired
+   in as the "Audit closed burst trackers" step after the
+   patrol-summary step: it re-derives the tracker-state close contract
+   post-hoc on every patrol run, so the collateral closes that cost
+   this tracker its count-record continuity four times are observed
+   automatically, not only by a lane reading the tracker by hand (the
+   Closing the loop section above carries the full contract). The
+   manual check in
    item 2's `gh run list` plus the tracker's
    own dated comments remain the independent backstop for a clean
    window. The
