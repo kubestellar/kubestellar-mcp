@@ -451,11 +451,74 @@ else
   fail "the 17:26:29Z connection-triggered sweep close vanished" \
     "the sixth close fired on a plain Refs mention with no closing keyword anywhere in the PR body - the evidence that the #1483 writing rule alone cannot prevent this vector; re-verify the issue timeline before dropping it"
 fi
-if grep -qF 'must say `Refs #1472`, never' "$RUNBOOK"; then
+if grep -qF 'must say `Refs #1502`' "$RUNBOOK"; then
   pass "the Refs-not-Closes rule for burst-record PRs stays stated"
 else
-  fail "the Refs-not-Closes rule vanished from the subsection" \
-    "it is the writing convention that keeps future burst-record PRs from collateral-closing the live tracker (#1483)"
+  fail "the Refs-not-Closes rule vanished from the subsection, or no longer names the live tracker" \
+    "it is the writing convention that keeps future burst-record PRs from collateral-closing the live tracker (#1483); when the tracker number changes the rule must follow it in the same PR"
+fi
+
+# Case 18b: the Dec 7 evening through Dec 9 record (kubestellar-mcp#1502's
+# reopen). The subsection recording #1472's seventh-through-ninth closes,
+# the silent close shapes, the patrol's Dec-8 filing of #1502 (the
+# orphaned-record consequence realized), and the burst's continuation
+# through 2026-12-08 cannot silently vanish, because the count-record
+# hand-off above names #1502 as the live tracker and a reader trusting
+# that pointer needs the record of how the line got there.
+DEC8_HEADING='#### The tracker line closed seven more times, two of them silently, and the burst outran the week (Dec 7 evening through Dec 9)'
+if grep -qF "$DEC8_HEADING" "$RUNBOOK"; then
+  pass "Dec 7 evening through Dec 9 heading is intact (slug preserved for cross-links)"
+else
+  fail "Dec 7 evening through Dec 9 heading not found verbatim" \
+    "the heading was renamed or re-leveled; the count-record hand-off and close-vector record it carries must stay findable"
+fi
+if grep -qF '20:21:02Z' "$RUNBOOK"; then
+  pass "the ninth close of #1472 (silent, 20:21:02Z) stays recorded"
+else
+  fail "the 20:21:02Z silent close of #1472 vanished" \
+    "it is the close nobody reopened (a comments-list read shows nothing to react to) and the direct cause of the patrol filing #1502; re-verify the issue timeline before dropping it"
+fi
+if grep -qF '48018763178' "$RUNBOOK" && grep -qF 'issues/1502' "$RUNBOOK"; then
+  pass "the patrol's Dec-8 filing of #1502 stays cited with its run"
+else
+  fail "the patrol's Dec-8 run / #1502 citation vanished" \
+    "the citation is what makes the orphaned-record consequence falsifiable against the tracker's own table"
+fi
+if grep -qF '124 in-window runs across 22 branches' "$RUNBOOK"; then
+  pass "the Dec-8 filing's 124-run / 22-branch count stays recorded"
+else
+  fail "the Dec-8 filing's 124-run / 22-branch count vanished or was rewritten" \
+    "the patrol issue's own table is the sizing basis; update it only with re-verified API counts"
+fi
+if grep -qF 'silently at 11:55:20Z' "$RUNBOOK"; then
+  pass "the silent close of #1502 (11:55:20Z) stays recorded"
+else
+  fail "the 11:55:20Z silent close of #1502 vanished" \
+    "the silent shape is the one a comments-list read cannot see; the record is what makes the events-API rule below it checkable"
+fi
+if grep -qF '48190416711' "$RUNBOOK"; then
+  pass "the 2026-12-08T23:49:58Z newest-observed run stays pinned"
+else
+  fail "the 23:49:58Z newest-observed run bound vanished" \
+    "it is the falsifiable edge extending the 17:08:38Z re-verification bound; re-verify before changing it"
+fi
+if grep -qF '73 in-class runs' "$RUNBOOK" && grep -qF 'across 14 branches' "$RUNBOOK"; then
+  pass "the Dec-8 continuation count (73 runs / 14 branches) stays recorded"
+else
+  fail "the Dec-8 continuation count vanished or was rewritten" \
+    "the patrol query's own output is the sizing basis; update it only with re-verified API counts"
+fi
+if grep -qF 'close-after-comment shape' "$RUNBOOK"; then
+  pass "the close-after-comment reopen caveat stays stated"
+else
+  fail "the close-after-comment caveat vanished from the subsection" \
+    "a reopen followed by a comment can be silently re-closed within a minute; without the caveat the next reopen is left unverified"
+fi
+if grep -qF 'read the issue'"'"'s' "$RUNBOOK" && grep -qF '**events**' "$RUNBOOK"; then
+  pass "the events-not-comments verification rule stays stated"
+else
+  fail "the events-not-comments rule vanished from the subsection" \
+    "the silent close shapes are invisible to a comments-list read; the rule is the only guard against trusting a comments read for tracker state"
 fi
 
 # Case 19: the runbook's "Closing the loop" section states the burst

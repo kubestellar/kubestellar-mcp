@@ -547,7 +547,11 @@ carrying the 2026-12-07 window is
 (closed by the PR that landed this extension, #1464); the patrol's
 first firing then re-opened the tracker line as
 [#1472](https://github.com/kubestellar/kubestellar-mcp/issues/1472),
-which now carries the 2026-12-07-and-later windows.
+which carried the 2026-12-07 window until its ninth close
+(20:21:02Z, silent - see the Dec 7 evening section below); the
+tracker line then re-opened as
+[#1502](https://github.com/kubestellar/kubestellar-mcp/issues/1502),
+which carries the 2026-12-08-and-later windows.
 
 The per-branch windows of the extension, all runs `startup_failure`
 (branches with 4 runs are a single PR event's four-workflow set):
@@ -681,14 +685,84 @@ The operational consequence, and why the reopens are load-bearing
 rather than housekeeping: the patrol dedups against one **open** issue
 with this tracker's exact title. A closed tracker during a live burst
 means the next patrol run (08:13 UTC daily) files a fresh issue and
-splits the running count record this runbook hands off to #1472 for
-the Dec-7-and-later window. Until a patrol window reports a clean
-pass, this tracker stays open; a PR that lands burst-record
-documentation while the burst is live must say `Refs #1472`, never
-`Closes #1472` (the #1483 convention, which prevents the keyword
-vector), and a maintainer seeing the metadata sweep close the tracker
-again - with or without a keyword - should reopen it rather than let
+splits the running count record this runbook hands off to the live
+tracker (#1472 for the Dec-7 window, #1502 from 2026-12-08 forward -
+the split itself happened: the patrol's Dec-8 run filed #1502 because
+#1472 had been silently closed the evening before, see the next
+section). Until a patrol window reports a clean
+pass, the live tracker stays open; a PR that lands burst-record
+documentation while the burst is live must say `Refs #1502` (the
+tracker open when the PR lands), never `Closes #1502` (the #1483
+convention, which prevents the keyword vector), and a maintainer
+seeing the metadata sweep close the tracker again - with or without a
+keyword, and silently or not - should reopen it (then re-check the
+state several minutes later; see the next section) rather than let
 the patrol orphan the record.
+
+#### The tracker line closed seven more times, two of them silently, and the burst outran the week (Dec 7 evening through Dec 9)
+
+The Dec-7 record above ended at the sixth close (17:26:29Z). The
+timeline since then, verified from the issues' events API rather than
+their comments (the discriminator for the silent shapes below):
+
+- [#1472](https://github.com/kubestellar/kubestellar-mcp/issues/1472)
+  closed three more times while the burst was live: at 17:47:59Z and
+  19:28:35Z by the hive's PR-claim metadata sweep (the same vector as
+  the fifth and sixth closes, over explicit reopens at 17:29:55Z and
+  19:20:31Z), and at 20:21:02Z **silently** - no comment, no marker,
+  no merged PR near it, the close event itself the only trace. That is
+  the ninth and last close of #1472; nobody reopened it, because a
+  comments-list read shows nothing to react to.
+- The orphaned-record consequence this runbook predicted then played
+  out on schedule: the patrol's second scheduled run
+  ([48018763178](https://github.com/kubestellar/kubestellar-mcp/actions/runs/48018763178),
+  2026-12-08T08:21 UTC, `success`) found no open tracker with the
+  dedup title and filed
+  [#1502](https://github.com/kubestellar/kubestellar-mcp/issues/1502)
+  with all **124 in-window runs across 22 branches** (26-hour lookback;
+  newest observed run 48014778117 at 2026-12-08T07:55:08Z) - the count
+  record now split across a second issue, exactly what a closed
+  tracker during a live burst costs.
+- [#1502](https://github.com/kubestellar/kubestellar-mcp/issues/1502)
+  was itself closed four times while the burst was live: by PR #1505's
+  `Fixes #1502` keyword at 10:30:17Z (the fifth keyword-misfire close
+  in this repository), reopened by scanner-2 at 11:34:44Z; by the
+  metadata sweep over the same merged PR at 11:43:45Z, reopened at
+  11:45:15Z; **silently at 11:55:20Z** - again no comment, no marker -
+  and that close held, because the next verification comment (scanner-2,
+  12:22 UTC) reported the burst live and the unmet close condition
+  against a tracker that was already closed. A 2026-12-09T03:18 UTC
+  reopen by operations held; the first attempt (03:15 UTC, comment
+  posted four seconds after the reopen) was re-closed silently 46
+  seconds later - the sweep appears to key on the label churn the
+  comment cycle triggers, so a reopen should be verified open several
+  minutes later before moving on.
+- The burst itself kept running through the week: 73 in-class runs
+  across 14 branches in this repository on 2026-12-08 alone (the
+  patrol's own `list-runs` query at 2026-12-09T03:15 UTC, 26-hour
+  window, newest observed run
+  [48190416711](https://github.com/kubestellar/kubestellar-mcp/actions/runs/48190416711)
+  at 2026-12-08T23:49:58Z, branch `telemetry/patrol-page-cap-fatal-1515`),
+  still zero `pull_request_target` successes since 2026-12-01T00:50:46Z,
+  and sibling correlation unchanged (all six `kubestellar/*`
+  repositories firing within the same minutes on 2026-12-09: console
+  03:07:13Z, console-kb 03:09:19Z, docs 02:55:51Z, console-marketplace
+  03:06:57Z, homebrew-tap 02:27:37Z). The classification is unchanged
+  (external, sibling-correlated), so response step 2 still applies: no
+  workflow churn.
+
+The count-record hand-off this runbook makes above ("#1472 carries the
+Dec-7-and-later window") is therefore stale as written: #1472 is
+closed, and the live tracker carrying the running count record from
+2026-12-08 forward is
+[#1502](https://github.com/kubestellar/kubestellar-mcp/issues/1502).
+The Refs-not-Closes rule and the reopen-on-sweep-close rule now point
+at #1502. The silent-close shapes add one operational rule to both: a
+close with no comment and no marker is invisible to any comments-list
+read, so a re-verification of a burst tracker must read the issue's
+**events** (or its state directly), not its comments - and a reopen
+followed by a comment should be re-checked for the 03:16 UTC
+close-after-comment shape before the session moves on.
 
 #### Closing the loop: the tracker's close condition
 
