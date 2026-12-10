@@ -83,6 +83,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
+          SEARCH_TITLE: "Workflow failure: pull_request_target startup_failure burst"
         # Dedup against one stable title so repeated patrol runs during a
         # multi-day burst comment one issue instead of filing one per day
         # (the same title-anchored dedup alert-canary.yml performs).
@@ -93,12 +94,18 @@ jobs:
         # skipped on a clean window and the tracker's close condition
         # ("the burst clears AND a patrol window reports a clean pass")
         # waits forever for an all-clear the patrol never delivers
-        # (#1494's not-yet-wired gap, wired here).
+        # (#1494's not-yet-wired gap, wired here). The selection itself
+        # is delegated to the script's sixth mode, select-tracker
+        # (#1543, the accepted console-marketplace#1245 class): this
+        # site and the alert canary's three legs each pasted the same
+        # search-then-reduce block inline, so the block lives once in
+        # the tested mode. It prints the selected number on stdout,
+        # reduces a multi-match to the oldest open tracker with a
+        # warning, and exits 1 on a dead query so a broken dedup never
+        # reads as no-open-issue (this step's GITHUB_OUTPUT writes are
+        # unreachable on that path, and the job reds instead).
         run: |
-          TITLE="Workflow failure: pull_request_target startup_failure burst"
-          EXISTING=$(gh issue list --repo "$REPOSITORY" --state open \
-            --search "in:title \"$TITLE\"" --json number,title \
-            | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .number' | head -n1)
+          EXISTING="$(bash scripts/startup_failure_patrol.sh select-tracker)"
           if [ -n "$EXISTING" ]; then
             printf 'exists=true\nissue_number=%s\n' "$EXISTING" >> "$GITHUB_OUTPUT"
             echo "Found existing issue #${EXISTING}"
