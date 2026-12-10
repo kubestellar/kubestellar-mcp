@@ -799,8 +799,78 @@ EOF5
         >> "$GITHUB_STEP_SUMMARY"
     fi
     ;;
+  select-tracker)
+    # The dedup-selection leg (issue #1543, the accepted
+    # console-marketplace#1245 class, this repository's instance): the
+    # search-then-reduce block four alerting workflow sites each
+    # pasted inline (startup-failure-patrol.yml's open-issue check and
+    # alert-canary.yml's liveness, notify-failure and staleness legs)
+    # lives once here instead, so the copies cannot drift - the class
+    # already fired in three sibling repositories (console-marketplace
+    # #1244's four copies drifted between two commits of one PR,
+    # homebrew-tap's #577/#912 lineage, console's five-site #25598),
+    # and three of this repository's four sites landed within 72
+    # hours of each other, each re-pasting rather than invoking a
+    # shared mode. Contract: the selected number on stdout, exit 1 on
+    # a dead query (a broken dedup must never read as no-open-issue -
+    # the same exit-1 shape every other mode here carries), and a
+    # multi-match reduced to the OLDEST open tracker with a warning on
+    # stderr: a same-titled pair reaching a comment step breaks its
+    # single-issue assumption, and this repository's own flap history
+    # (the tracker collateral-closed and reopened nine times during
+    # the Dec 7-9 burst, splitting the count record across #1472 and
+    # #1502) is exactly what a second open tracker costs. The env
+    # binding, not --arg, is deliberate and load-bearing: gh's --jq
+    # rejects the external jq binary's --arg flag, so any port of an
+    # inline jq pipeline into a gh --jq invocation must rebind
+    # variables to env.VAR and export them to the gh child (the
+    # docs#7861 porting rule); the title can interpolate workflow
+    # names or other repo-controlled text, and the env form is the
+    # shell-injection hardening console's #13720 fix established for
+    # this same query.
+    require REPOSITORY
+    require SEARCH_TITLE
+    gh_bin="${GH:-gh}"
+    label="${LABEL:-workflow-failure}"
+    export SEARCH_TITLE
+    # The reduce-to-one projection: the jq program is a constant, the
+    # title crosses via env.SEARCH_TITLE, and a multi-match emits a
+    # [number, warning] pair whose warning names every match and
+    # cites the runbook section documenting why a second open tracker
+    # is load-bearing (the reopens record). 2>&1 inside the command
+    # substitution captures a failed query's error text; a failure is
+    # fatal (exit 1) with the exact gh diagnostic.
+    if ! matches="$("$gh_bin" issue list \
+      --repo "$REPOSITORY" \
+      --state open \
+      --label "$label" \
+      --search "in:title \"${SEARCH_TITLE}\"" \
+      --json number,title \
+      --jq '[.[] | select(.title == env.SEARCH_TITLE) | .number] | if length > 1 then [ (sort | .[0]), ("::warning::title dedup matched " + (length | tostring) + " open issues (" + (sort | map(tostring) | join(", ")) + "); acting on the oldest only - see runbooks/mcp-server-operations/ci-incidents-and-escalation.md, the tracker-line reopens record, on why a second open tracker splits the burst record") ] elif length == 1 then [ .[0] ] else [] end' 2>&1)"; then
+      echo "startup_failure_patrol.sh: select-tracker: gh issue list failed for repo=${REPOSITORY} title=\"${SEARCH_TITLE}\": ${matches}" >&2
+      exit 1
+    fi
+    # Split the [number, warning] pair: the warning goes to stderr
+    # (the run log), only the number to stdout, so a caller's
+    # single-number assumption cannot be broken by output mixing.
+    # An unparsable shape (a bare number, an object, a plain error
+    # string) reads as a corrupt response and fails loudly rather
+    # than printing as a selection - the same total-parser contract
+    # patrol-liveness-count carries.
+    existing="$(printf '%s\n' "$matches" | jq -r 'if type == "array" then (if length == 2 then .[1], (.[0] | tostring) elif length == 1 then (.[0] | tostring) else empty end) else error("unparsable select result") end' 2>&1)" || {
+      echo "startup_failure_patrol.sh: select-tracker: unparseable gh issue list result for repo=${REPOSITORY} title=\"${SEARCH_TITLE}\": ${existing}" >&2
+      exit 1
+    }
+    if grep -q '^::warning::' <<< "$existing"; then
+      printf '%s\n' "$existing" | sed -n 's/^::warning:://p' >&2
+      existing="$(printf '%s\n' "$existing" | grep -v '^::warning::')"
+    fi
+    if [ -n "$existing" ]; then
+      printf '%s\n' "$existing"
+    fi
+    ;;
   *)
-    echo "startup_failure_patrol.sh: unknown mode '$mode' (expected list-runs|patrol-body|clean-window-body|patrol-summary|patrol-liveness-count|audit-tracker-closes)" >&2
+    echo "startup_failure_patrol.sh: unknown mode '$mode' (expected list-runs|patrol-body|clean-window-body|patrol-summary|patrol-liveness-count|audit-tracker-closes|select-tracker)" >&2
     exit 1
     ;;
 esac
