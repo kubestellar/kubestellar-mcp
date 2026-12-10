@@ -283,6 +283,31 @@ down with no one aware, for an unbounded number of weeks.
    workflow's actual pin drift apart - the last check is
    version-agnostic, so any pin change (the #1454 bump included) must
    carry its runbook edit in the same PR.
+12. **A run that enters `queued` and never starts is invisible to every
+   detector above** (kubestellar-mcp#1551): the canary reads the newest
+   scheduled run's `notify` job conclusion, the patrol reads runs that
+   *concluded* `startup_failure`, and every `notify` job fires on a
+   failure conclusion - a run with no conclusion, no jobs and no events
+   matches none of them. This happened: Label Helper run
+   [47900771092](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47900771092)
+   (event `issue_comment`, created 2026-12-07T19:29:27Z) sat `queued`
+   with zero jobs for days, the only non-completed run in the
+   repository's history; the automation self-healed on the next comment
+   (the run serving it never started at all). The class matters most for
+   a PR-gating workflow: a check stuck `queued` shows no failure to
+   alert on while silently blocking the merge. No workflow invokes the
+   detector mode yet, so the manual backstop is the by-hand count:
+   ```bash
+   REPOSITORY=kubestellar/kubestellar-mcp scripts/startup_failure_patrol.sh stuck-queued-count
+   ```
+   (the `stuck-queued-count` mode of the patrol script: counts runs
+   still `queued` older than `STUCK_THRESHOLD_HOURS`, default 6, via
+   the Actions API's server-computed `total_count`; a non-zero count is
+   the alarm - cancel the named stuck run from the Actions UI or
+   `gh api -X POST repos/kubestellar/kubestellar-mcp/actions/runs/<run-id>/cancel`,
+   which only a maintainer can do). Wiring the mode into a scheduled
+   step belongs to a workflows-capable lane; until then this paragraph
+   and the mode are the coverage.
 
 ## Detecting a Broken PR-Gating Check (`pull_request_target` startup_failure)
 
