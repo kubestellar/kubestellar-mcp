@@ -859,14 +859,19 @@ residual window, so it stays pinned here.
 Two facts beside the prediction, both re-verified from the Actions
 API for this record:
 
-- **The post-policy inversion held through the patrol moment**: 43
+- **The post-policy inversion held through the patrol moment**: 64
   `pull_request_target` runs from the first healthy start
-  (16:30:17Z, run 48349854285) through 08:26 Dec 10 - 25 `success`,
-  18 `skipped`, **zero** `startup_failure` - across 7 branches
+  (16:30:17Z, run 48349854285) through 08:26 Dec 10 - 35 `success`,
+  29 `skipped`, **zero** `startup_failure` - across 10 branches
   (`telemetry/audit-reopened-tracker-closes-1533`,
   `ci/ratchet-floors-1495`, `scanner/fix-coverage-total-single-source`,
   `scanner/fix-1536`, `ops/dec9-window-end-record-1502`,
-  `sec/fix-25319-npx-pin`, `outreach/commands-doc-links`). The burst
+  `sec/fix-25319-npx-pin`, `outreach/commands-doc-links`,
+  `guide/generator-docstring-1524`, `guide/index-plugin-caveat-1526`,
+  `guide/roadmap-registry-caveat-1522`). Queried as `event =
+  pull_request_target, created >= 2026-12-09T16:30:17Z and <
+  2026-12-10T08:26:30Z` (the first healthy start through the patrol
+  run's own creation), so the count is re-derivable. The burst
   half of the close condition remains met; only the clean-window
   half is pending.
 - **The widened close audit ran in the same job and reported the

@@ -616,11 +616,17 @@ else
   fail "the Dec-10 audit summary vanished" \
     "the widened audit's same-run report (3 trackers / 14 closes / 14 violations) is the observation that the close-event history contract fires beside the patrol, not only by hand"
 fi
-if grep -qF 'zero** `startup_failure` - across 7 branches' "$RUNBOOK"; then
+if grep -qF 'zero** `startup_failure` - across 10 branches' "$RUNBOOK"; then
   pass "the post-policy inversion-through-patrol-moment count stays recorded"
 else
   fail "the post-policy inversion count vanished or was rewritten" \
-    "43 runs / zero startup_failure / 7 branches through the patrol moment is the burst-half-still-met evidence; update only with re-verified API counts"
+    "64 runs (35 success / 29 skipped) / zero startup_failure / 10 branches through the patrol moment is the burst-half-still-met evidence, queried as event=pull_request_target, created >= 2026-12-09T16:30:17Z; update only with re-verified API counts"
+fi
+if grep -qF 'Queried as `event =' "$RUNBOOK"; then
+  pass "the inversion count records its query shape"
+else
+  fail "the inversion count's query shape is not recorded" \
+    "a count without its query shape cannot be re-derived (the review finding on the first version of this record); the query line is what makes the count checkable next time"
 fi
 
 # Case 19: the runbook's "Closing the loop" section states the burst
