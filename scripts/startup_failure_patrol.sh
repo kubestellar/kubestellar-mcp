@@ -44,6 +44,33 @@
 #     all-clear. The body names the clean window, the close condition
 #     and this run; closing the issue stays a human act, so an incident
 #     is never ended by automation alone.
+#   startup_failure_patrol.sh patrol-liveness-count
+#     The liveness half of the patrol's own observability (#1536): the
+#     patrol is the only detector for the burst class, and every mode
+#     above only runs when the patrol itself runs - a patrol that never
+#     runs again (GitHub's 60-day scheduled-workflow inactivity
+#     auto-disable, a dropped or renamed `schedule:` block, a manual
+#     disable in the Actions UI, a cron-parsing regression) leaves the
+#     burst class undetected forever while every merge gate stays green,
+#     because zero runs produce zero `workflow_run` events, zero gate
+#     evaluations and zero signal (the runbook's "self-signaling" claim
+#     covers a patrol run that fails, not one that never happens). This
+#     mode queries the Actions API for the PATROL WORKFLOW'S OWN runs
+#     over a server-side window and prints one `run_count=<N>` line,
+#     where N is the API's server-computed `total_count` (the exact
+#     total the list-runs cap check reads since #1515 - counting a
+#     fetched page can only produce a page count). Any conclusion
+#     counts: the patrol's job is to run, whatever it finds. Exit
+#     contract: 0 on a successful query whether the count is zero or
+#     non-zero (a zero count is the detected state; the alarm branch
+#     belongs to the caller), exit 1 on a failed or unparsable query so
+#     a dead query can never read as a clean window - the same
+#     dead-query-reds-the-detector polarity list-runs, the canary and
+#     the close audit all carry. Mirrors the landed sibling modes
+#     (homebrew-tap's patrol-canary-run-count #872, console-kb's
+#     patrol-canary-run-count #4136); this repository keeps the bash
+#     one-file convention, so the mode lives here beside the patrol
+#     family it observes.
 #   startup_failure_patrol.sh patrol-summary
 #     Emits the single-line, machine-readable outcome record for the
 #     patrol run itself: `PATROL_SUMMARY:
@@ -91,7 +118,7 @@
 # Required env vars:
 #   REPOSITORY        - e.g. "kubestellar/kubestellar-mcp" (list-runs,
 #                       patrol-body, clean-window-body, patrol-summary,
-#                       audit-tracker-closes)
+#                       audit-tracker-closes, patrol-liveness-count)
 #   PATROL_STATUS     - patrol-summary only: "pass" (query succeeded,
 #                       zero in-window runs - a clean window), "burst"
 #                       (query succeeded, one or more runs), or
@@ -106,6 +133,14 @@
 #   LOOKBACK_HOURS    - lookback window for list-runs / window line in
 #                       the body / lookback_hours field in the summary
 #                       (default 26)
+#   LIVENESS_WINDOW_HOURS - patrol-liveness-count only: the liveness
+#                       window in hours (default 24; the patrol is
+#                       daily, so 24h is one full slot plus
+#                       schedule-jitter slack). A non-numeric value
+#                       fails loudly exactly like LOOKBACK_HOURS, for
+#                       the same false-all-clear reason: a broken
+#                       window computation must not read as a clean
+#                       window.
 #   GH                - override the gh binary (used by tests)
 #   NOW               - override the timestamp line (used by tests)
 #   PATROL_RUN_URL    - link to the patrol run itself, appended to the
@@ -129,6 +164,11 @@
 # "burst", 1 on "query_error" or any other value (the record is emitted
 # first so the failure is still grep-able, then the exit status carries
 # it to the job conclusion for an if: always() step).
+# patrol-liveness-count exit status: 0 on a successful query whether the
+# count is zero or non-zero (a zero count is the detected state, the
+# alarm branch belongs to the caller), 1 on a failed or unparsable query
+# or a non-numeric LIVENESS_WINDOW_HOURS, so a dead query can never read
+# as a clean window.
 # audit-tracker-closes exit status: 0 on a successful audit (clean or
 # with historical violations - both are recorded facts), 1 on a failed
 # listing, comments or events query, on an unparsable page, on a page
@@ -408,6 +448,55 @@ EOF2
       exit 1
     fi
     ;;
+  patrol-liveness-count)
+    # The liveness observer for the patrol itself (#1536): counts the
+    # PATROL WORKFLOW'S OWN runs over a server-side window. Every other
+    # mode in this file runs only when the patrol runs, so none of them
+    # can observe the patrol's absence - and the alert canary cannot
+    # either, because its per-entry check reads a `notify` job
+    # conclusion the patrol does not have (adding the patrol to
+    # WATCHED as-is would fire a false no-notify-job alarm daily).
+    # The count is the API's server-computed total_count for the same
+    # window query (the #1515 mechanism), read with per_page=1: a
+    # fetched-page count is capped by whatever limit fetched it, so the
+    # exact total must come from the API, not from a page. The window is
+    # stated once, server-side, in the created= parameter - the same
+    # single-source-of-truth shape list-runs uses.
+    require REPOSITORY
+    # A non-numeric LIVENESS_WINDOW_HOURS would make `date -u -d` fail
+    # silently, the API would answer the empty `created=..*` window with
+    # total_count: 0, and the mode would report a clean liveness window
+    # it never checked - the exact false all-clear the exit-1 contract
+    # exists to prevent (the LOOKBACK_HOURS guard above, applied here).
+    liveness_window_hours="${LIVENESS_WINDOW_HOURS:-24}"
+    case "$liveness_window_hours" in
+      ''|*[!0-9]*)
+        echo "startup_failure_patrol.sh: LIVENESS_WINDOW_HOURS must be a positive integer (got '${liveness_window_hours}')" >&2
+        exit 1
+        ;;
+    esac
+    gh_bin="${GH:-gh}"
+    liveness_since="$(date -u -d "${liveness_window_hours} hours ago" '+%Y-%m-%dT%H:%M:%SZ')"
+    # No quotes around the command substitution, and 2>&1 inside it, so a
+    # failed query's error text is captured. A failure is fatal: a dead
+    # query must never read as a clean liveness window.
+    if ! liveness_runs="$("$gh_bin" api \
+      "repos/${REPOSITORY}/actions/workflows/startup-failure-patrol.yml/runs?created=${liveness_since}..*&per_page=1" \
+      --jq '.total_count' 2>&1)"; then
+      echo "startup_failure_patrol.sh: patrol-liveness-count: gh api failed for repo=${REPOSITORY} workflow=startup-failure-patrol.yml window=${liveness_since}..*: ${liveness_runs}" >&2
+      exit 1
+    fi
+    # An unparsable response must not print as a count: total_count is a
+    # JSON number, so anything non-numeric is a corrupt or stub-drifted
+    # response and fails loudly rather than reading as a clean window.
+    case "$liveness_runs" in
+      ''|*[!0-9]*)
+        echo "startup_failure_patrol.sh: patrol-liveness-count: unparsable total_count for repo=${REPOSITORY} workflow=startup-failure-patrol.yml (got '${liveness_runs}')" >&2
+        exit 1
+        ;;
+    esac
+    printf 'run_count=%s\n' "$liveness_runs"
+    ;;
   audit-tracker-closes)
     # The post-hoc close-event observer for the tracker-state contract
     # (the console-kb spec 9 port, #1502's reopen ask): a closed
@@ -686,7 +775,7 @@ EOF5
     fi
     ;;
   *)
-    echo "startup_failure_patrol.sh: unknown mode '$mode' (expected list-runs|patrol-body|clean-window-body|patrol-summary|audit-tracker-closes)" >&2
+    echo "startup_failure_patrol.sh: unknown mode '$mode' (expected list-runs|patrol-body|clean-window-body|patrol-summary|patrol-liveness-count|audit-tracker-closes)" >&2
     exit 1
     ;;
 esac

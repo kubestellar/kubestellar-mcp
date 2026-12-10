@@ -5,7 +5,12 @@
 # a typo in a future edit) the notify job can fail silently and the
 # alert-on-failure safety net goes dark with no one aware. This independently
 # scheduled workflow checks that the most recent *scheduled* run of each
-# watched workflow had a `notify` job that did not itself fail.
+# watched workflow had a `notify` job that did not itself fail. It also
+# carries the liveness leg for the startup-failure patrol (#1536): the
+# patrol is the only detector for the correlated `pull_request_target`
+# `startup_failure` burst class, so a patrol that never runs again leaves
+# that class undetected forever - the first step below counts the patrol's
+# own runs over a 24h window and alarms on zero.
 name: Alert Workflow Canary
 
 on:
@@ -23,7 +28,69 @@ jobs:
     permissions:
       actions: read
       issues: write
+      contents: read  # checkout for scripts/startup_failure_patrol.sh
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check startup-failure patrol ran in last 24h
+        # The liveness leg for the patrol itself (#1536): the patrol is
+        # the only detector for the correlated `pull_request_target`
+        # `startup_failure` burst class, and every mode it has only runs
+        # when the patrol runs - so a patrol that never runs again
+        # (GitHub's 60-day scheduled-workflow inactivity auto-disable, a
+        # dropped or renamed `schedule:` block, a manual disable in the
+        # Actions UI) leaves the class undetected forever while this
+        # canary stays green on the seven notify-job watches. The patrol
+        # cannot simply join the WATCHED list above: its per-entry check
+        # reads a `notify` job conclusion, and the patrol has no notify
+        # job (its jobs: patrol), so an as-is addition would file a
+        # false no-notify-job alarm daily. The run count comes from the
+        # regression-tested patrol-liveness-count mode of
+        # scripts/startup_failure_patrol.sh (discovered by
+        # scripts/run_shell_tests.sh in build-test.yml), reading the
+        # Actions API's server-computed total_count over the patrol's
+        # own runs endpoint with a server-side 24h window (the patrol is
+        # daily, so 24h is one full slot plus schedule-jitter slack);
+        # the mode exits 1 on a failed or unparsable query, and under
+        # this step's set -euo pipefail that status propagates so a dead
+        # query reds the canary job instead of reading as a clean
+        # window. The prefix strip replaces a sed pipe because a
+        # pipeline would return sed's status (0) and swallow the mode's
+        # exit 1. Zero runs is the detected state: the alarm branch
+        # below files a frozen issue and exits 1, so a dead patrol reds
+        # this canary run, not just files an issue.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          COUNT=$(scripts/startup_failure_patrol.sh patrol-liveness-count)
+          COUNT=${COUNT#run_count=}
+          echo "Startup-failure patrol runs in the last 24h: $COUNT"
+          if [ "$COUNT" -gt 0 ]; then
+            exit 0
+          fi
+          # Dedup onto the patrol's own tracker line: the same title the
+          # patrol workflow's burst issue uses, so a dead patrol and a
+          # detected burst share one open tracker instead of two.
+          TITLE="Workflow failure: pull_request_target startup_failure burst"
+          EXISTING=$(gh issue list --repo "$REPOSITORY" --state open \
+            --search "in:title \"$TITLE\"" --json number,title \
+            | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .number' | head -n1)
+          BODY="No run of \`startup-failure-patrol.yml\` in the last 24h, so the \`pull_request_target\` \`startup_failure\` burst class is unwatched - the patrol is the only detector for it. It may be disabled (GitHub's 60-day scheduled-workflow inactivity auto-disable, a dropped or renamed \`schedule:\` block, or a manual disable in the Actions UI); a patrol run that merely fails reds its own job, but a patrol that never runs produces zero signal, which is exactly what this canary leg exists to catch. Check https://github.com/$REPOSITORY/actions/workflows/startup-failure-patrol.yml and see runbooks/mcp-server-operations/ci-incidents-and-escalation.md (Detecting a Failed Scheduled Workflow, the startup-failure-patrol paragraph). Canary run: https://github.com/$REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --repo "$REPOSITORY" --body "$BODY"
+          else
+            gh label create "workflow-failure" --repo "$REPOSITORY" \
+              --description "Automated: a workflow-failure class the alert gates cannot see" \
+              --color "d93f0b" 2>/dev/null || true
+            gh issue create --repo "$REPOSITORY" --title "$TITLE" \
+              --label "workflow-failure,kind/bug,lifecycle/frozen" --body "$BODY"
+          fi
+          exit 1
+
       - name: Check notify job health on recent scheduled runs
         env:
           GH_TOKEN: ${{ github.token }}

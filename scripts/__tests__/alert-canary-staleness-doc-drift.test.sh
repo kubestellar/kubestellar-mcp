@@ -108,15 +108,19 @@ fi
 
 # Case 2: the canary's watched list matches the pinned set exactly, in
 # either the current `for WORKFLOW in a b c` form or #1432's
-# `WATCHED="a:24 b:24 ..."` form. Extract every <name>.yml token from both
-# shapes and compare sets.
-canary_tokens=$(grep -oE '[a-z-]+\.yml' "$CANARY" | sort -u)
+# `WATCHED="a:24 b:24 ..."` form. Extract every <name>.yml token from the
+# WATCHED line itself (not the whole file: since #1536 the canary also
+# references startup-failure-patrol.yml from its liveness step, which is
+# deliberately NOT a watched-list entry - the patrol has no notify job, so
+# the per-entry check cannot read it) and compare sets.
+canary_tokens=$(grep -oE 'WATCHED="[a-z.-]+\.yml(:[0-9]+)?( [a-z.-]+\.yml(:[0-9]+)?)*"' "$CANARY" \
+  | sed 's/^WATCHED="//; s/"$//' | tr ' ' '\n' | sed 's/:[0-9]*$//; /^$/d' | sort -u)
 pinned_tokens=$(printf '%s\n' "${PINNED_WATCHED[@]}" | sort -u)
 if [ "$canary_tokens" = "$pinned_tokens" ]; then
   pass "canary's referenced workflow set matches the pinned watched set"
 else
   fail "canary workflow set and pinned set differ" \
-    "canary references: $(echo "$canary_tokens" | tr '\n' ' '); update this test's PINNED_WATCHED and the runbook's item 8 together with the canary edit"
+    "canary WATCHED entries: $(echo "$canary_tokens" | tr '\n' ' '); update this test's PINNED_WATCHED and the runbook's item 8 together with the canary edit"
 fi
 
 # Case 3: the #1432 replacement landed, so the canary must now carry the
@@ -243,6 +247,48 @@ if grep -qF "landed with #1501's workflow half" <<< "$item8_block"; then
 else
   fail "runbook item 8 does not record the gate as landed" \
     "the durable-fix sentence still says the gate is only specced; update it together with the canary edit so the runbook cannot claim coverage the canary lost"
+fi
+
+# Case 9 (#1536, the patrol-liveness leg): the startup-failure patrol has
+# no notify job, so it cannot join the WATCHED list - its liveness is a
+# separate step in the canary. The pins hold both sides together:
+#   9a. the canary invokes the tested patrol-liveness-count mode on a
+#       non-comment line (the wiring-state detector: a comment-only
+#       mention satisfies nothing), and the step's count comes from the
+#       mode, not an inline gh query that would bypass the tested exit
+#       contract;
+#   9b. the canary's step keeps the fatal exit on zero runs (a dead
+#       patrol must red the canary run, not just file an issue) and the
+#       run_count= prefix strip the mode's single-line contract requires;
+#   9c. the runbook's section intro keeps the never-runs caveat AND the
+#       liveness-leg record: dropping the caveat re-claims self-signaling
+#       coverage the patrol does not have (a patrol that never runs
+#       produces zero signal), and dropping the leg record claims the
+#       canary covers a step it lost. While the step is wired, both must
+#       read; if the step is ever removed, the runbook must return to the
+#       manual-detection caveat and this case flips with it (the same
+#       pin-then-flip convention case 8 uses for #1501).
+if grep -qE '^[^#]*scripts/startup_failure_patrol\.sh patrol-liveness-count' "$CANARY"; then
+  pass "canary counts the patrol's runs through the tested patrol-liveness-count mode (#1536 wired)"
+else
+  fail "canary lost the patrol-liveness count step" \
+    "alert-canary.yml must invoke scripts/startup_failure_patrol.sh patrol-liveness-count on an executed line (a comment-only mention counts for nothing); restore the step or flip this case and return the runbook's never-runs caveat to manual-detection wording in the same PR"
+fi
+if grep -qF 'COUNT=${COUNT#run_count=}' "$CANARY" && \
+   grep -qE 'exit 1' "$CANARY" && \
+   grep -qF 'Check startup-failure patrol ran in last 24h' "$CANARY"; then
+  pass "canary's patrol-liveness step keeps the prefix strip, the fatal exit, and the spec's step name"
+else
+  fail "canary's patrol-liveness step lost its shape" \
+    "the step must keep the run_count= prefix strip (the mode's single-line contract), an exit 1 on zero runs (a dead patrol reds the canary, not just an issue), and the 'Check startup-failure patrol ran in last 24h' step name the runbook records"
+fi
+if grep -qF 'never runs' "$RUNBOOK" && \
+   grep -qF 'patrol-liveness-count' "$RUNBOOK" && \
+   grep -qF 'Check startup-failure patrol ran in last' "$RUNBOOK"; then
+  pass "runbook records the never-runs caveat and the wired liveness leg together"
+else
+  fail "runbook's patrol-liveness record is out of sync with the canary" \
+    "while the canary carries the step, the section intro must keep both the never-runs caveat (what self-signaling does not cover) and the liveness-leg record naming patrol-liveness-count and the step; update the runbook and this test together with any canary edit"
 fi
 
 echo ""
