@@ -9,6 +9,7 @@ import (
 
 	upstreamgitops "github.com/kubestellar/kubestellar-mcp/pkg/gitops"
 	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
+	"github.com/kubestellar/kubestellar-mcp/pkg/multicluster"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/client-go/rest"
@@ -225,5 +226,37 @@ func TestHandleDetectDriftEmptyKubeconfigBucketsCallerSuppliedName(t *testing.T)
 	}
 	if got := testutil.ToFloat64(metrics.GitOpsDriftTotal.WithLabelValues(otherGitOpsClusterLabel, string(upstreamgitops.DriftTypeError))); got != before+1 {
 		t.Errorf("mcpserver_gitops_drift_total{cluster=%q,drift_type=\"error\"} = %v, want %v (nil known set buckets the caller-supplied name)", otherGitOpsClusterLabel, got, before+1)
+	}
+}
+
+// failingDiscoveryAccess is a stub ClusterAccess whose DiscoverClusters
+// returns an error, driving the err arm of knownGitOpsClusters that the real
+// *multicluster.ClientManager never takes today (pkg/multicluster documents
+// the error return as reserved for future failure modes, e.g. discovery
+// validating against a live API server). The interface permits the error, so
+// the arm's contract - a failed discovery bounds every label rather than
+// minting series - is pinned here against the day the real manager grows it.
+type failingDiscoveryAccess struct{}
+
+func (failingDiscoveryAccess) DiscoverClusters() ([]multicluster.ClusterInfo, error) {
+	return nil, errors.New("discovery exploded")
+}
+
+func (failingDiscoveryAccess) GetConfig(_ string) (*rest.Config, error) {
+	return nil, errors.New("no config")
+}
+
+// TestKnownGitOpsClustersDiscoveryErrorBoundsToOther pins the err arm of
+// knownGitOpsClusters: when DiscoverClusters fails, the fallback is nil
+// (every label bucketed to otherGitOpsClusterLabel) - the same conservative
+// fallback the nil-Access and empty-kubeconfig arms take. The real
+// ClientManager never returns the error today (see
+// pkg/multicluster/client.go's DiscoverClusters doc), so this is the only
+// way the arm's contract is pinned; without it a future error mode would
+// be free to mint series per caller-supplied name again.
+func TestKnownGitOpsClustersDiscoveryErrorBoundsToOther(t *testing.T) {
+	server := &Server{Access: failingDiscoveryAccess{}}
+	if known := server.knownGitOpsClusters(); known != nil {
+		t.Errorf("knownGitOpsClusters() with a failing DiscoverClusters = %v, want nil (the conservative fallback: every label buckets to other)", known)
 	}
 }
