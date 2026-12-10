@@ -30,9 +30,10 @@ for a green release window and is NOT part of this port.
 
 What this gate checks
 ---------------------
-Every ``run:`` block in every workflow is split into ``run``
-statements (the same line-based split shell uses), each statement is
-normalized (assignments to ``run``-local variables like
+Every ``run:`` block in every workflow — a block-scalar body
+(``run: |``) or a one-line ``run: command`` step — is split into
+``run`` statements (the same line-based split shell uses), each
+statement is normalized (assignments to ``run``-local variables like
 ``SEARCH_TITLE`` are dropped, surrounding whitespace collapsed,
 ``echo``/``printf`` output vocabulary dropped), and statements of at
 least ``MIN_STATEMENT_TOKENS`` shell tokens are fingerprinted. When
@@ -112,6 +113,11 @@ _DROP_RE = re.compile(
 # enclosing `- name:` is parseable, else file + run-block ordinal.
 _NAME_LINE_RE = re.compile(r"^\s*-\s*name:\s*(.+?)\s*$")
 _RUN_LINE_RE = re.compile(r"^\s*run:\s*[|>]?\s*$")
+# A one-line ``run: command`` step (no block scalar): a pasted block can
+# be written this way too (``run: cmd1 && cmd2 && ...``), so its single
+# command is a run block whose body is that one line. 20 of this tree's
+# run steps are one-liners (``run: go build ./...`` and kin).
+_RUN_INLINE_RE = re.compile(r"^\s*run:\s*(\S.*)$")
 
 
 def _split_statements(block: str) -> list[str]:
@@ -191,6 +197,7 @@ def _iter_run_blocks(workflow: Path):
         name_match = _NAME_LINE_RE.match(line)
         if name_match:
             step_name = name_match.group(1)
+        inline_match = _RUN_INLINE_RE.match(line)
         if _RUN_LINE_RE.match(line):
             run_index += 1
             body: list[str] = []
@@ -209,6 +216,17 @@ def _iter_run_blocks(workflow: Path):
                 break
             site = f"{workflow.name}: {step_name or f'run #{run_index}'}"
             yield site, "\n".join(body)
+            # The body loop above breaks ON the first non-body line,
+            # which in a normal steps list is the next step's
+            # `- name:` line (or the next `run:`), so it must be
+            # re-examined by this loop: falling through to `i += 1`
+            # here would skip it and leave every step name after a
+            # multi-line run block stale (the first block's name).
+            continue
+        if inline_match:
+            run_index += 1
+            site = f"{workflow.name}: {step_name or f'run #{run_index}'}"
+            yield site, inline_match.group(1)
         i += 1
 
 

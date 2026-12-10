@@ -129,6 +129,33 @@ def _workflow_with_body(body):
     )
 
 
+# The landing's site labels must name the step each run block lives in
+# even when the block is followed by ANOTHER step: a steps list's
+# blocks are separated by the next step's `- name:` line, which the
+# block scan must re-examine, not skip past (the off-by-one this
+# regression case pins: every step after a multi-line run block was
+# labeled with the FIRST block's step name, so a firing gate sent the
+# reader to the wrong place in the file).
+WORKFLOW_TWO_STEPS = """name: T
+on: [push]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: First step
+        run: |
+""" + DEDUP_BLOCK + """      - name: Second step
+        run: |
+""" + DEDUP_BLOCK_DRIFTED
+
+
+def _workflow_with_one_line_run(name, command):
+    return (
+        "name: W\non: [push]\njobs:\n  build:\n    runs-on: ubuntu-latest\n"
+        "    steps:\n      - name: " + name + "\n        run: " + command + "\n"
+    )
+
+
 class GateUnitTests(unittest.TestCase):
     """check_all() against synthetic trees."""
 
@@ -285,6 +312,93 @@ class GateUnitTests(unittest.TestCase):
             site_a, site_b, _ta, _tb = violations[0]
             self.assertIn("Check for existing", site_a + site_b)
 
+    def test_site_label_names_the_step_after_a_run_block(self):
+        # The off-by-one regression: the block scan used to advance past
+        # the line its body loop broke on - the next step's `- name:`
+        # line in a normal steps list - so every step after a
+        # multi-line run block inherited the FIRST block's step name
+        # and a firing violation named the wrong place in the file.
+        # The synthetic trees above end with their run block, so no
+        # following `- name:` line existed to be skipped: this case
+        # puts a second step AFTER the drifted block.
+        with tempfile.TemporaryDirectory() as root:
+            _write(root, ".github/workflows/t.yml", WORKFLOW_TWO_STEPS)
+            sites = [
+                site for site, _body in GATE._iter_run_blocks(
+                    GATE.Path(root) / ".github" / "workflows" / "t.yml"
+                )
+            ]
+            self.assertEqual(
+                sites,
+                [
+                    "t.yml: First step",
+                    "t.yml: Second step",
+                ],
+                "each run block must carry its own step's name, not the "
+                "first block's",
+            )
+            # and the violation that pair produces still names both
+            # steps, so the gate's reader is sent to the right places.
+            violations = GATE.check_all(GATE.Path(root))
+            self.assertEqual(len(violations), 1)
+            site_a, site_b, _ta, _tb = violations[0]
+            self.assertEqual(
+                sorted([site_a, site_b]),
+                ["t.yml: First step", "t.yml: Second step"],
+            )
+
+    def test_one_line_run_steps_are_compared(self):
+        # A pasted block can be written as a one-line
+        # `run: cmd1 && cmd2 ...` step rather than a block scalar; the
+        # gate's scan must collect it (not only `run: |` bodies) so a
+        # 12-token-plus one-line paste is not invisible to the gate.
+        one_liner = (
+            "scripts/startup_failure_patrol.sh select-tracker "
+            '--repo "$REPOSITORY" --state open '
+            '--label "workflow-failure" --json number,title --jq \'.[]\''
+        )
+        drifted = one_liner.replace('"workflow-failure"', '"alert-canary"')
+        with tempfile.TemporaryDirectory() as root:
+            _write(
+                root, ".github/workflows/a.yml",
+                _workflow_with_one_line_run("Leg one", one_liner),
+            )
+            _write(
+                root, ".github/workflows/b.yml",
+                _workflow_with_one_line_run("Leg two", drifted),
+            )
+            violations = GATE.check_all(GATE.Path(root))
+            self.assertEqual(
+                len(violations), 1,
+                "a quoted-literal drift in a one-line run step must be "
+                "reported, not invisible to the gate",
+            )
+            site_a, site_b, _ta, _tb = violations[0]
+            self.assertEqual(
+                sorted([site_a, site_b]),
+                ["a.yml: Leg one", "b.yml: Leg two"],
+            )
+
+    def test_identical_one_line_run_steps_pass(self):
+        # The ratchet holds for one-line runs too: identical copies are
+        # not a violation, and the tree's real one-liners (`run: go
+        # build ./...` and kin, all below the token floor) stay silent.
+        one_liner = (
+            "scripts/startup_failure_patrol.sh select-tracker "
+            '--repo "$REPOSITORY" --state open '
+            '--label "workflow-failure" --json number,title --jq \'.[]\''
+        )
+        with tempfile.TemporaryDirectory() as root:
+            _write(
+                root, ".github/workflows/a.yml",
+                _workflow_with_one_line_run("Leg one", one_liner),
+            )
+            _write(
+                root, ".github/workflows/b.yml",
+                _workflow_with_one_line_run("Leg two", one_liner),
+            )
+            self.assertEqual(GATE.check_all(GATE.Path(root)), [])
+
 
 class GateCLITests(unittest.TestCase):
     """The CLI surface, exit codes and the WARNING_ONLY landing."""
@@ -306,11 +420,17 @@ class GateCLITests(unittest.TestCase):
         # four-site rewiring), so the gate prints its clean OK line
         # and exits 0. The warning-only ceiling (the #1200
         # warning-first ruling shape) still guards any future pair:
-        # warnings print as ::warning:: and the exit stays 0.
+        # warnings print as ::warning:: and the exit stays 0 - so the
+        # tree's first divergent pair makes the gate print
+        # ::warning:: lines BEFORE its trailing "OK (warning-only)"
+        # summary, and the stdout may start with either shape. Pinning
+        # a bare startswith("OK") here would red the build-test job on
+        # exactly the event the gate exists to surface, silently
+        # flipping the warning-only landing into enforcement.
         res = self._run(REPO_ROOT)
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertTrue(
-            res.stdout.startswith("OK"),
+            res.stdout.startswith(("OK", "::warning::")),
             f"unexpected gate output: {res.stdout!r}",
         )
 
