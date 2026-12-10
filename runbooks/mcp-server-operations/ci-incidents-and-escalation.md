@@ -865,15 +865,32 @@ whatever closed a burst-tracking issue - a PR-body closing keyword, the
 PR-claim metadata sweep, a Development-side connection, or the silent
 no-comment close invisible to any comments-list read - the close is
 compliant only when the issue's own comment timeline carries the
-clean-window all-clear the `clean-window-body` mode renders. Historical
-violations are reported per tracker (exit 0, recorded facts, not gate
+clean-window all-clear the `clean-window-body` mode renders. The audit
+judges **every close a tracker's history carries, one verdict per close
+event** (#1533, the console-kb #4131 contract): a collateral-closed
+tracker that a lane reopens - the established remediation for the
+class - returns to `state=open` and vanishes from a closed-only
+listing, so the mode walks an open-state listing beside the closed one
+(deduped by number) and reads each tracker's close-event history from
+the events endpoint, the only read that carries past closes. Measured
+2026-12-10, before the widening: the Dec-9 patrol run's audit step
+reported 2 trackers / 2 verdicts while the API held 14 close events
+across 3 trackers, 4 of them on the then-live reopened #1502 - the one
+tracker the burst actually ran on; after the widening the same
+repository reads 3 trackers / 14 closes / 14 violations. The summary
+record counts `trackers` and `closes` separately so that collapse
+cannot read as complete again. Historical
+violations are reported per close (exit 0, recorded facts, not gate
 regressions); only a failed query reds the job, because a dead or
-truncated listing read must never read as a clean audit. A tracker
+truncated listing, comment or events read must never read as a clean
+audit. A tracker
 whose comment page comes back exactly full (100 comments) is refused
 rather than judged - the all-clear can sit past page 1, so that
 timeline must be walked by hand before the close is judged (console-kb
 #4118's finding, landed there as #4119; #1520 carried the same refusal
-into this port). Between patrol
+into this port). A close-event history still full at the events walk's
+page cap is refused the same way: a missed close event is a missed
+verdict (#1533). Between patrol
 runs the by-hand check is the same command with `REPOSITORY` set.
 
 A maintainer
@@ -996,10 +1013,14 @@ one duplicated comment, not the record.
    all-clear comment, and a dead query still skips it and reds the job
    through the summary step's `query_error` exit. The script's fourth
    mode, `audit-tracker-closes` (the console-kb spec 9 port, landed
-   with its regression tests first via #1502's reopen ask), is wired
+   with its regression tests first via #1502's reopen ask, widened to
+   the console-kb #4131 per-close-event contract by #1533), is wired
    in as the "Audit closed burst trackers" step after the
    patrol-summary step: it re-derives the tracker-state close contract
-   post-hoc on every patrol run, so the collateral closes that cost
+   post-hoc on every patrol run, judging every close each tracker's
+   event history carries - including the past closes of a reopened
+   tracker, which a closed-only listing cannot see - so the
+   collateral closes that cost
    this tracker its count-record continuity four times are observed
    automatically, not only by a lane reading the tracker by hand (the
    Closing the loop section above carries the full contract). The
