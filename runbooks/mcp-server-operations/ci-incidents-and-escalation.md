@@ -24,7 +24,24 @@ job), but it is self-signaling: it is itself a detector (the
 section below), it files or comments on its own tracking issue when it
 finds a burst, and it exits non-zero on a dead query so a broken patrol
 run shows red in the Actions tab rather than reporting a false
-all-clear. For the seven auto-alerted
+all-clear. That self-signaling covers a patrol run that *fails*; it does
+not cover a patrol that *never runs again* (GitHub's 60-day
+scheduled-workflow inactivity auto-disable, a `schedule:` block dropped
+or renamed in a refactor, a manual disable in the Actions UI) - zero
+runs produce zero `workflow_run` events, zero gate evaluations and zero
+signal, and the last run's green `PATROL_SUMMARY` line sits in the
+Actions log forever. The patrol therefore also has a liveness leg in
+`alert-canary.yml` (#1536): a `Check startup-failure patrol ran in last
+24h` step counts the patrol's own runs over a server-side 24h window
+through the regression-tested `patrol-liveness-count` mode of
+`scripts/startup_failure_patrol.sh` (the API's server-computed
+`total_count`, so the count cannot be capped by a page), and zero runs
+files a `Workflow failure: pull_request_target startup_failure burst`
+issue (deduping onto the patrol's own tracker line, labeled
+`workflow-failure,kind/bug,lifecycle/frozen` so stale.yml cannot
+auto-close it) and reds the canary run. A dead query also reds the
+canary: the mode exits 1 on a failed or unparsable query, so neither
+failure mode can read as a clean window. For the seven auto-alerted
 workflows,
 `release.yml`'s `notify` job (as of
 [#865](https://github.com/kubestellar/kubestellar-mcp/issues/865)) and
@@ -1085,6 +1102,13 @@ one duplicated comment, not the record.
    this tracker its count-record continuity four times are observed
    automatically, not only by a lane reading the tracker by hand (the
    Closing the loop section above carries the full contract). The
+   patrol's own liveness has its own leg now too
+   ([#1536](https://github.com/kubestellar/kubestellar-mcp/issues/1536)):
+   `alert-canary.yml`'s "Check startup-failure patrol ran in last 24h"
+   step counts the patrol's own runs through the script's
+   `patrol-liveness-count` mode and alarms on zero (see the
+   Detecting a Failed Scheduled Workflow section's ninth-workflow
+   paragraph for the full record). The
    manual check in
    item 2's `gh run list` plus the tracker's
    own dated comments remain the independent backstop for a clean

@@ -166,11 +166,19 @@ else
   fail "startup-failure-patrol.yml no longer invokes the tested script's modes" \
     "the query and body rendering live in scripts/startup_failure_patrol.sh precisely so they stay regression-tested; an inline rewrite unwires them from scripts/__tests__/startup-failure-patrol.test.sh"
 fi
-if grep -q 'startup_failure' "$CANARY"; then
-  fail "alert-canary.yml now references startup_failure" \
-    "the runbook's no-alert-coverage claim is stale; update the incident-class subsection and this test together"
+# The canary's startup_failure references are scoped to the patrol's
+# own liveness leg (#1536), which is NOT a startup_failure gate: it
+# counts the patrol workflow's own runs (any conclusion) and alarms on
+# zero, so the class's only detector being dead is itself detected. The
+# WATCHED-list check below stays the authority on what the canary
+# gates on; this pin holds that the canary carries no
+# status=startup_failure query - the thing that would duplicate the
+# patrol's detection and make the runbook's patrol-only claim stale.
+if grep -q 'status=startup_failure' "$CANARY"; then
+  fail "alert-canary.yml now queries status=startup_failure" \
+    "the runbook's patrol-only coverage claim is stale; update the incident-class subsection and this test together"
 else
-  pass "alert-canary.yml still gates on failure conclusions only, as the runbook claims"
+  pass "alert-canary.yml still gates on failure conclusions only (its startup_failure mentions are the patrol-liveness leg, not a detection gate), as the runbook claims"
 fi
 canary_watches_pr_target=""
 for w in "${PINNED_PR_TARGET_WORKFLOWS[@]}"; do

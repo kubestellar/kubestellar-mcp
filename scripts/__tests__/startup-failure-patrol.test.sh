@@ -111,9 +111,45 @@
 #        verdict;
 #    36. (#1533) an events history that pages (full page 1, short page
 #        2) is walked to its end and judged on every close it carries.
+#   patrol-liveness-count (#1536, the patrol's own liveness half):
+#    37. the query targets the PATROL WORKFLOW'S OWN runs endpoint
+#        (actions/workflows/startup-failure-patrol.yml/runs, never the
+#        repository-wide runs endpoint list-runs uses - counting the
+#        wrong endpoint would report a healthy repo while the patrol is
+#        dead), with the server-side created=<since>..* window, the
+#        open-ended ..* form, and per_page=1;
+#    38. prints one `run_count=<N>` line whose N is the API's
+#        server-computed total_count (a window holding more runs than any
+#        client page still counts exactly);
+#    39. a failed gh query exits 1 with a diagnostic naming the repo and
+#        the workflow, and prints NO count line - a dead query must never
+#        read as a clean window;
+#    40. an unparsable (non-numeric) total_count exits 1 with no count
+#        line - a corrupt or stub-drifted response must not print as a
+#        count;
+#    41. a zero count still exits 0 and prints run_count=0 (the alarm
+#        branch belongs to the caller);
+#    42. a non-numeric LIVENESS_WINDOW_HOURS exits 1 with the same
+#        refusal shape LOOKBACK_HOURS carries (a broken window
+#        computation must not read as a clean window);
+#    43. missing REPOSITORY exits 1 with the required-env-var message;
+#    44. LIVENESS_WINDOW_HOURS overrides the default window in the query
+#        (the caller can widen or narrow the window without editing the
+#        script);
+#    45. (the #1538 review) a gh that succeeds while WARNING on stderr
+#        keeps the single-line stdout contract: the count line stays
+#        exactly one line and the warning passes through to stderr -
+#        a capture that merged the streams read the multi-line value
+#        as an unparsable total and reded the canary for a healthy
+#        patrol (the landed sibling mode's documented false-alarm
+#        shape, homebrew-tap patrol-canary-run-count);
+#    46. (the #1538 review) a failed query's diagnostic carries gh's
+#        own stderr error text, so the failure message names the cause
+#        and not only the endpoint (stderr is captured to a scratch
+#        file, never into the count variable).
 #   error contract:
 #    12. unknown or missing mode exits 1 with the expected message
-#        (the message names all four modes).
+#        (the message names all five modes).
 
 set -uo pipefail
 
@@ -568,7 +604,7 @@ code=$?
 assert_exit_code "unknown mode exit" 1 "$code"
 assert_contains "unknown mode message" "$output" "unknown mode 'bogus-mode'"
 assert_contains "unknown mode names all five modes" "$output" \
-  'expected list-runs|patrol-body|clean-window-body|patrol-summary|audit-tracker-closes'
+  'expected list-runs|patrol-body|clean-window-body|patrol-summary|patrol-liveness-count|audit-tracker-closes'
 
 output=$("$SCRIPT" 2>&1)
 code=$?
@@ -1165,6 +1201,188 @@ assert_contains "audit events-paged page-2 close judged" "$output" \
   'burst-tracker close audit: #1502 closed 2026-12-08T11:43:45Z: VIOLATION - closed with no clean-window all-clear comment on its timeline'
 assert_contains "audit events-paged summary" "$output" \
   'BURST_TRACKER_CLOSE_AUDIT_SUMMARY: {"level":"warn","status":"violations","trackers":1,"closes":2,"violations":2}'
+
+# --- 37-44. patrol-liveness-count (#1536: the patrol's own liveness) ---
+# The stub serves the raw total_count the --jq projection extracts; a
+# window holding more runs than any client page (per_page=1) still
+# counts exactly because the number is the API's server-computed total.
+stub_liveness="$work_dir/stub_liveness"
+make_stub_gh "$stub_liveness" "3" 0
+output=$(GH="$stub_liveness/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" patrol-liveness-count 2>&1)
+code=$?
+assert_exit_code "liveness base exit" 0 "$code"
+assert_contains "liveness prints the run_count line" "$output" "run_count=3"
+argv="$(cat "$stub_liveness/gh.argv")"
+assert_contains "liveness argv targets the patrol workflow's own runs endpoint" "$argv" \
+  "repos/kubestellar/kubestellar-mcp/actions/workflows/startup-failure-patrol.yml/runs"
+assert_not_contains "liveness argv never the repository-wide runs endpoint" "$argv" \
+  "actions/runs?"
+assert_contains "liveness argv server-side created window" "$argv" "created="
+assert_contains "liveness argv open-ended window" "$argv" "..*"
+assert_contains "liveness argv page size" "$argv" "per_page=1"
+liveness_line_count="$(printf '%s\n' "$output" | grep -c . || true)"
+if [ "$liveness_line_count" -eq 1 ]; then
+  pass "liveness single-line contract"
+else
+  fail "liveness single-line contract" "expected exactly one output line, got $liveness_line_count:
+--- output ---
+$output
+--------------"
+fi
+
+# The window override reaches the query (the default is 24h).
+stub_liveness_win="$work_dir/stub_liveness_win"
+make_stub_gh "$stub_liveness_win" "0" 0
+output=$(GH="$stub_liveness_win/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  LIVENESS_WINDOW_HOURS=48 "$SCRIPT" patrol-liveness-count 2>&1)
+code=$?
+assert_exit_code "liveness window-override exit" 0 "$code"
+assert_contains "liveness window override reaches the query" "$(cat "$stub_liveness_win/gh.argv")" "created="
+# A date 48h ago is strictly earlier than one 24h ago, so the two argv
+# windows must differ: the override is live, not ignored.
+argv_default="$(cat "$stub_liveness/gh.argv")"
+argv_overridden="$(cat "$stub_liveness_win/gh.argv")"
+win_default="$(printf '%s' "$argv_default" | sed -n 's/.*created=\([^..]*\)\.\..*/\1/p')"
+win_overridden="$(printf '%s' "$argv_overridden" | sed -n 's/.*created=\([^..]*\)\.\..*/\1/p')"
+if [ -n "$win_default" ] && [ -n "$win_overridden" ] && [ "$win_default" != "$win_overridden" ]; then
+  pass "liveness window override changes the window"
+else
+  fail "liveness window override changes the window" \
+    "LIVENESS_WINDOW_HOURS=48 must move the created= window (default 24h); read default=$win_default overridden=$win_overridden"
+fi
+
+# A zero count is the detected state, not a failure: exit 0, run_count=0
+# (the alarm branch belongs to the caller).
+output=$(GH="$stub_liveness_win/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" patrol-liveness-count 2>&1)
+code=$?
+assert_exit_code "liveness zero-run exit" 0 "$code"
+assert_contains "liveness zero-run count line" "$output" "run_count=0"
+
+# A failed query is fatal and prints NO count line.
+stub_liveness_dead="$work_dir/stub_liveness_dead"
+make_stub_gh "$stub_liveness_dead" "gh: authentication failed" 1
+output=$(GH="$stub_liveness_dead/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" patrol-liveness-count 2>&1)
+code=$?
+assert_exit_code "liveness failed-query exit" 1 "$code"
+assert_contains "liveness failed-query diagnostic names the repo" "$output" \
+  "repo=kubestellar/kubestellar-mcp"
+assert_contains "liveness failed-query diagnostic names the workflow" "$output" \
+  "workflow=startup-failure-patrol.yml"
+assert_not_contains "liveness failed-query prints no count line" "$output" "run_count="
+
+# An unparsable total_count must not print as a count.
+stub_liveness_badjson="$work_dir/stub_liveness_badjson"
+make_stub_gh "$stub_liveness_badjson" "null" 0
+output=$(GH="$stub_liveness_badjson/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" patrol-liveness-count 2>&1)
+code=$?
+assert_exit_code "liveness unparsable-total exit" 1 "$code"
+assert_contains "liveness unparsable-total diagnostic" "$output" "unparsable total_count"
+assert_not_contains "liveness unparsable-total prints no count line" "$output" "run_count="
+
+# A non-numeric window fails loudly (the LOOKBACK_HOURS refusal shape).
+output=$(GH="$stub_liveness/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  LIVENESS_WINDOW_HOURS="twenty-four" "$SCRIPT" patrol-liveness-count 2>&1)
+code=$?
+assert_exit_code "liveness non-numeric-window exit" 1 "$code"
+assert_contains "liveness non-numeric-window message" "$output" \
+  "LIVENESS_WINDOW_HOURS must be a positive integer"
+assert_not_contains "liveness non-numeric-window prints no count line" "$output" "run_count="
+
+# Missing REPOSITORY is the required-env-var refusal.
+output=$(GH="$stub_liveness/gh" "$SCRIPT" patrol-liveness-count 2>&1)
+code=$?
+assert_exit_code "liveness missing-env exit" 1 "$code"
+assert_contains "liveness missing-env message" "$output" \
+  "missing required env var REPOSITORY"
+
+# --- 45. a gh that succeeds while warning on stderr keeps the
+# single-line stdout contract (#1538 review finding): gh can exit 0
+# and still write to stderr (rate-limit notices, deprecation
+# warnings), and the landed sibling mode (homebrew-tap's
+# patrol-canary-run-count) documents exactly this capture merging a
+# healthy patrol's count into a multi-line value that the numeric
+# guard read as unparsable - reding the canary for a patrol that is
+# alive. The stub prints a warning to stderr and the count to stdout,
+# both on a successful exit, which no earlier stub in this block
+# exercises (every current stub is silent on stderr).
+stub_liveness_warn="$work_dir/stub_liveness_warn"
+mkdir -p "$stub_liveness_warn"
+cat > "$stub_liveness_warn/gh" <<STUB
+#!/bin/bash
+printf '%s\n' "\$*" > "$stub_liveness_warn/gh.argv"
+if [ "\$1" != "api" ]; then
+  echo "unexpected gh invocation: \$*" >&2
+  exit 99
+fi
+echo "gh: warning: rate limit approaching" >&2
+printf '%s' "3"
+exit 0
+STUB
+chmod +x "$stub_liveness_warn/gh"
+output=$(GH="$stub_liveness_warn/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" patrol-liveness-count 2>&1)
+code=$?
+assert_exit_code "liveness warn-on-stderr exit" 0 "$code"
+assert_contains "liveness warn-on-stderr count line" "$output" "run_count=3"
+assert_contains "liveness warn-on-stderr warning passes through" "$output" \
+  "gh: warning: rate limit approaching"
+assert_not_contains "liveness warn-on-stderr no unparsable diagnostic" "$output" \
+  "unparsable total_count"
+warn_line_count="$(printf '%s\n' "$output" | grep -c . || true)"
+if [ "$warn_line_count" -eq 2 ]; then
+  pass "liveness warn-on-stderr stdout stays one line plus the warning"
+else
+  fail "liveness warn-on-stderr stdout stays one line plus the warning" \
+    "expected exactly two output lines (the count line and the passed-through warning), got $warn_line_count:
+--- output ---
+$output
+--------------"
+fi
+# The warning must never reach the COUNT the caller strips: capture
+# stdout alone (no 2>&1) and assert it is exactly the one count line,
+# the contract the canary's COUNT=${COUNT#run_count=} strip and
+# [ "$COUNT" -gt 0 ] guard consume.
+stdout_only=$(GH="$stub_liveness_warn/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" patrol-liveness-count 2>/dev/null)
+code=$?
+assert_exit_code "liveness warn-on-stderr stdout-only exit" 0 "$code"
+if [ "$stdout_only" = "run_count=3" ]; then
+  pass "liveness warn-on-stderr stdout is exactly the count line"
+else
+  fail "liveness warn-on-stderr stdout is exactly the count line" \
+    "expected 'run_count=3' on stdout alone, got '$stdout_only'"
+fi
+
+# --- 46. a failed query's diagnostic carries gh's own error text
+# (#1538 review finding): stderr is captured to a scratch file, so the
+# failure message shows the cause (gh's error), not the count variable
+# interleaved with it. The stub exits 1 with the error on stderr only.
+stub_liveness_deadtext="$work_dir/stub_liveness_deadtext"
+mkdir -p "$stub_liveness_deadtext"
+cat > "$stub_liveness_deadtext/gh" <<STUB
+#!/bin/bash
+printf '%s\n' "\$*" > "$stub_liveness_deadtext/gh.argv"
+if [ "\$1" != "api" ]; then
+  echo "unexpected gh invocation: \$*" >&2
+  exit 99
+fi
+echo "gh: HTTP 502 bad gateway from the Actions API" >&2
+exit 1
+STUB
+chmod +x "$stub_liveness_deadtext/gh"
+output=$(GH="$stub_liveness_deadtext/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" patrol-liveness-count 2>&1)
+code=$?
+assert_exit_code "liveness failed-query error-text exit" 1 "$code"
+assert_contains "liveness failed-query diagnostic names gh's own error" "$output" \
+  "gh: HTTP 502 bad gateway from the Actions API"
+assert_contains "liveness failed-query diagnostic names the repo" "$output" \
+  "repo=kubestellar/kubestellar-mcp"
+assert_not_contains "liveness failed-query prints no count line" "$output" "run_count="
 
 echo ""
 if [ "$TESTS_FAILED" -ne 0 ]; then
