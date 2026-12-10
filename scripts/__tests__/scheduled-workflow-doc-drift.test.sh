@@ -38,7 +38,12 @@
 #      workflow half landed) and the runbook no longer documents it as not
 #      auto-alerted - the flipped form of the pre-landing open-gap pins, the
 #      same pin-then-flip pattern #1432's canary-staleness drift test used
-#      for the alert-canary replacement it tracks.
+#      for the alert-canary replacement it tracks;
+#   7. no sentence anywhere in the section (body included, not just the
+#      intro slice the cases above read) may claim a workflow that has a
+#      notify job has none, or that it has no canary watch - the
+#      pre-#1489 world that survived its own landing PR in safeguard 2's
+#      closing sentence because no case read the section body (#1546).
 
 set -euo pipefail
 
@@ -342,6 +347,70 @@ if [ -z "$bad_dead_citations" ]; then
 else
   fail "unqualified #1425/#1432 citations that read as a live tracker" \
     "#1425 was keyword-closed by PR #1426 and #1432 by PR #1445 while the actionlint workflow half was open; cite kubestellar-mcp#1484 as the live tracker, or qualify the closed-issue mention. Unqualified lines:$bad_dead_citations"
+fi
+
+# Case 7: no sentence in the SECTION (not just the intro) may claim a
+# notify-job-carrying scheduled workflow has no notify job or no canary
+# watch (#1546). Case 5's flipped pins read only the intro slice; the
+# section body carries its own coverage claims (safeguard 2's closing
+# sentence still stated the pre-#1489 world - "has no notify job and no
+# canary watch" - months after the landing PR flipped the intro and
+# safeguard 10, because that sentence uses none of the words the intro
+# pins key on). Source-driven in both directions: the workflow set and
+# each one's notify-job presence are read from the repository files, so
+# a workflow that legitimately loses its notify job flips this arm only
+# if the runbook still claims coverage. The alert-canary.yml and
+# startup-failure-patrol.yml exceptions (the watcher and the
+# self-signaling patrol) are excluded by the same notify-job source
+# read: neither carries a `notify:` job, so neither is in the covered
+# set this arm asserts documentation for. The section is newline-joined
+# before the positional match, exactly like the intro in cases 3 and 5:
+# the stale sentence this case was cut from wraps (the backticked
+# workflow name ends one line, the claim phrase starts the next), so a
+# per-line awk record can never see both halves of the sentence it must
+# judge.
+section_joined="$(printf '%s' "$section" | tr '\n' ' ')"
+misdocumented_coverage=""
+for w in $scheduled_workflows; do
+  wf_file="$WORKFLOWS_DIR/$w"
+  if ! grep -qE '^  notify:' "$wf_file"; then
+    continue
+  fi
+  # Positional, like cases 3 and 5: the workflow must be the SUBJECT of
+  # the no-notify/no-canary clause (named within ~80 characters before
+  # it), not merely mentioned elsewhere in the sentence. awk walks every
+  # occurrence of either claim phrase in the newline-joined section.
+  if printf '%s' "$section_joined" | awk -v wf="$w" '
+    {
+      claim = "has no notify job"
+      n = index($0, claim)
+      while (n > 0) {
+        head = substr($0, 1, n - 1)
+        tail = substr(head, length(head) - 80 + 1)
+        if (index(tail, "`" wf "`") > 0) { found = 1; exit }
+        $0 = substr($0, n + length(claim))
+        n = index($0, claim)
+      }
+      claim = "no canary watch"
+      n = index($0, claim)
+      while (n > 0) {
+        head = substr($0, 1, n - 1)
+        tail = substr(head, length(head) - 80 + 1)
+        if (index(tail, "`" wf "`") > 0) { found = 1; exit }
+        $0 = substr($0, n + length(claim))
+        n = index($0, claim)
+      }
+    }
+    END { exit !found }
+  '; then
+    misdocumented_coverage="$misdocumented_coverage $w"
+  fi
+done
+if [ -z "$misdocumented_coverage" ]; then
+  pass "no section sentence claims a notify-job workflow lacks its notify job or canary watch"
+else
+  fail "section body claims these notify-job workflows are unwatched:$misdocumented_coverage" \
+    "the workflow file carries a notify job and (per case 4b) a canary watch; the runbook section must not state the pre-landing coverage world anywhere, intro or body - fix the sentence or, if the coverage really was removed, flip this pin with the workflow file in the same PR"
 fi
 
 echo ""
