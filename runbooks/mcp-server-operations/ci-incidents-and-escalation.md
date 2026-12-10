@@ -1101,6 +1101,23 @@ one duplicated comment, not the record.
    `LOOKBACK_HOURS` after triage, or raise `MAX_PAGES` in the script -
    rather than reporting the newest 1000 runs as the whole burst while
    dropping the oldest half (the runs that establish burst duration).
+   `list-runs` also drops every run created before the repository
+   Actions policy that allows `pull_request_target` was created (the
+   burst cutoff, the console [#25668](https://github.com/kubestellar/console/pull/25668)
+   canonical fix this repository's shell copy ports): the earliest
+   active enabling policy's `created_at` read from
+   `repos/<owner>/<repo>/actions/policies`, falling back to the
+   `POLICY_CUTOFF` override and then the recorded activation instant
+   `2026-12-09T15:27:20Z`, so a resolved burst's pre-fix history can
+   never count as current evidence and re-file a settled issue. The
+   policies endpoint is not readable by the repository token the
+   patrol runs with (a 403 is the expected live shape), so the
+   fallback is loud on stderr, never silent. A window holding only
+   pre-policy runs reads as a clean window: the 2026-12-10 08:13 UTC
+   slot's re-filing across five sibling repositories (this one
+   commented the four 07:38Z residual runs on the open tracker, the
+   recorded continuation) was pre-policy history counted as current
+   failure, exactly the class the cutoff removes.
    The script also carries two modes the workflow now wires
    (both landed with their regression tests first, via #1494, and wired
    into the workflow by the workflows-capable lane the folded finding
