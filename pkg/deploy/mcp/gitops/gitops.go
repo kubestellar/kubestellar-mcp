@@ -9,8 +9,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"time"
 
 	upstreamgitops "github.com/kubestellar/kubestellar-mcp/pkg/gitops"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 	"github.com/kubestellar/kubestellar-mcp/pkg/multicluster"
 	nsval "github.com/kubestellar/kubestellar-mcp/pkg/security/namespace"
 	"k8s.io/client-go/rest"
@@ -146,10 +148,23 @@ func (s *Server) HandleDetectDrift(ctx context.Context, args json.RawMessage) (i
 	// DriftTypeMissing: nothing about the cluster's manifests was checked,
 	// so the state is unknown rather than missing - counting a whole
 	// cluster's failure as per-resource missing drift was the conflation
-	// kubestellar-mcp#1490 split out of the missing value.
+	// kubestellar-mcp#1490 split out of the missing value. Each failure arm
+	// also records its own mcpserver_gitops_drift_total observation via
+	// metrics.RecordGitOpsDrift (kubestellar-mcp#1548): the recording call
+	// otherwise lives inside DriftDetector.DetectDrift, which never runs on
+	// these arms, so a whole-cluster failure produced an in-band
+	// DriftTypeError entry in the tool response while the
+	// MCPServerGitOpsDriftCheckErrors alert read a clean window. One
+	// observation per failed cluster, the same count the response's entry
+	// list carries; no arm both appends a failure entry and runs the
+	// detector for the same cluster, so nothing double-counts.
 	runClusterTasks(targetClusters, func(cluster string) {
+		armStart := time.Now()
 		config, err := s.Access.GetConfig(cluster)
 		if err != nil {
+			metrics.RecordGitOpsDrift(cluster, time.Since(armStart), map[string]int{
+				string(upstreamgitops.DriftTypeError): 1,
+			})
 			mu.Lock()
 			allDrifts = append(allDrifts, upstreamgitops.DriftResult{
 				Cluster:     cluster,
@@ -162,6 +177,9 @@ func (s *Server) HandleDetectDrift(ctx context.Context, args json.RawMessage) (i
 
 		detector, err := s.NewDriftDetector(config)
 		if err != nil {
+			metrics.RecordGitOpsDrift(cluster, time.Since(armStart), map[string]int{
+				string(upstreamgitops.DriftTypeError): 1,
+			})
 			mu.Lock()
 			allDrifts = append(allDrifts, upstreamgitops.DriftResult{
 				Cluster:     cluster,
@@ -174,6 +192,9 @@ func (s *Server) HandleDetectDrift(ctx context.Context, args json.RawMessage) (i
 
 		drifts, err := detector.DetectDrift(ctx, manifests, cluster)
 		if err != nil {
+			metrics.RecordGitOpsDrift(cluster, time.Since(armStart), map[string]int{
+				string(upstreamgitops.DriftTypeError): 1,
+			})
 			mu.Lock()
 			allDrifts = append(allDrifts, upstreamgitops.DriftResult{
 				Cluster:     cluster,
@@ -272,9 +293,22 @@ func (s *Server) HandleSyncFromGit(ctx context.Context, args json.RawMessage) (i
 	summaries := make([]upstreamgitops.SyncSummary, 0, len(targetClusters))
 	var mu sync.Mutex
 
+	// Each per-cluster failure arm below records its own
+	// mcpserver_gitops_sync_total{action="failed"} observation via
+	// metrics.RecordGitOpsSync (kubestellar-mcp#1548): the recording call
+	// otherwise lives inside Syncer.Sync, which never runs on these arms,
+	// so a whole-cluster sync failure produced a Failed:1 SyncSummary in
+	// the tool response while the MCPServerHighGitOpsSyncFailureRate
+	// numerator read nothing. One observation per failed cluster, matching
+	// the response's Failed count; the arms return before Syncer.Sync can
+	// record the same cluster, so nothing double-counts.
 	runClusterTasks(targetClusters, func(cluster string) {
+		armStart := time.Now()
 		config, err := s.Access.GetConfig(cluster)
 		if err != nil {
+			metrics.RecordGitOpsSync(cluster, time.Since(armStart), map[string]int{
+				string(upstreamgitops.SyncActionFailed): 1,
+			})
 			mu.Lock()
 			summaries = append(summaries, upstreamgitops.SyncSummary{
 				Cluster: cluster,
@@ -291,6 +325,9 @@ func (s *Server) HandleSyncFromGit(ctx context.Context, args json.RawMessage) (i
 
 		syncer, err := s.NewManifestSyncer(config)
 		if err != nil {
+			metrics.RecordGitOpsSync(cluster, time.Since(armStart), map[string]int{
+				string(upstreamgitops.SyncActionFailed): 1,
+			})
 			mu.Lock()
 			summaries = append(summaries, upstreamgitops.SyncSummary{
 				Cluster: cluster,

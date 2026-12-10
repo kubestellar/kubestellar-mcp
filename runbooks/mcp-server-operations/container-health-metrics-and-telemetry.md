@@ -431,7 +431,12 @@ never calls the GitOps `Syncer` or constructs a `multicluster.Executor`.
 3. For `MCPServerHighGitOpsSyncFailureRate`: a failed sync still records
    per-resource outcomes, so check which resources failed via
    `kubectl --context <context-name> get events` on the target cluster
-   before assuming the MCP server itself is at fault.
+   before assuming the MCP server itself is at fault. A cluster whose
+   sync never started (the fan-out's `Failed to get config` /
+   `Failed to create syncer` arms) also records one `action="failed"`
+   observation since kubestellar-mcp#1548 - before that, a whole-cluster
+   failure showed only in the tool response's summary while this counter
+   read nothing for it.
 
 4. For `MCPServerHighMulticlusterOperationFailureRate`: this reflects a
    per-cluster failure within a fan-out call — other clusters in the same
@@ -473,6 +478,15 @@ regression on a cluster made every manifest read as missing drift — the
 exact condition a human reconciles by re-applying resources that already
 exist. Do not reconcile `error` results; fix the check first.
 
+Whole-cluster failures were invisible to this counter before
+kubestellar-mcp#1548: the recording call lived only inside
+`DriftDetector.DetectDrift`, which never runs when the fan-out's
+`GetConfig` or `NewDriftDetector` arms fail, so those arms produced an
+in-band `error` entry in the tool response while the alert read a clean
+window. Each arm now records its own observation (one `error` count per
+failed cluster), so the alert fires on whole-cluster failures too and the
+cluster-isolation step below can see them.
+
 ### Steps
 
 1. Enable the metrics endpoint if it is not already running for this
@@ -488,7 +502,11 @@ exist. Do not reconcile `error` results; fix the check first.
    connectivity rather than the MCP server itself. If every checked
    resource on one cluster is `error`, suspect a whole-cluster failure
    (the `Failed to get config` / `Failed to create detector` arms) rather
-   than per-resource denials.
+   than per-resource denials. A whole-cluster failure itself also produces
+   exactly one `error` observation for that cluster (kubestellar-mcp#1548):
+   a cluster with a lone error count and no per-resource entries in the
+   tool response is the `GetConfig`/`NewDriftDetector` arm, not a
+   per-resource denial.
 
 3. Identify the failing resources from the `detect_drift` tool response:
    its summary line `Check errors (state unknown, not drift): N` and each

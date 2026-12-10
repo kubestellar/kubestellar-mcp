@@ -4,7 +4,10 @@ import (
 	"context"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
+
 	upstreamgitops "github.com/kubestellar/kubestellar-mcp/pkg/gitops"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -15,7 +18,11 @@ import (
 // kubeconfig, GetConfig returns an error before any drift work happens, and
 // the handler emits a synthetic DriftResult with DriftType=Error (unknown
 // state, not missing drift - kubestellar-mcp#1490) citing "Failed to get
-// config".
+// config". Since kubestellar-mcp#1548 the arm also records that outcome in
+// mcpserver_gitops_drift_total{drift_type="error"} - the recording call
+// otherwise lives inside DriftDetector.DetectDrift, which never runs here,
+// so the MCPServerGitOpsDriftCheckErrors alert would read a clean window
+// while every named cluster fails.
 func TestHandleDetectDriftReportsGetConfigError(t *testing.T) {
 	setGitOpsTempDir(t)
 	repo := createGitRepo(t, map[string]string{
@@ -40,12 +47,23 @@ func TestHandleDetectDriftReportsGetConfigError(t *testing.T) {
 	assert.Equal(t, upstreamgitops.DriftTypeError, result.Drifts[0].DriftType)
 	require.NotEmpty(t, result.Drifts[0].Differences)
 	assert.Contains(t, result.Drifts[0].Differences[0], "Failed to get config")
+
+	// #1548: the whole-cluster failure must be metrics-visible, not just an
+	// in-band response entry. One error observation per failed cluster,
+	// matching the response's single DriftTypeError entry.
+	if got := testutil.ToFloat64(metrics.GitOpsDriftTotal.WithLabelValues("ghost", string(upstreamgitops.DriftTypeError))); got != 1 {
+		t.Errorf("mcpserver_gitops_drift_total{cluster=\"ghost\",drift_type=\"error\"} = %v, want 1 (whole-cluster GetConfig failure)", got)
+	}
 }
 
 // TestHandleSyncFromGitReportsGetConfigError is the sync-side twin of the
 // drift GetConfig-error test — verifies that handleSyncFromGit emits a
 // SyncSummary with Failed=1 and a "Failed to get config" message when
-// s.manager.GetConfig returns an error for the requested cluster.
+// s.manager.GetConfig returns an error for the requested cluster. Since
+// kubestellar-mcp#1548 the arm also records that outcome in
+// mcpserver_gitops_sync_total{action="failed"} - Syncer.Sync never runs
+// here, so the MCPServerHighGitOpsSyncFailureRate numerator would
+// otherwise read nothing while every named cluster fails.
 func TestHandleSyncFromGitReportsGetConfigError(t *testing.T) {
 	setGitOpsTempDir(t)
 	repo := createGitRepo(t, map[string]string{
@@ -70,6 +88,13 @@ func TestHandleSyncFromGitReportsGetConfigError(t *testing.T) {
 	require.Len(t, result.Summaries[0].Results, 1)
 	assert.Equal(t, upstreamgitops.SyncActionFailed, result.Summaries[0].Results[0].Action)
 	assert.Contains(t, result.Summaries[0].Results[0].Message, "Failed to get config")
+
+	// #1548: the whole-cluster sync failure must be metrics-visible, one
+	// failed observation per failed cluster, matching the summary's
+	// Failed=1.
+	if got := testutil.ToFloat64(metrics.GitOpsSyncTotal.WithLabelValues("ghost", string(upstreamgitops.SyncActionFailed))); got != 1 {
+		t.Errorf("mcpserver_gitops_sync_total{cluster=\"ghost\",action=\"failed\"} = %v, want 1 (whole-cluster GetConfig failure)", got)
+	}
 }
 
 // TestHandleDetectDriftDiscoveryPopulatesTargets covers the discovery-fallback
