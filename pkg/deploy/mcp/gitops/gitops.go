@@ -344,6 +344,9 @@ func (s *Server) HandleSyncFromGit(ctx context.Context, args json.RawMessage) (i
 
 		summary, err := syncer.Sync(ctx, manifests, cluster, opts)
 		if err != nil {
+			metrics.RecordGitOpsSync(cluster, time.Since(armStart), map[string]int{
+				string(upstreamgitops.SyncActionFailed): 1,
+			})
 			mu.Lock()
 			summaries = append(summaries, upstreamgitops.SyncSummary{
 				Cluster: cluster,
