@@ -68,6 +68,13 @@ func TestHandleDetectDriftRecordsMetricsOnDetectorError(t *testing.T) {
 		return &driftTestDetector{err: errors.New("detector exploded")}, nil
 	}
 
+	// Delta-asserted because the registry is process-global and shared
+	// across the whole test binary: sibling tests in this package already
+	// recorded error observations for "alpha" (the real-detector
+	// unreachable-server tests), so the absolute count is not 1 - the
+	// same before/after shape pkg/gitops/drift_detect_test.go uses.
+	before := testutil.ToFloat64(metrics.GitOpsDriftTotal.WithLabelValues("alpha", string(upstreamgitops.DriftTypeError)))
+
 	got, err := server.HandleDetectDrift(context.Background(), mustMarshalJSON(t, map[string]interface{}{
 		"repo":     repo,
 		"path":     "manifests",
@@ -81,8 +88,8 @@ func TestHandleDetectDriftRecordsMetricsOnDetectorError(t *testing.T) {
 	assert.Equal(t, upstreamgitops.DriftTypeError, result.Drifts[0].DriftType)
 	assert.Contains(t, result.Drifts[0].Differences[0], "Failed to detect drift")
 
-	if got := testutil.ToFloat64(metrics.GitOpsDriftTotal.WithLabelValues("alpha", string(upstreamgitops.DriftTypeError))); got != 1 {
-		t.Errorf("mcpserver_gitops_drift_total{cluster=\"alpha\",drift_type=\"error\"} = %v, want 1 (detector-error arm)", got)
+	if got := testutil.ToFloat64(metrics.GitOpsDriftTotal.WithLabelValues("alpha", string(upstreamgitops.DriftTypeError))); got != before+1 {
+		t.Errorf("mcpserver_gitops_drift_total{cluster=\"alpha\",drift_type=\"error\"} = %v, want %v (detector-error arm adds exactly one observation)", got, before+1)
 	}
 }
 
@@ -102,6 +109,9 @@ func TestHandleDetectDriftRecordsMetricsOnNewDriftDetectorError(t *testing.T) {
 		return nil, errors.New("bad rest config")
 	}
 
+	// Delta-asserted: see TestHandleDetectDriftRecordsMetricsOnDetectorError.
+	before := testutil.ToFloat64(metrics.GitOpsDriftTotal.WithLabelValues("alpha", string(upstreamgitops.DriftTypeError)))
+
 	got, err := server.HandleDetectDrift(context.Background(), mustMarshalJSON(t, map[string]interface{}{
 		"repo":     repo,
 		"path":     "manifests",
@@ -114,8 +124,8 @@ func TestHandleDetectDriftRecordsMetricsOnNewDriftDetectorError(t *testing.T) {
 	assert.Equal(t, upstreamgitops.DriftTypeError, result.Drifts[0].DriftType)
 	assert.Contains(t, result.Drifts[0].Differences[0], "Failed to create detector")
 
-	if got := testutil.ToFloat64(metrics.GitOpsDriftTotal.WithLabelValues("alpha", string(upstreamgitops.DriftTypeError))); got != 1 {
-		t.Errorf("mcpserver_gitops_drift_total{cluster=\"alpha\",drift_type=\"error\"} = %v, want 1 (NewDriftDetector-error arm)", got)
+	if got := testutil.ToFloat64(metrics.GitOpsDriftTotal.WithLabelValues("alpha", string(upstreamgitops.DriftTypeError))); got != before+1 {
+		t.Errorf("mcpserver_gitops_drift_total{cluster=\"alpha\",drift_type=\"error\"} = %v, want %v (NewDriftDetector-error arm adds exactly one observation)", got, before+1)
 	}
 }
 
@@ -169,6 +179,10 @@ func TestHandleSyncFromGitRecordsMetricsOnNewSyncerError(t *testing.T) {
 		return nil, errors.New("bad rest config")
 	}
 
+	// Delta-asserted: the registry is process-global, so sibling tests may
+	// already have recorded failed observations for "alpha".
+	before := testutil.ToFloat64(metrics.GitOpsSyncTotal.WithLabelValues("alpha", string(upstreamgitops.SyncActionFailed)))
+
 	got, err := server.HandleSyncFromGit(context.Background(), mustMarshalJSON(t, map[string]interface{}{
 		"repo":     repo,
 		"path":     "manifests",
@@ -183,8 +197,8 @@ func TestHandleSyncFromGitRecordsMetricsOnNewSyncerError(t *testing.T) {
 	assert.Equal(t, 1, result.Summaries[0].Failed)
 	assert.Contains(t, result.Summaries[0].Results[0].Message, "Failed to create syncer")
 
-	if got := testutil.ToFloat64(metrics.GitOpsSyncTotal.WithLabelValues("alpha", string(upstreamgitops.SyncActionFailed))); got != 1 {
-		t.Errorf("mcpserver_gitops_sync_total{cluster=\"alpha\",action=\"failed\"} = %v, want 1 (NewManifestSyncer-error arm)", got)
+	if got := testutil.ToFloat64(metrics.GitOpsSyncTotal.WithLabelValues("alpha", string(upstreamgitops.SyncActionFailed))); got != before+1 {
+		t.Errorf("mcpserver_gitops_sync_total{cluster=\"alpha\",action=\"failed\"} = %v, want %v (NewManifestSyncer-error arm adds exactly one observation)", got, before+1)
 	}
 }
 
@@ -204,6 +218,9 @@ func TestHandleSyncFromGitRecordsMetricsOnSyncerError(t *testing.T) {
 		return &syncTestSyncer{err: errors.New("sync exploded")}, nil
 	}
 
+	// Delta-asserted: see TestHandleSyncFromGitRecordsMetricsOnNewSyncerError.
+	before := testutil.ToFloat64(metrics.GitOpsSyncTotal.WithLabelValues("alpha", string(upstreamgitops.SyncActionFailed)))
+
 	got, err := server.HandleSyncFromGit(context.Background(), mustMarshalJSON(t, map[string]interface{}{
 		"repo":     repo,
 		"path":     "manifests",
@@ -217,8 +234,8 @@ func TestHandleSyncFromGitRecordsMetricsOnSyncerError(t *testing.T) {
 	assert.Equal(t, 1, result.Summaries[0].Failed)
 	assert.Contains(t, result.Summaries[0].Results[0].Message, "Failed to sync")
 
-	if got := testutil.ToFloat64(metrics.GitOpsSyncTotal.WithLabelValues("alpha", string(upstreamgitops.SyncActionFailed))); got != 1 {
-		t.Errorf("mcpserver_gitops_sync_total{cluster=\"alpha\",action=\"failed\"} = %v, want 1 (syncer.Sync-error arm)", got)
+	if got := testutil.ToFloat64(metrics.GitOpsSyncTotal.WithLabelValues("alpha", string(upstreamgitops.SyncActionFailed))); got != before+1 {
+		t.Errorf("mcpserver_gitops_sync_total{cluster=\"alpha\",action=\"failed\"} = %v, want %v (syncer.Sync-error arm adds exactly one observation)", got, before+1)
 	}
 }
 
