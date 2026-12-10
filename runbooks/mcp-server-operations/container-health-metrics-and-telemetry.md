@@ -436,7 +436,10 @@ never calls the GitOps `Syncer` or constructs a `multicluster.Executor`.
    `Failed to create syncer` arms) also records one `action="failed"`
    observation since kubestellar-mcp#1548 - before that, a whole-cluster
    failure showed only in the tool response's summary while this counter
-   read nothing for it.
+   read nothing for it. A name that is not in the kubeconfig records on
+   the fixed `cluster="other"` label instead (#1549's review), so the
+   counter's label set stays capped by the discovered cluster set; the
+   sync summary in the tool response carries the unrecognized name.
 
 4. For `MCPServerHighMulticlusterOperationFailureRate`: this reflects a
    per-cluster failure within a fan-out call — other clusters in the same
@@ -506,7 +509,13 @@ cluster-isolation step below can see them.
    exactly one `error` observation for that cluster (kubestellar-mcp#1548):
    a cluster with a lone error count and no per-resource entries in the
    tool response is the `GetConfig`/`NewDriftDetector` arm, not a
-   per-resource denial.
+   per-resource denial. A whole-cluster failure for a cluster name that is
+   **not** in the kubeconfig (a typo or a stale context) instead records on
+   the fixed `cluster="other"` label (#1549's review): the raw name never
+   becomes a series, so the label set stays capped by the discovered
+   cluster set, and the tool response (not the metrics) is what names the
+   unrecognized string. An `other` count with no matching response entry
+   means a caller passed a name the kubeconfig does not know.
 
 3. Identify the failing resources from the `detect_drift` tool response:
    its summary line `Check errors (state unknown, not drift): N` and each

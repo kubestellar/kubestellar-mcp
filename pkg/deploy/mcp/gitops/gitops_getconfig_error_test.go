@@ -33,6 +33,8 @@ func TestHandleDetectDriftReportsGetConfigError(t *testing.T) {
 		"alpha": "https://127.0.0.1:1",
 	})
 
+	otherBefore := testutil.ToFloat64(metrics.GitOpsDriftTotal.WithLabelValues(otherGitOpsClusterLabel, string(upstreamgitops.DriftTypeError)))
+
 	got, err := server.HandleDetectDrift(context.Background(), mustMarshalJSON(t, map[string]interface{}{
 		"repo":     repo,
 		"path":     "manifests",
@@ -50,9 +52,22 @@ func TestHandleDetectDriftReportsGetConfigError(t *testing.T) {
 
 	// #1548: the whole-cluster failure must be metrics-visible, not just an
 	// in-band response entry. One error observation per failed cluster,
-	// matching the response's single DriftTypeError entry.
-	if got := testutil.ToFloat64(metrics.GitOpsDriftTotal.WithLabelValues("ghost", string(upstreamgitops.DriftTypeError))); got != 1 {
-		t.Errorf("mcpserver_gitops_drift_total{cluster=\"ghost\",drift_type=\"error\"} = %v, want 1 (whole-cluster GetConfig failure)", got)
+	// matching the response's single DriftTypeError entry. Since #1549's
+	// review the observation's cluster label is bounded against the
+	// kubeconfig set: "ghost" is not a known context, so the observation
+	// lands on the fixed "other" label while the response entry keeps the
+	// raw name (pkg/metrics' "cluster names are capped by the discovered
+	// cluster set" invariant, which the pre-arm recording sites held
+	// automatically because they ran only after GetConfig resolved the
+	// name). Delta-asserted on "other": the registry is process-global and
+	// the bounding tests in gitops_cluster_label_bounding_test.go also
+	// record "other" observations (the same shared-registry shape commit
+	// 498856a's delta fix established).
+	if got := testutil.ToFloat64(metrics.GitOpsDriftTotal.WithLabelValues("ghost", string(upstreamgitops.DriftTypeError))); got != 0 {
+		t.Errorf("mcpserver_gitops_drift_total{cluster=\"ghost\",drift_type=\"error\"} = %v, want 0 (unknown cluster name must not mint a series)", got)
+	}
+	if got := testutil.ToFloat64(metrics.GitOpsDriftTotal.WithLabelValues(otherGitOpsClusterLabel, string(upstreamgitops.DriftTypeError))); got != otherBefore+1 {
+		t.Errorf("mcpserver_gitops_drift_total{cluster=%q,drift_type=\"error\"} = %v, want %v (whole-cluster GetConfig failure, bounded label)", otherGitOpsClusterLabel, got, otherBefore+1)
 	}
 }
 
@@ -73,6 +88,8 @@ func TestHandleSyncFromGitReportsGetConfigError(t *testing.T) {
 		"alpha": "https://127.0.0.1:1",
 	})
 
+	otherBefore := testutil.ToFloat64(metrics.GitOpsSyncTotal.WithLabelValues(otherGitOpsClusterLabel, string(upstreamgitops.SyncActionFailed)))
+
 	got, err := server.HandleSyncFromGit(context.Background(), mustMarshalJSON(t, map[string]interface{}{
 		"repo":     repo,
 		"path":     "manifests",
@@ -91,9 +108,15 @@ func TestHandleSyncFromGitReportsGetConfigError(t *testing.T) {
 
 	// #1548: the whole-cluster sync failure must be metrics-visible, one
 	// failed observation per failed cluster, matching the summary's
-	// Failed=1.
-	if got := testutil.ToFloat64(metrics.GitOpsSyncTotal.WithLabelValues("ghost", string(upstreamgitops.SyncActionFailed))); got != 1 {
-		t.Errorf("mcpserver_gitops_sync_total{cluster=\"ghost\",action=\"failed\"} = %v, want 1 (whole-cluster GetConfig failure)", got)
+	// Failed=1. Since #1549's review the cluster label is bounded: "ghost"
+	// is not a known context, so the observation lands on the fixed
+	// "other" label while the summary keeps the raw name. Delta-asserted
+	// on "other" (shared registry; see the drift twin above).
+	if got := testutil.ToFloat64(metrics.GitOpsSyncTotal.WithLabelValues("ghost", string(upstreamgitops.SyncActionFailed))); got != 0 {
+		t.Errorf("mcpserver_gitops_sync_total{cluster=\"ghost\",action=\"failed\"} = %v, want 0 (unknown cluster name must not mint a series)", got)
+	}
+	if got := testutil.ToFloat64(metrics.GitOpsSyncTotal.WithLabelValues(otherGitOpsClusterLabel, string(upstreamgitops.SyncActionFailed))); got != otherBefore+1 {
+		t.Errorf("mcpserver_gitops_sync_total{cluster=%q,action=\"failed\"} = %v, want %v (whole-cluster GetConfig failure, bounded label)", otherGitOpsClusterLabel, got, otherBefore+1)
 	}
 }
 
