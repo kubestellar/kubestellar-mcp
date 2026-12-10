@@ -403,15 +403,17 @@ Multi-cluster Kubernetes diagnostics, RBAC analysis, and security checks.
 
 | Command | Description |
 |---------|-------------|
-| `/k8s-health` | Check health of all clusters |
-| `/k8s-issues` | Find pod and deployment issues |
-| `/k8s-security` | Check for security misconfigurations |
-| `/k8s-rbac` | Analyze RBAC permissions |
-| `/k8s-analyze` | Comprehensive namespace analysis |
-| `/k8s-audit-kubeconfig` | Audit kubeconfig clusters |
-| `/k8s-ownership` | Manage ownership tracking with OPA Gatekeeper |
-| `/k8s-upgrade-check` | Check for available upgrades (cluster, OLM, Helm) |
-| `/k8s-upgrade` | Guided cluster upgrade with safety checks |
+| [`/k8s-health`](../commands/k8s-health.md) | Check health of all clusters |
+| [`/k8s-issues`](../commands/k8s-issues.md) | Find pod and deployment issues |
+| [`/k8s-security`](../commands/k8s-security.md) | Check for security misconfigurations |
+| [`/k8s-rbac`](../commands/k8s-rbac.md) | Analyze RBAC permissions |
+| [`/k8s-analyze`](../commands/k8s-analyze.md) | Comprehensive namespace analysis |
+| [`/k8s-audit-kubeconfig`](../commands/k8s-audit-kubeconfig.md) | Audit kubeconfig clusters |
+| [`/k8s-ownership`](../commands/k8s-ownership.md) | Manage ownership tracking with OPA Gatekeeper |
+| [`/k8s-upgrade-check`](../commands/k8s-upgrade-check.md) | Check for available upgrades (cluster, OLM, Helm) |
+| [`/k8s-upgrade`](../commands/k8s-upgrade.md) | Guided cluster upgrade with safety checks |
+
+Each command has a full reference in [`commands/`](../commands/README.md) (usage, examples, and the MCP tools it calls); start from [`commands/TEMPLATE.md`](../commands/TEMPLATE.md) when adding a new one.
 
 ---
 
@@ -488,17 +490,19 @@ App-centric multi-cluster deployment and operations.
 
 | Command | Description |
 |---------|-------------|
-| `/app-status` | Show status of an app across all clusters |
-| `/app-logs` | Get aggregated logs from an app |
-| `/deploy` | Deploy or update an app |
-| `/gitops-sync` | Sync clusters from git |
-| `/gitops-drift` | Check for drift from git |
-| `/delete` | Delete Kubernetes resources from clusters |
-| `/helm-install` | Install or upgrade a Helm chart to multiple clusters |
-| `/helm-rollback` | Rollback a Helm release to a previous revision |
-| `/helm-uninstall` | Uninstall a Helm release from clusters |
-| `/kustomize` | Apply kustomize configurations to multiple clusters |
-| `/label` | Add or remove labels from resources across clusters |
+| [`/app-status`](../commands/app-status.md) | Show status of an app across all clusters |
+| [`/app-logs`](../commands/app-logs.md) | Get aggregated logs from an app |
+| [`/deploy`](../commands/deploy.md) | Deploy or update an app |
+| [`/gitops-sync`](../commands/gitops-sync.md) | Sync clusters from git |
+| [`/gitops-drift`](../commands/gitops-drift.md) | Check for drift from git |
+| [`/delete`](../commands/delete.md) | Delete Kubernetes resources from clusters |
+| [`/helm-install`](../commands/helm-install.md) | Install or upgrade a Helm chart to multiple clusters |
+| [`/helm-rollback`](../commands/helm-rollback.md) | Rollback a Helm release to a previous revision |
+| [`/helm-uninstall`](../commands/helm-uninstall.md) | Uninstall a Helm release from clusters |
+| [`/kustomize`](../commands/kustomize.md) | Apply kustomize configurations to multiple clusters |
+| [`/label`](../commands/label.md) | Add or remove labels from resources across clusters |
+
+Each command has a full reference in [`commands/`](../commands/README.md) (usage, examples, and the MCP tools it calls); start from [`commands/TEMPLATE.md`](../commands/TEMPLATE.md) when adding a new one.
 
 ### Example Workflows
 
