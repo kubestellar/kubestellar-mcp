@@ -176,3 +176,54 @@ func TestHandleDetectDriftKnownClusterLabelPassesThrough(t *testing.T) {
 		t.Errorf("mcpserver_gitops_drift_total{cluster=\"alpha\",drift_type=\"error\"} = %v, want %v (known context passes through the bounding)", got, before+1)
 	}
 }
+
+// TestKnownGitOpsClustersEmptyKubeconfigBoundsToOther pins the empty-set
+// arm of knownGitOpsClusters: a kubeconfig with no valid contexts makes
+// discovery return an empty slice, and the conservative fallback is nil
+// (every label bucketed to otherGitOpsClusterLabel) rather than an empty
+// non-nil set, which would pass every known[cluster] lookup as false and
+// behave identically - but the nil shape is what the handler comments
+// promise, and the bucketing below proves the end-to-end consequence on
+// the drift fan-out: a caller-named cluster records on "other".
+func TestKnownGitOpsClustersEmptyKubeconfigBoundsToOther(t *testing.T) {
+	server := newTestServer(t, map[string]string{})
+	if known := server.knownGitOpsClusters(); known != nil {
+		t.Errorf("knownGitOpsClusters() over an empty kubeconfig = %v, want nil (the conservative fallback: no cluster is known, so every label buckets to other)", known)
+	}
+}
+
+// TestHandleDetectDriftEmptyKubeconfigBucketsCallerSuppliedName drives the
+// drift fan-out against an empty kubeconfig with a caller-supplied cluster
+// name: discovery yields no known set, so the GetConfig-error arm's
+// observation must land on the bounded "other" label, never on the raw
+// name - the full-chain pin for the nil-set fallback the empty-kubeconfig
+// arm above returns (the same shape the nil-Access test holds for the
+// other way the set can be nil).
+func TestHandleDetectDriftEmptyKubeconfigBucketsCallerSuppliedName(t *testing.T) {
+	setGitOpsTempDir(t)
+	repo := createGitRepo(t, map[string]string{
+		"manifests/app.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: demo\n",
+	})
+	server := newTestServer(t, map[string]string{})
+
+	before := testutil.ToFloat64(metrics.GitOpsDriftTotal.WithLabelValues(otherGitOpsClusterLabel, string(upstreamgitops.DriftTypeError)))
+
+	got, err := server.HandleDetectDrift(context.Background(), mustMarshalJSON(t, map[string]interface{}{
+		"repo":     repo,
+		"path":     "manifests",
+		"clusters": []string{"ghost"},
+	}))
+	require.NoError(t, err)
+
+	// The in-band response keeps the raw name (#1490 contract).
+	result := got.(*DriftResult)
+	require.Len(t, result.Drifts, 1)
+	assert.Equal(t, "ghost", result.Drifts[0].Cluster)
+
+	if got := testutil.ToFloat64(metrics.GitOpsDriftTotal.WithLabelValues("ghost", string(upstreamgitops.DriftTypeError))); got != 0 {
+		t.Errorf("mcpserver_gitops_drift_total{cluster=\"ghost\",drift_type=\"error\"} = %v, want 0 (no known set: the raw name must not mint a series)", got)
+	}
+	if got := testutil.ToFloat64(metrics.GitOpsDriftTotal.WithLabelValues(otherGitOpsClusterLabel, string(upstreamgitops.DriftTypeError))); got != before+1 {
+		t.Errorf("mcpserver_gitops_drift_total{cluster=%q,drift_type=\"error\"} = %v, want %v (nil known set buckets the caller-supplied name)", otherGitOpsClusterLabel, got, before+1)
+	}
+}
