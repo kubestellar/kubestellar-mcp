@@ -726,6 +726,48 @@ else
     "a responder reading a red audit must know the timeline needs a by-hand walk; flip the runbook sentence and this pin in the same PR"
 fi
 
+# Case 24: the per-close-event contract (#1533, the console-kb #4131
+# port). The audit judges every close a tracker's event history
+# carries, not only the finally-closed state, and discovers trackers
+# in BOTH listing states - a collateral-closed tracker that a lane
+# reopens returns to state=open and vanishes from a closed-only walk,
+# taking its past closes with it. The pins hold the four halves
+# together: the open-listing walk, the events read, the per-close
+# verdict loop keyed on the events walk, and the runbook sentence
+# that records the widened audit - so the widening cannot silently
+# un-land the way #1520's refusal once did (a comment block claiming
+# behavior the code did not implement).
+if grep -q 'walk_state closed' -- "$PATROL_SCRIPT" && grep -q 'walk_state open' -- "$PATROL_SCRIPT"; then
+  pass "the audit walks an open-state listing beside the closed one"
+else
+  fail "the audit lost its open-state listing walk" \
+    "a reopened tracker carries its past closes in the events endpoint only; restore the second listing walk (#1533) or flip the runbook and these pins in the same PR"
+fi
+if grep -q 'issues/${tracker_number}/events?per_page=${EVENTS_PAGE_SIZE}' -- "$PATROL_SCRIPT"; then
+  pass "the audit reads each tracker's close-event history"
+else
+  fail "the audit lost its close-event history read" \
+    "the events endpoint is the only read that carries a tracker's PAST closes; restore it (#1533) or flip the runbook and these pins in the same PR"
+fi
+if grep -q 'EVENTS_PAGE_CAP=20' -- "$PATROL_SCRIPT"; then
+  pass "the audit carries the EVENTS_PAGE_CAP constant"
+else
+  fail "the audit lost its EVENTS_PAGE_CAP constant" \
+    "the events read and its loud cap must compare against one number; a loose per_page in the URL can drift from the refusal (#1533)"
+fi
+if grep -q '"trackers":%s,"closes":%s,"violations":%s' -- "$PATROL_SCRIPT"; then
+  pass "the audit's summary record counts trackers and closes separately"
+else
+  fail "the audit's summary record lost its closes field" \
+    "the closes field keeps 'N trackers, M closes' distinguishable from 'N trackers, N closes' - the under-judging #1533 fixed read as complete (#1533)"
+fi
+if grep -q 'judges \*\*every close a tracker.s history carries, one verdict per close' "$RUNBOOK"; then
+  pass "the runbook records the per-close-event contract"
+else
+  fail "the runbook no longer records the per-close-event contract" \
+    "a responder reading the audit's per-close verdicts must know a reopened tracker's past closes are judged; flip the runbook sentence and this pin in the same PR"
+fi
+
 echo ""
 if [ "$TESTS_FAILED" -ne 0 ]; then
   echo "✗ $TESTS_FAILED of $TESTS_RUN drift checks failed"
