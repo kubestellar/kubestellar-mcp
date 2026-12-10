@@ -76,6 +76,37 @@
 #     patrol-canary-run-count #4136); this repository keeps the bash
 #     one-file convention, so the mode lives here beside the patrol
 #     family it observes.
+#   startup_failure_patrol.sh stuck-queued-count
+#     The stuck-run observer (#1551, the run-that-never-starts class):
+#     counts the repository's workflow runs that are STILL `queued`
+#     older than a threshold. No existing detector can see this class -
+#     alert-canary reads the newest scheduled run's `notify` job
+#     conclusion, list-runs queries runs that CONCLUDED
+#     `startup_failure`, patrol-liveness-count counts the patrol's own
+#     runs, and every notify job fires on a failure conclusion - a run
+#     that never starts has no conclusion, no jobs and no events, so it
+#     sits invisible in the Actions tab forever while a PR-gating
+#     workflow stuck this way would block its merge with a pending
+#     check no gate can red. The live instance: Label Helper run
+#     47900771092, created 2026-12-07T19:29:27Z, still `queued` with
+#     zero jobs days later (the only non-completed run in this
+#     repository's history). This mode queries
+#     `repos/<repo>/actions/runs?status=queued&created=*..<before>`
+#     (the server-side window excludes legitimately-queued young runs:
+#     this repository's queue latency is ~0s, `run_started_at ==
+#     created_at` on every recent run, so `STUCK_THRESHOLD_HOURS`
+#     defaults to 6, far above any legitimate delay) and prints one
+#     `run_count=<N>` line, where N is the API's server-computed
+#     `total_count` (the #1515 exact-total mechanism, `per_page=1`).
+#     gh's stderr is kept out of that line the same way
+#     patrol-liveness-count keeps it (captured to a scratch file,
+#     passed back to stderr on success). Exit contract: 0 on a
+#     successful query whether the count is zero or non-zero (a
+#     non-zero count is the detected state; the alarm branch belongs
+#     to the caller), exit 1 on a failed or unparsable query or a
+#     non-numeric STUCK_THRESHOLD_HOURS so a dead query can never read
+#     as a clean window - the same dead-query-reds-the-detector
+#     polarity every patrol mode carries.
 #   startup_failure_patrol.sh patrol-summary
 #     Emits the single-line, machine-readable outcome record for the
 #     patrol run itself: `PATROL_SUMMARY:
@@ -123,7 +154,8 @@
 # Required env vars:
 #   REPOSITORY        - e.g. "kubestellar/kubestellar-mcp" (list-runs,
 #                       patrol-body, clean-window-body, patrol-summary,
-#                       audit-tracker-closes, patrol-liveness-count)
+#                       audit-tracker-closes, patrol-liveness-count,
+#                       stuck-queued-count)
 #   PATROL_STATUS     - patrol-summary only: "pass" (query succeeded,
 #                       zero in-window runs - a clean window), "burst"
 #                       (query succeeded, one or more runs), or
@@ -146,6 +178,14 @@
 #                       the same false-all-clear reason: a broken
 #                       window computation must not read as a clean
 #                       window.
+#   STUCK_THRESHOLD_HOURS - stuck-queued-count only: how old a run
+#                       still in `queued` must be before it counts as
+#                       stuck (default 6; this repository's queue
+#                       latency is ~0s, so 6h is far above any
+#                       legitimate delay while still catching a
+#                       same-day zombie). A non-numeric value fails
+#                       loudly exactly like LOOKBACK_HOURS, for the
+#                       same false-all-clear reason.
 #   GH                - override the gh binary (used by tests)
 #   NOW               - override the timestamp line (used by tests)
 #   PATROL_RUN_URL    - link to the patrol run itself, appended to the
@@ -173,6 +213,11 @@
 # count is zero or non-zero (a zero count is the detected state, the
 # alarm branch belongs to the caller), 1 on a failed or unparsable query
 # or a non-numeric LIVENESS_WINDOW_HOURS, so a dead query can never read
+# as a clean window.
+# stuck-queued-count exit status: 0 on a successful query whether the
+# count is zero or non-zero (a non-zero count is the detected state, the
+# alarm branch belongs to the caller), 1 on a failed or unparsable query
+# or a non-numeric STUCK_THRESHOLD_HOURS, so a dead query can never read
 # as a clean window.
 # audit-tracker-closes exit status: 0 on a successful audit (clean or
 # with historical violations - both are recorded facts), 1 on a failed
@@ -522,6 +567,71 @@ EOF2
     esac
     printf 'run_count=%s\n' "$liveness_runs"
     ;;
+  stuck-queued-count)
+    # The stuck-run observer (#1551, the run-that-never-starts class):
+    # counts the repository's workflow runs that are STILL `queued`
+    # older than STUCK_THRESHOLD_HOURS. No existing detector can see
+    # this class - the canary reads scheduled runs' notify-job
+    # conclusions, list-runs reads runs that CONCLUDED
+    # `startup_failure`, patrol-liveness-count counts the patrol's own
+    # runs, and every notify job fires on a failure conclusion - a run
+    # that never starts has no conclusion, no jobs and no events. The
+    # live instance: Label Helper run 47900771092, created
+    # 2026-12-07T19:29:27Z, still `queued` with zero jobs days later.
+    # The threshold window is stated once, server-side, in the
+    # `created=*..<before>` parameter (the same single-source-of-truth
+    # shape list-runs and patrol-liveness-count use), so a young run
+    # legitimately waiting in queue is excluded by the API, not by a
+    # client-side filter that could drift from the query.
+    require REPOSITORY
+    # A non-numeric STUCK_THRESHOLD_HOURS would make `date -u -d` fail
+    # silently, the API would answer the empty window with
+    # total_count: 0, and the mode would report a clean queue it never
+    # checked - the exact false all-clear the exit-1 contract exists to
+    # prevent (the LOOKBACK_HOURS guard above, applied here, the same
+    # way patrol-liveness-count applies it to LIVENESS_WINDOW_HOURS).
+    stuck_threshold_hours="${STUCK_THRESHOLD_HOURS:-6}"
+    case "$stuck_threshold_hours" in
+      ''|*[!0-9]*)
+        echo "startup_failure_patrol.sh: STUCK_THRESHOLD_HOURS must be a positive integer (got '${stuck_threshold_hours}')" >&2
+        exit 1
+        ;;
+    esac
+    gh_bin="${GH:-gh}"
+    stuck_before="$(date -u -d "${stuck_threshold_hours} hours ago" '+%Y-%m-%dT%H:%M:%SZ')"
+    # A failed query is fatal: a dead query must never read as a clean
+    # queue. gh's stderr goes to a scratch file, NOT into the captured
+    # count, for the same reason patrol-liveness-count documents above:
+    # gh can exit 0 while warning on stderr, and merging the streams
+    # made the landed sibling mode's captured value multi-line (the
+    # #1538 review finding, homebrew-tap's patrol-canary-run-count
+    # false-alarm). The scratch file also keeps the failure diagnostic
+    # exact: it shows gh's own error text.
+    gh_stderr="$(mktemp)"
+    trap 'rm -f "$gh_stderr"' EXIT
+    if ! stuck_runs="$("$gh_bin" api \
+      "repos/${REPOSITORY}/actions/runs?status=queued&created=*..${stuck_before}&per_page=1" \
+      --jq '.total_count' 2>"$gh_stderr")"; then
+      echo "startup_failure_patrol.sh: stuck-queued-count: gh api failed for repo=${REPOSITORY} status=queued window=*..${stuck_before}: $(cat "$gh_stderr")" >&2
+      exit 1
+    fi
+    # gh warned but succeeded: keep the warning visible in the job log
+    # while the stdout contract stays one clean line.
+    if [ -s "$gh_stderr" ]; then
+      cat "$gh_stderr" >&2
+    fi
+    # An unparsable response must not print as a count: total_count is
+    # a JSON number, so anything non-numeric is a corrupt or
+    # stub-drifted response and fails loudly rather than reading as a
+    # clean queue.
+    case "$stuck_runs" in
+      ''|*[!0-9]*)
+        echo "startup_failure_patrol.sh: stuck-queued-count: unparsable total_count for repo=${REPOSITORY} status=queued (got '${stuck_runs}')" >&2
+        exit 1
+        ;;
+    esac
+    printf 'run_count=%s\n' "$stuck_runs"
+    ;;
   audit-tracker-closes)
     # The post-hoc close-event observer for the tracker-state contract
     # (the console-kb spec 9 port, #1502's reopen ask): a closed
@@ -870,7 +980,7 @@ EOF5
     fi
     ;;
   *)
-    echo "startup_failure_patrol.sh: unknown mode '$mode' (expected list-runs|patrol-body|clean-window-body|patrol-summary|patrol-liveness-count|audit-tracker-closes|select-tracker)" >&2
+    echo "startup_failure_patrol.sh: unknown mode '$mode' (expected list-runs|patrol-body|clean-window-body|patrol-summary|patrol-liveness-count|stuck-queued-count|audit-tracker-closes|select-tracker)" >&2
     exit 1
     ;;
 esac
