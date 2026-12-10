@@ -101,6 +101,21 @@ if [ -n "$PACKAGE_THRESHOLD_FILE" ] && [ ! -f "$PACKAGE_THRESHOLD_FILE" ]; then
   exit 1
 fi
 
+# A package listed twice keeps only the state a reader happens to see first:
+# a stricter later floor is silently skipped and a later "-" sentinel silently
+# deletes a real floor, while both the ratchet (two independent rows) and the
+# completeness gate (sort -u) stay green. Fail before the per-package loop
+# instead. See kubestellar-mcp#1531.
+if [ -n "$PACKAGE_THRESHOLD_FILE" ]; then
+  DUPLICATE_KEYS=$(awk '/^[[:space:]]*($|#)/ { next } { print $1 }' "$PACKAGE_THRESHOLD_FILE" | sort | uniq -d)
+  if [ -n "$DUPLICATE_KEYS" ]; then
+    for duplicate_key in $DUPLICATE_KEYS; do
+      echo "::error::Duplicate package threshold entry for ${duplicate_key} in ${PACKAGE_THRESHOLD_FILE}: only the first entry is enforced. Keep exactly one line per package." >&2
+    done
+    exit 1
+  fi
+fi
+
 TOTAL_COVERAGE=$(coverage_from_profile)
 TOTAL_REQUIRED=$(tr -d '[:space:]' < "$TOTAL_THRESHOLD_FILE")
 

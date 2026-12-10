@@ -48,38 +48,20 @@ jobs:
       - name: Run tests
         run: go test -v -race -coverprofile=coverage.out ./...
 
-      - name: Check coverage threshold
-        run: |
-          THRESHOLD=$(cat .github/go-coverage-ratchet.txt)
-          COVERAGE=$(go tool cover -func=coverage.out | grep total | awk '{print substr($3, 1, length($3)-1)}')
-          echo "Total coverage: ${COVERAGE}%  (ratchet: ${THRESHOLD}%)"
-
-          STATUS="pass"
-          if awk -v c="$COVERAGE" -v t="$THRESHOLD" 'BEGIN { exit !(c + 0 < t + 0) }'; then
-            STATUS="fail"
-          fi
-
-          {
-            echo "## Coverage report"
-            echo ""
-            echo "| Metric | Value |"
-            echo "| --- | --- |"
-            echo "| Total coverage | ${COVERAGE}% |"
-            echo "| Ratchet threshold | ${THRESHOLD}% |"
-            echo "| Status | ${STATUS} |"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          if [ "$STATUS" = "fail" ]; then
-            echo "::error::Coverage ${COVERAGE}% is below ratchet threshold ${THRESHOLD}%"
-            echo "::error::Update .github/go-coverage-ratchet.txt if coverage legitimately decreased."
-            exit 1
-          fi
-          # Auto-update ratchet if coverage improved
-          if awk -v c="$COVERAGE" -v t="$THRESHOLD" 'BEGIN { exit !(c + 0 > t + 0) }'; then
-            echo "Coverage improved to ${COVERAGE}% — update .github/go-coverage-ratchet.txt to lock in gains"
-          fi
-
-      - name: Check per-package coverage ratchet
+      - name: Check coverage ratchet (total and per-package)
+        # Single gate for the total AND per-package floors, and the single
+        # source of the total-coverage number. This step replaced an inline
+        # `go tool cover -func` total computed alongside the enforcing
+        # scripts/check-go-coverage-ratchet.sh: the two arithmetics
+        # disagreed on the same coverage.out (the inline step printed
+        # 98.9% while the enforcing script's awk printed 98.8%, every run
+        # since #1495), so the inline step's "lock in gains" notice named
+        # a floor that fails the enforcing step - following its advice
+        # broke the build (PR #1529's first revision). The enforcing script
+        # already enforces the total floor, prints the improvement
+        # ::notice:: for total and per-package, and appends the markdown
+        # report to $GITHUB_STEP_SUMMARY, so the inline duplicate is gone
+        # and the workflow carries one coverage number.
         run: |
           chmod +x scripts/check-go-coverage-ratchet.sh
           ./scripts/check-go-coverage-ratchet.sh \
