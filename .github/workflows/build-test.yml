@@ -113,6 +113,23 @@ jobs:
         # instead of on a live workflow run.
         run: ./scripts/run_shell_tests.sh
 
+      - name: Check inline workflow-logic copies for drift
+        # Gate for #1543 (the accepted console-marketplace#1245 class,
+        # warning-only per the console-marketplace#1200 owner-ruling
+        # shape): the same shell/jq block pasted inline at multiple
+        # .github/workflows/*.yml sites must not drift between its
+        # copies. Its founding instance here was the search-then-select
+        # dedup block pasted at four alerting sites, now rewired to the
+        # tested select-tracker mode of
+        # scripts/startup_failure_patrol.sh; this step is the signal
+        # binding any future paste. The behavior suite runs beside the
+        # gate (a python3 unittest file, so run_shell_tests.sh - which
+        # discovers only *.test.sh - does not pick it up; wired here by
+        # name the same way console's pre-merge-gate runs its port).
+        run: |
+          python3 scripts/__tests__/check-workflow-inline-drift.test.py
+          python3 scripts/check_workflow_inline_drift.py
+
       - name: Upload coverage
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:

@@ -64,6 +64,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
+          SEARCH_TITLE: "Workflow failure: pull_request_target startup_failure burst"
         run: |
           set -euo pipefail
           COUNT=$(scripts/startup_failure_patrol.sh patrol-liveness-count)
@@ -74,11 +75,16 @@ jobs:
           fi
           # Dedup onto the patrol's own tracker line: the same title the
           # patrol workflow's burst issue uses, so a dead patrol and a
-          # detected burst share one open tracker instead of two.
+          # detected burst share one open tracker instead of two. The
+          # selection is the script's select-tracker mode (#1543, the
+          # accepted console-marketplace#1245 class): this leg and the
+          # three other alerting sites pasted the same search-then-
+          # reduce block inline, so it lives once in the tested mode.
+          # The mode's default label is workflow-failure, the same
+          # label the else-branch below creates, so no LABEL override
+          # is needed here.
           TITLE="Workflow failure: pull_request_target startup_failure burst"
-          EXISTING=$(gh issue list --repo "$REPOSITORY" --state open \
-            --search "in:title \"$TITLE\"" --json number,title \
-            | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .number' | head -n1)
+          EXISTING="$(bash scripts/startup_failure_patrol.sh select-tracker)"
           BODY="No run of \`startup-failure-patrol.yml\` in the last 24h, so the \`pull_request_target\` \`startup_failure\` burst class is unwatched - the patrol is the only detector for it. It may be disabled (GitHub's 60-day scheduled-workflow inactivity auto-disable, a dropped or renamed \`schedule:\` block, or a manual disable in the Actions UI); a patrol run that merely fails reds its own job, but a patrol that never runs produces zero signal, which is exactly what this canary leg exists to catch. Check https://github.com/$REPOSITORY/actions/workflows/startup-failure-patrol.yml and see runbooks/mcp-server-operations/ci-incidents-and-escalation.md (Detecting a Failed Scheduled Workflow, the startup-failure-patrol paragraph). Canary run: https://github.com/$REPOSITORY/actions/runs/$GITHUB_RUN_ID."
           if [ -n "$EXISTING" ]; then
             gh issue comment "$EXISTING" --repo "$REPOSITORY" --body "$BODY"
@@ -95,6 +101,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
+          # select-tracker's label filter for this step's two dedup
+          # legs (#1543): the canary's notify-failure and staleness
+          # trackers filter by the alert-canary label, not the mode's
+          # workflow-failure default.
+          LABEL: alert-canary
         run: |
           set -euo pipefail
           # Expected hours between scheduled runs of each watched workflow,
@@ -174,9 +185,16 @@ jobs:
           if [ -n "$FAILED" ]; then
             TITLE="Alert canary: notify job failing on$FAILED"
             BODY="The \`notify\` job itself (not the build/release job it watches) failed on the most recent scheduled run of:$FAILED. This means the scheduled-run failure alert for that workflow may no longer fire. See runbooks/mcp-server-operations/ci-incidents-and-escalation.md \"Detecting a Failed Scheduled Workflow\" and check the notify job's logs at https://github.com/$REPOSITORY/actions/runs/$GITHUB_RUN_ID."
-            EXISTING=$(gh issue list --repo "$REPOSITORY" --state open \
-              --label alert-canary --json number,title \
-              | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .number' | head -n1)
+            # The dedup selection is the script's select-tracker mode
+            # (#1543, the accepted console-marketplace#1245 class):
+            # the two label-filtered variants of the same pasted
+            # search-then-reduce block live once in the tested mode.
+            # This leg and the staleness leg filter by the
+            # alert-canary label (the step's LABEL env), and the
+            # title is dynamic (it interpolates $FAILED), so
+            # SEARCH_TITLE is exported at call time.
+            export SEARCH_TITLE="$TITLE"
+            EXISTING="$(bash scripts/startup_failure_patrol.sh select-tracker)"
             if [ -n "$EXISTING" ]; then
               gh issue comment "$EXISTING" --repo "$REPOSITORY" --body "$BODY"
             else
@@ -190,12 +208,14 @@ jobs:
           fi
           # Staleness-only path: same dedup + label, distinct title so a
           # notify-failure issue and a staleness issue for the same
-          # workflow can coexist without one dedup-ing the other.
+          # workflow can coexist without one dedup-ing the other. Same
+          # select-tracker mode as the notify-failure leg above
+          # (#1543); the distinct title is the SEARCH_TITLE, the
+          # shared label is the LABEL override.
           TITLE="Alert canary: scheduled run overdue for$STALE"
           BODY="The newest scheduled run of:$STALE is older than that workflow's expected cron period plus a 36h grace window. The workflow may have been disabled (Actions UI, or GitHub's 60-day scheduled-workflow inactivity auto-disable) or lost its \`schedule\` trigger, so its \`notify\` job - and the scheduled-run-failure alert it carries - may never fire again. The notify-job conclusion of the last run stays \`success\` forever, which is exactly why the conclusion-only check could not catch this. See runbooks/mcp-server-operations/ci-incidents-and-escalation.md \"Detecting a Failed Scheduled Workflow\" (item 8, staleness leg) and check the workflow's state and trigger list under https://github.com/$REPOSITORY/actions/workflows/. Canary run: https://github.com/$REPOSITORY/actions/runs/$GITHUB_RUN_ID."
-          EXISTING=$(gh issue list --repo "$REPOSITORY" --state open \
-            --label alert-canary --json number,title \
-            | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .number' | head -n1)
+          export SEARCH_TITLE="$TITLE"
+          EXISTING="$(bash scripts/startup_failure_patrol.sh select-tracker)"
           if [ -n "$EXISTING" ]; then
             gh issue comment "$EXISTING" --repo "$REPOSITORY" --body "$BODY"
           else
