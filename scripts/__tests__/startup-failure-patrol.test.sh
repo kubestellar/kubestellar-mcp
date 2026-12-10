@@ -135,7 +135,18 @@
 #    43. missing REPOSITORY exits 1 with the required-env-var message;
 #    44. LIVENESS_WINDOW_HOURS overrides the default window in the query
 #        (the caller can widen or narrow the window without editing the
-#        script).
+#        script);
+#    45. (the #1538 review) a gh that succeeds while WARNING on stderr
+#        keeps the single-line stdout contract: the count line stays
+#        exactly one line and the warning passes through to stderr -
+#        a capture that merged the streams read the multi-line value
+#        as an unparsable total and reded the canary for a healthy
+#        patrol (the landed sibling mode's documented false-alarm
+#        shape, homebrew-tap patrol-canary-run-count);
+#    46. (the #1538 review) a failed query's diagnostic carries gh's
+#        own stderr error text, so the failure message names the cause
+#        and not only the endpoint (stderr is captured to a scratch
+#        file, never into the count variable).
 #   error contract:
 #    12. unknown or missing mode exits 1 with the expected message
 #        (the message names all five modes).
@@ -1287,6 +1298,91 @@ code=$?
 assert_exit_code "liveness missing-env exit" 1 "$code"
 assert_contains "liveness missing-env message" "$output" \
   "missing required env var REPOSITORY"
+
+# --- 45. a gh that succeeds while warning on stderr keeps the
+# single-line stdout contract (#1538 review finding): gh can exit 0
+# and still write to stderr (rate-limit notices, deprecation
+# warnings), and the landed sibling mode (homebrew-tap's
+# patrol-canary-run-count) documents exactly this capture merging a
+# healthy patrol's count into a multi-line value that the numeric
+# guard read as unparsable - reding the canary for a patrol that is
+# alive. The stub prints a warning to stderr and the count to stdout,
+# both on a successful exit, which no earlier stub in this block
+# exercises (every current stub is silent on stderr).
+stub_liveness_warn="$work_dir/stub_liveness_warn"
+mkdir -p "$stub_liveness_warn"
+cat > "$stub_liveness_warn/gh" <<STUB
+#!/bin/bash
+printf '%s\n' "\$*" > "$stub_liveness_warn/gh.argv"
+if [ "\$1" != "api" ]; then
+  echo "unexpected gh invocation: \$*" >&2
+  exit 99
+fi
+echo "gh: warning: rate limit approaching" >&2
+printf '%s' "3"
+exit 0
+STUB
+chmod +x "$stub_liveness_warn/gh"
+output=$(GH="$stub_liveness_warn/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" patrol-liveness-count 2>&1)
+code=$?
+assert_exit_code "liveness warn-on-stderr exit" 0 "$code"
+assert_contains "liveness warn-on-stderr count line" "$output" "run_count=3"
+assert_contains "liveness warn-on-stderr warning passes through" "$output" \
+  "gh: warning: rate limit approaching"
+assert_not_contains "liveness warn-on-stderr no unparsable diagnostic" "$output" \
+  "unparsable total_count"
+warn_line_count="$(printf '%s\n' "$output" | grep -c . || true)"
+if [ "$warn_line_count" -eq 2 ]; then
+  pass "liveness warn-on-stderr stdout stays one line plus the warning"
+else
+  fail "liveness warn-on-stderr stdout stays one line plus the warning" \
+    "expected exactly two output lines (the count line and the passed-through warning), got $warn_line_count:
+--- output ---
+$output
+--------------"
+fi
+# The warning must never reach the COUNT the caller strips: capture
+# stdout alone (no 2>&1) and assert it is exactly the one count line,
+# the contract the canary's COUNT=${COUNT#run_count=} strip and
+# [ "$COUNT" -gt 0 ] guard consume.
+stdout_only=$(GH="$stub_liveness_warn/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" patrol-liveness-count 2>/dev/null)
+code=$?
+assert_exit_code "liveness warn-on-stderr stdout-only exit" 0 "$code"
+if [ "$stdout_only" = "run_count=3" ]; then
+  pass "liveness warn-on-stderr stdout is exactly the count line"
+else
+  fail "liveness warn-on-stderr stdout is exactly the count line" \
+    "expected 'run_count=3' on stdout alone, got '$stdout_only'"
+fi
+
+# --- 46. a failed query's diagnostic carries gh's own error text
+# (#1538 review finding): stderr is captured to a scratch file, so the
+# failure message shows the cause (gh's error), not the count variable
+# interleaved with it. The stub exits 1 with the error on stderr only.
+stub_liveness_deadtext="$work_dir/stub_liveness_deadtext"
+mkdir -p "$stub_liveness_deadtext"
+cat > "$stub_liveness_deadtext/gh" <<STUB
+#!/bin/bash
+printf '%s\n' "\$*" > "$stub_liveness_deadtext/gh.argv"
+if [ "\$1" != "api" ]; then
+  echo "unexpected gh invocation: \$*" >&2
+  exit 99
+fi
+echo "gh: HTTP 502 bad gateway from the Actions API" >&2
+exit 1
+STUB
+chmod +x "$stub_liveness_deadtext/gh"
+output=$(GH="$stub_liveness_deadtext/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" patrol-liveness-count 2>&1)
+code=$?
+assert_exit_code "liveness failed-query error-text exit" 1 "$code"
+assert_contains "liveness failed-query diagnostic names gh's own error" "$output" \
+  "gh: HTTP 502 bad gateway from the Actions API"
+assert_contains "liveness failed-query diagnostic names the repo" "$output" \
+  "repo=kubestellar/kubestellar-mcp"
+assert_not_contains "liveness failed-query prints no count line" "$output" "run_count="
 
 echo ""
 if [ "$TESTS_FAILED" -ne 0 ]; then

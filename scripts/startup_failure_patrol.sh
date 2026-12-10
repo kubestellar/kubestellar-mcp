@@ -59,7 +59,12 @@
 #     over a server-side window and prints one `run_count=<N>` line,
 #     where N is the API's server-computed `total_count` (the exact
 #     total the list-runs cap check reads since #1515 - counting a
-#     fetched page can only produce a page count). Any conclusion
+#     fetched page can only produce a page count). gh's stderr is kept
+#     out of that line (captured to a scratch file and passed back to
+#     stderr on success): a gh that exits 0 while warning (rate-limit
+#     notices, deprecation warnings) must not make the count
+#     multi-line, or the caller's numeric guard reads a healthy patrol
+#     as an unparsable total. Any conclusion
 #     counts: the patrol's job is to run, whatever it finds. Exit
 #     contract: 0 on a successful query whether the count is zero or
 #     non-zero (a zero count is the detected state; the alarm branch
@@ -477,14 +482,34 @@ EOF2
     esac
     gh_bin="${GH:-gh}"
     liveness_since="$(date -u -d "${liveness_window_hours} hours ago" '+%Y-%m-%dT%H:%M:%SZ')"
-    # No quotes around the command substitution, and 2>&1 inside it, so a
-    # failed query's error text is captured. A failure is fatal: a dead
-    # query must never read as a clean liveness window.
+    # A failed query is fatal: a dead query must never read as a clean
+    # liveness window. gh's stderr goes to a scratch file, NOT into the
+    # captured count: gh can exit 0 while warning on stderr (rate-limit
+    # notices, deprecation warnings), and merging the streams (2>&1
+    # inside the substitution) made the captured value multi-line, so
+    # the numeric guard below read a healthy patrol as an unparsable
+    # total and the canary's set -euo pipefail reded a healthy window -
+    # the exact failure the landed sibling mode hit in practice and
+    # hardened against (homebrew-tap's patrol-canary-run-count,
+    # scripts/workflow_failure_notify.sh: canary-run-count, whose
+    # comment block documents the multi-line false-alarm). The scratch
+    # file keeps the diagnostic exact too: the failure message below
+    # shows gh's own error text, not the count interleaved with it.
+    # The trap removes the scratch file, so no cleanup on the success
+    # path is needed.
+    gh_stderr="$(mktemp)"
+    trap 'rm -f "$gh_stderr"' EXIT
     if ! liveness_runs="$("$gh_bin" api \
       "repos/${REPOSITORY}/actions/workflows/startup-failure-patrol.yml/runs?created=${liveness_since}..*&per_page=1" \
-      --jq '.total_count' 2>&1)"; then
-      echo "startup_failure_patrol.sh: patrol-liveness-count: gh api failed for repo=${REPOSITORY} workflow=startup-failure-patrol.yml window=${liveness_since}..*: ${liveness_runs}" >&2
+      --jq '.total_count' 2>"$gh_stderr")"; then
+      echo "startup_failure_patrol.sh: patrol-liveness-count: gh api failed for repo=${REPOSITORY} workflow=startup-failure-patrol.yml window=${liveness_since}..*: $(cat "$gh_stderr")" >&2
       exit 1
+    fi
+    # gh warned but succeeded: keep the warning visible in the canary
+    # job's log (stderr passes through untouched by command
+    # substitution) while the stdout contract stays one clean line.
+    if [ -s "$gh_stderr" ]; then
+      cat "$gh_stderr" >&2
     fi
     # An unparsable response must not print as a count: total_count is a
     # JSON number, so anything non-numeric is a corrupt or stub-drifted
