@@ -379,9 +379,17 @@ for w in $scheduled_workflows; do
   # Positional, like cases 3 and 5: the workflow must be the SUBJECT of
   # the no-notify/no-canary clause (named within ~80 characters before
   # it), not merely mentioned elsewhere in the sentence. awk walks every
-  # occurrence of either claim phrase in the newline-joined section.
+  # occurrence of either claim phrase in the newline-joined section. Each
+  # claim loop walks a copy of the record ($0 = line preserved at the
+  # top, restored before the second loop) rather than mutating $0 and
+  # leaving the next claim to search only the remainder after the last
+  # occurrence of the first claim - without that, a canary-watch claim
+  # preceding an innocent no-notify mention elsewhere in the section
+  # would never be examined, a word-order-dependent hole in the exact
+  # false-negative class this arm exists to close (#1546 review).
   if printf '%s' "$section_joined" | awk -v wf="$w" '
     {
+      line = $0
       claim = "has no notify job"
       n = index($0, claim)
       while (n > 0) {
@@ -391,6 +399,7 @@ for w in $scheduled_workflows; do
         $0 = substr($0, n + length(claim))
         n = index($0, claim)
       }
+      $0 = line
       claim = "no canary watch"
       n = index($0, claim)
       while (n > 0) {
