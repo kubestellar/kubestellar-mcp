@@ -325,6 +325,54 @@ else
   fail "step-summary append" "exit=$EXIT summary=$(cat "$WORK/summary.md" 2>&1)"
 fi
 
+# Case 21: a package listed twice with different floors -> exit 1 naming the
+# package. The live file carried this defect for two months
+# (pkg/deploy/mcp/testsupport listed twice since 2026-10-10, #1531): both
+# floors pass today (sub covers 50.0% against floors 40.0 and 45.0), so the
+# pre-guard script stayed green and the report carried two contradictory rows
+# for one package while the completeness gate's `sort -u` read the file as
+# correct.
+cat > "$WORK/pkg-dup-floor.txt" <<EOF
+# comments and blank lines are ignored
+
+pkg/example 100.0
+pkg/example/sub 40.0
+pkg/example/sub 45.0
+EOF
+set +e
+OUT=$(bash "$SUT" "$FIXTURE" "$WORK/total-ok.txt" "$WORK/pkg-dup-floor.txt" 2>&1)
+EXIT=$?
+set -e
+if [ "$EXIT" -eq 1 ] \
+   && grep -q "::error::Duplicate package threshold entry for pkg/example/sub in" <<< "$OUT" \
+   && grep -q "only the first entry is enforced" <<< "$OUT" \
+   && ! grep -q "| pkg/example/sub | 50.0% | 40.0% |" <<< "$OUT"; then
+  pass "duplicate package entries with different floors fail loudly naming the package"
+else
+  fail "duplicate package (two floors)" "exit=$EXIT output=$OUT"
+fi
+
+# Case 22: a floor entry duplicated by a later "-" sentinel -> same error,
+# never a green run. The sentinel would otherwise silently delete the real
+# floor (the live defect: pkg/deploy/mcp/testsupport carried both a line-27
+# entry and a line-72 "-", and the package flipped to excluded).
+cat > "$WORK/pkg-dup-sentinel.txt" <<EOF
+pkg/example 100.0
+pkg/example/sub 50.0
+pkg/example/sub -
+EOF
+set +e
+OUT=$(bash "$SUT" "$FIXTURE" "$WORK/total-ok.txt" "$WORK/pkg-dup-sentinel.txt" 2>&1)
+EXIT=$?
+set -e
+if [ "$EXIT" -eq 1 ] \
+   && grep -q "::error::Duplicate package threshold entry for pkg/example/sub in" <<< "$OUT" \
+   && ! grep -q "| pkg/example/sub | no statements | excluded |" <<< "$OUT"; then
+  pass "a floor entry duplicated by a later exclusion sentinel fails loudly, never a green run"
+else
+  fail "duplicate package (floor + sentinel)" "exit=$EXIT output=$OUT"
+fi
+
 echo ""
 echo "──────────────────────────────────────────"
 echo "  ${TESTS_PASSED} passed, ${TESTS_FAILED} failed (${TESTS_RUN} total)"
