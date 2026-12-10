@@ -577,6 +577,58 @@ else
     "the owner's stated clock and the runbook's clean-window contract disagree on timing; the record must keep both rather than silently pick one"
 fi
 
+# Case 18d: the Dec-10 observation record. The window-end record
+# (case 18c) predicted the Dec-10 patrol slot would comment the burst
+# count again on the open tracker; the prediction came true on
+# 2026-12-10 (run 48504575784, run_count 4, commented, no duplicate
+# filing) and the observation subsection pins that outcome with its
+# falsifiable specifics. Without the pin, the prediction record reads
+# as untested theory and a future reader cannot tell whether the
+# patrol's dedup design actually held under the residual-window
+# condition it was built for.
+if grep -qF '#### The Dec-10 patrol commented as predicted, and the tracker stayed open (2026-12-10 morning)' "$RUNBOOK"; then
+  pass "the Dec-10 observation heading is intact (slug preserved for cross-links)"
+else
+  fail "the Dec-10 observation heading not found verbatim" \
+    "the heading was renamed or re-leveled; the observation record (the predicted continuation, the audit's same-run report, the Dec-11 close evidence) must stay findable"
+fi
+if grep -qF '48504575784' "$RUNBOOK"; then
+  pass "the Dec-10 patrol run id stays pinned"
+else
+  fail "the Dec-10 patrol run id vanished" \
+    "it is the falsifiable anchor of the observation record; re-verify the Actions API before changing it"
+fi
+if grep -qF '"run_count":"4"' "$RUNBOOK"; then
+  pass "the Dec-10 PATROL_SUMMARY run_count stays pinned"
+else
+  fail "the Dec-10 run_count 4 vanished" \
+    "the count is the prediction's verification (the four 07:38:03-05Z residual runs, not a recurrence); update only with re-verified API counts"
+fi
+if grep -qF '"action":"commented"' "$RUNBOOK"; then
+  pass "the Dec-10 action=commented outcome stays pinned"
+else
+  fail "the action=commented outcome vanished" \
+    "commented (not filed) is the dedup design holding under the residual-window condition; a future 'filed' here would mean the open-tracker read broke"
+fi
+if grep -qF '"trackers":3,"closes":14,"violations":14' "$RUNBOOK"; then
+  pass "the same-run close-audit summary stays pinned"
+else
+  fail "the Dec-10 audit summary vanished" \
+    "the widened audit's same-run report (3 trackers / 14 closes / 14 violations) is the observation that the close-event history contract fires beside the patrol, not only by hand"
+fi
+if grep -qF 'zero** `startup_failure` - across 10 branches' "$RUNBOOK"; then
+  pass "the post-policy inversion-through-patrol-moment count stays recorded"
+else
+  fail "the post-policy inversion count vanished or was rewritten" \
+    "64 runs (35 success / 29 skipped) / zero startup_failure / 10 branches through the patrol moment is the burst-half-still-met evidence, queried as event=pull_request_target, created >= 2026-12-09T16:30:17Z; update only with re-verified API counts"
+fi
+if grep -qF 'Queried as `event =' "$RUNBOOK"; then
+  pass "the inversion count records its query shape"
+else
+  fail "the inversion count's query shape is not recorded" \
+    "a count without its query shape cannot be re-derived (the review finding on the first version of this record); the query line is what makes the count checkable next time"
+fi
+
 # Case 19: the runbook's "Closing the loop" section states the burst
 # tracker's close condition durably (burst clears AND a patrol window
 # reports a clean pass; the close itself a human act). Before this

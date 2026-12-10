@@ -833,6 +833,67 @@ contract it waits for the Dec-11 clean window. This record keeps
 both readings and picks neither, the same shape the console-kb
 record uses for its tenth close.
 
+#### The Dec-10 patrol commented as predicted, and the tracker stayed open (2026-12-10 morning)
+
+The predicted continuation arrived on schedule and did exactly what
+the record above said it would. The Dec-10 patrol slot ran at
+2026-12-10T08:26 UTC (run
+[48504575784](https://github.com/kubestellar/kubestellar-mcp/actions/runs/48504575784),
+`success`; the cron is 08:13 with queue delay), and its 26-hour
+lookback reached back to 2026-12-09T06:26:13Z - past the 06:13 edge
+the prediction computed, still containing the last in-class morning
+runs. `PATROL_SUMMARY` reported
+`{"status":"burst","run_count":"4","lookback_hours":26,"action":"commented"}`:
+the four 07:38:03-05Z runs on `scanner/fix-1520-comment-page-guard`
+(the very set the boundary-run record names), zero other in-class
+runs in the window. The dedup step found the open tracker (#1502,
+`Found existing issue #1502` in the step log), so the patrol
+commented the four-run table on it
+([the comment](https://github.com/kubestellar/kubestellar-mcp/issues/1502#issuecomment-7579942564),
+08:26:16Z) instead of filing a duplicate - the continuation the
+prediction framed as "expected, not a regression". A responder who
+had not read the two-clock record would read that comment as the
+burst recurring; the record is what makes the comment legible as
+residual window, so it stays pinned here.
+
+Two facts beside the prediction, both re-verified from the Actions
+API for this record:
+
+- **The post-policy inversion held through the patrol moment**: 64
+  `pull_request_target` runs from the first healthy start
+  (16:30:17Z, run 48349854285) through 08:26 Dec 10 - 35 `success`,
+  29 `skipped`, **zero** `startup_failure` - across 10 branches
+  (`telemetry/audit-reopened-tracker-closes-1533`,
+  `ci/ratchet-floors-1495`, `scanner/fix-coverage-total-single-source`,
+  `scanner/fix-1536`, `ops/dec9-window-end-record-1502`,
+  `sec/fix-25319-npx-pin`, `outreach/commands-doc-links`,
+  `guide/generator-docstring-1524`, `guide/index-plugin-caveat-1526`,
+  `guide/roadmap-registry-caveat-1522`). Queried as `event =
+  pull_request_target, created >= 2026-12-09T16:30:17Z and <
+  2026-12-10T08:26:30Z` (the first healthy start through the patrol
+  run's own creation), so the count is re-derivable. The burst
+  half of the close condition remains met; only the clean-window
+  half is pending.
+- **The widened close audit ran in the same job and reported the
+  full history**: `BURST_TRACKER_CLOSE_AUDIT_SUMMARY`
+  `{"trackers":3,"closes":14,"violations":14}` - the 3 trackers / 14
+  close events / 14 verdicts shape the widening landed (#1533's
+  port), including all four of #1502's own collateral closes
+  (2026-12-08 10:30:17Z, 11:43:45Z, 11:55:20Z, and the
+  2026-12-09T03:16:16Z close-after-comment close), each still a
+  recorded VIOLATION because no clean-window all-clear has ever
+  landed on the timeline. The audit step exiting `success` with
+  violations recorded is the contract working: historical
+  violations are recorded facts, not gate regressions.
+
+The next slot (2026-12-11 08:13 UTC, lookback edge
+2026-12-10T06:13) is the first that reaches fully past the 07:38:05Z
+last in-class run. Its `PATROL_SUMMARY` reporting
+`run_count: "0"` plus the clean-window all-clear the
+`clean-window-body` mode renders on the open tracker is the close
+evidence; the close itself stays a human act on the hold-labeled
+tracker.
+
 #### Closing the loop: the tracker's close condition
 
 The auto-filed burst tracker closes when the burst clears **and** a
