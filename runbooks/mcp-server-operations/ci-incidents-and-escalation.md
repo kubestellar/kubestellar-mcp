@@ -1102,6 +1102,22 @@ one duplicated comment, not the record.
    this tracker its count-record continuity four times are observed
    automatically, not only by a lane reading the tracker by hand (the
    Closing the loop section above carries the full contract). The
+   script's sixth mode, `select-tracker`
+   ([#1543](https://github.com/kubestellar/kubestellar-mcp/issues/1543),
+   this repository's instance of the accepted
+   console-marketplace#1245 ruling), is the search-then-reduce dedup
+   selection the four alerting workflow sites pasted inline
+   (this workflow's open-issue check and the alert canary's three
+   legs), extracted once so the copies cannot drift: it reads
+   `REPOSITORY`/`SEARCH_TITLE`/`LABEL` from the environment, prints
+   the selected number on stdout, reduces a multi-match to the oldest
+   open tracker with a warning naming every match, and exits 1 on a
+   dead or unparseable query so a broken dedup never reads as
+   no-open-issue. The mode is landed, not yet wired: no workflow
+   invokes it at this head (the four sites' rewiring is specced on
+   #1543 for a workflows-capable lane), so every site, including all
+   three of the canary's, still runs the inline block until that
+   follow-up lands. The
    patrol's own liveness has its own leg now too
    ([#1536](https://github.com/kubestellar/kubestellar-mcp/issues/1536)):
    `alert-canary.yml`'s "Check startup-failure patrol ran in last 24h"
