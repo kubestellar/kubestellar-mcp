@@ -537,7 +537,7 @@ EOF2
       # The per-tracker dedup between the two listing walks: a tracker
       # that appears in both (a close landing between the reads, or a
       # listing race) is judged once, on its first appearance.
-      if printf '%s\n' "$seen_numbers" | grep -qxF "$tracker_number"; then
+      if grep -qxF "$tracker_number" <<< "$seen_numbers"; then
         continue
       fi
       seen_numbers="${seen_numbers}${tracker_number}
