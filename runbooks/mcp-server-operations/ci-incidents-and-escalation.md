@@ -94,9 +94,13 @@ down with no one aware, for an unbounded number of weeks.
    ```
    A `failure` conclusion on the most recent scheduled (non-push, non-PR,
    non-`workflow_dispatch`) run means the scan/triage did not complete;
-   investigate before assuming everything is up to date. `actionlint.yml`
-   has no notify job and no canary watch (see safeguard 10), so this manual
-   check is the only failure signal it has.
+   investigate before assuming everything is up to date. Every workflow
+   in that block is auto-alerted except `alert-canary.yml` itself (the
+   watcher; #1432, closed, "Not in scope") and `startup-failure-patrol.yml`
+   (self-signaling, with the canary's liveness leg watching its runs);
+   the block remains the manual way to read a run's conclusion
+   directly, including the `workflow_dispatch` runs the notify jobs do
+   not cover.
 3. **If CodeQL's weekly run has failed silently:** treat `main` as unscanned
    for the affected window. Re-run manually via `workflow_dispatch` once the
    underlying failure (e.g. a toolchain or query-pack change) is fixed, rather
