@@ -317,9 +317,14 @@ down with no one aware, for an unbounded number of weeks.
    the Actions API's server-computed `total_count`; a non-zero count is
    the alarm - cancel the named stuck run from the Actions UI or
    `gh api -X POST repos/kubestellar/kubestellar-mcp/actions/runs/<run-id>/cancel`,
-   which only a maintainer can do). Wiring the mode into a scheduled
-   step belongs to a workflows-capable lane; until then this paragraph
-   and the mode are the coverage.
+   which only a maintainer can do). No workflow invokes the mode yet:
+   the wiring half's spec - the exact `Check for stuck queued runs`
+   canary step - is tracked on
+   [kubestellar-mcp#1567](https://github.com/kubestellar/kubestellar-mcp/issues/1567)
+   after #1551 and #1557 each closed while the half stayed unlanded
+   (both via a merged PR's closing keyword, neither PR carrying the
+   step); until it lands, this paragraph and the mode are the
+   coverage.
 
 ## Detecting a Broken PR-Gating Check (`pull_request_target` startup_failure)
 
