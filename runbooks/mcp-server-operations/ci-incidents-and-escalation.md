@@ -41,8 +41,19 @@ issue (deduping onto the patrol's own tracker line, labeled
 `workflow-failure,kind/bug,lifecycle/frozen` so stale.yml cannot
 auto-close it) and reds the canary run. A dead query also reds the
 canary: the mode exits 1 on a failed or unparsable query, so neither
-failure mode can read as a clean window. For the seven auto-alerted
-workflows,
+failure mode can read as a clean window. A tenth, `dependency-audit.yml`
+(daily, 06:40 UTC), is likewise **not auto-alerted** in the notify-job
+sense (it has no `notify` job), but it is self-signaling the same way
+the patrol is: it is itself a detector (the daily govulncheck pass
+accepted as option A on #1559, closing the class where every reachable
+Go vulnerability since 2026 was found only by the sec-check rotation),
+it files or comments on its own `dependency-audit`-labeled issue when it
+finds vulnerabilities, and it reds the run on a failed or timed-out scan
+(exit codes other than 0 clean and 3 findings), so a dead scanner can
+never read as a clean window. Its findings branch exits 0 after filing,
+so the job stays green while a recorded finding exists - the same
+report-don't-redden contract the patrol carries. For the seven
+auto-alerted workflows,
 `release.yml`'s `notify` job (as of
 [#865](https://github.com/kubestellar/kubestellar-mcp/issues/865)) and
 `build-test.yml`'s `notify` job (as of
@@ -91,6 +102,7 @@ down with no one aware, for an unbounded number of weeks.
    gh run list --repo kubestellar/kubestellar-mcp --workflow actionlint.yml --limit 5
    gh run list --repo kubestellar/kubestellar-mcp --workflow alert-canary.yml --limit 5
    gh run list --repo kubestellar/kubestellar-mcp --workflow startup-failure-patrol.yml --limit 5
+   gh run list --repo kubestellar/kubestellar-mcp --workflow dependency-audit.yml --limit 5
    ```
    A `failure` conclusion on the most recent scheduled (non-push, non-PR,
    non-`workflow_dispatch`) run means the scan/triage did not complete;
