@@ -307,8 +307,14 @@ down with no one aware, for an unbounded number of weeks.
    repository's history; the automation self-healed on the next comment
    (the run serving it never started at all). The class matters most for
    a PR-gating workflow: a check stuck `queued` shows no failure to
-   alert on while silently blocking the merge. No workflow invokes the
-   detector mode yet, so the manual backstop is the by-hand count:
+   alert on while silently blocking the merge. The canary wires the
+   detector mode (a `Check for stuck queued runs` step in
+   `alert-canary.yml` between the patrol-liveness leg and the
+   notify-job health step, invoking the mode on the daily canary run
+   and deduping its alarm onto the
+   `Workflow failure: run stuck in queued and never started` tracker
+   through the `select-tracker` mode); the by-hand count below is the
+   manual backstop between canary runs:
    ```bash
    REPOSITORY=kubestellar/kubestellar-mcp scripts/startup_failure_patrol.sh stuck-queued-count
    ```
@@ -317,14 +323,7 @@ down with no one aware, for an unbounded number of weeks.
    the Actions API's server-computed `total_count`; a non-zero count is
    the alarm - cancel the named stuck run from the Actions UI or
    `gh api -X POST repos/kubestellar/kubestellar-mcp/actions/runs/<run-id>/cancel`,
-   which only a maintainer can do). No workflow invokes the mode yet:
-   the wiring half's spec - the exact `Check for stuck queued runs`
-   canary step - is tracked on
-   [kubestellar-mcp#1567](https://github.com/kubestellar/kubestellar-mcp/issues/1567)
-   after #1551 and #1557 each closed while the half stayed unlanded
-   (both via a merged PR's closing keyword, neither PR carrying the
-   step); until it lands, this paragraph and the mode are the
-   coverage.
+   which only a maintainer can do).
 
 ## Detecting a Broken PR-Gating Check (`pull_request_target` startup_failure)
 
