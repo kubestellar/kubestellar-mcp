@@ -68,11 +68,11 @@ else
 fi
 
 # 2. The install step fetches the pinned version, never a floating tag.
-if grep -q 'go install sigs.k8s.io/controller-runtime/tools/setup-envtest@${ENVTEST_VERSION}' "$WORKFLOW"; then
+if grep -qF 'go install "sigs.k8s.io/controller-runtime/tools/setup-envtest@${ENVTEST_VERSION}"' "$WORKFLOW"; then
   pass "the install step fetches setup-envtest@\${ENVTEST_VERSION}"
 else
   fail "the install step fetches setup-envtest@\${ENVTEST_VERSION}" \
-    "expected 'go install sigs.k8s.io/controller-runtime/tools/setup-envtest@\${ENVTEST_VERSION}' in the Install envtest assets step"
+    "expected 'go install "sigs.k8s.io/controller-runtime/tools/setup-envtest@\${ENVTEST_VERSION}"' in the Install envtest assets step (the quotes are actionlint's SC2086 requirement; dependency-audit.yml quotes the same shape)"
 fi
 
 # 3. The pin matches go.mod's controller-runtime version (the pairing the
