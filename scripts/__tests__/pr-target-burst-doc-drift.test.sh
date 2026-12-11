@@ -828,6 +828,39 @@ else
     "a responder reading the audit's per-close verdicts must know a reopened tracker's past closes are judged; flip the runbook sentence and this pin in the same PR"
 fi
 
+# Case 25: the burst cutoff the patrol script landed (the console
+# #25668 canonical fix this shell copy ports) stays recorded in the
+# runbook's triage step 5 AND pinned in the script: the cutoff drops
+# pre-policy runs, so a settled burst's history cannot re-file an
+# issue. The pins flip together with the script's cutoff (a removal
+# from the script must remove the runbook's record in the same PR).
+if grep -q 'drops every run created before the repository' "$RUNBOOK"; then
+  pass "the runbook records the burst cutoff's contract"
+else
+  fail "the runbook's burst-cutoff record was removed" \
+    "the patrol script drops pre-policy runs; the triage step 5 paragraph and this pin must flip together"
+fi
+if grep -q 'the recorded activation instant' "$RUNBOOK" \
+  && grep -q '2026-12-09T15:27:20Z' "$RUNBOOK" \
+  && grep -q '2026-12-09T15:27:20Z' "$PATROL_SCRIPT"; then
+  pass "the recorded activation instant stays pinned in both the runbook and the script"
+else
+  fail "the recorded activation instant drifted out of the runbook or the script" \
+    "the fallback cutoff and its runbook record must stay in sync; update both in the same PR"
+fi
+if grep -q 'POLICY_CUTOFF' "$PATROL_SCRIPT"; then
+  pass "the patrol script carries the POLICY_CUTOFF override"
+else
+  fail "the patrol script lost the POLICY_CUTOFF override" \
+    "the configurable-date fallback is the cutoff's second resolution arm; restoring it needs the runbook record and this pin flipped together"
+fi
+if grep -q 'policies' "$PATROL_SCRIPT"; then
+  pass "the patrol script reads the repository policies endpoint for the cutoff"
+else
+  fail "the patrol script no longer reads the policies endpoint" \
+    "the policy-API arm is the cutoff's primary resolution; its removal changes the 2026-12-10 re-filing record's meaning"
+fi
+
 echo ""
 if [ "$TESTS_FAILED" -ne 0 ]; then
   echo "✗ $TESTS_FAILED of $TESTS_RUN drift checks failed"
