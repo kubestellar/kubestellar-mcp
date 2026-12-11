@@ -90,7 +90,7 @@ These targets mirror SLO 1 and are the basis for the existing `MCPServerHighAIQu
 
 **`kubestellar-deploy`-only** (`kubestellar-ops` does not call the GitOps `Syncer`; see "Scope note" above).
 
-**SLI:** Proportion of GitOps sync resource operations (`mcpserver_gitops_sync_total`, recorded by `pkg/gitops/sync.go` via `metrics.RecordGitOpsSync`) that do not result in `action="failed"`.
+**SLI:** Proportion of GitOps sync resource operations (`mcpserver_gitops_sync_total`, recorded by `pkg/gitops/sync.go` via `metrics.RecordGitOpsSync`, and — since kubestellar-mcp#1548 — also by `pkg/deploy/mcp/gitops`' whole-cluster failure arms: the `GetConfig`/`NewManifestSyncer`/`Syncer.Sync`-error paths of the fan-out, which never reach the `Syncer`) that do not result in `action="failed"`.
 
 **Measurement:** `1 - sum(rate(mcpserver_gitops_sync_total{action="failed"}[<window>])) / sum(rate(mcpserver_gitops_sync_total[<window>]))`, opt-in via `--metrics-addr` per [Alerting Guidance](#alerting-guidance) below.
 

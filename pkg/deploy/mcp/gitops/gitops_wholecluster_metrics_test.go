@@ -16,39 +16,20 @@ import (
 
 // This file covers the whole-cluster failure arms' metrics recording
 // (kubestellar-mcp#1548): HandleDetectDrift's NewDriftDetector /
-// DetectDrift-err arms and HandleSyncFromGit's NewManifestSyncer arm.
-// Each arm appends an in-band failure entry to the tool response; since
-// #1548 each also records exactly one mcpserver_gitops_drift_total
-// {drift_type="error"} / mcpserver_gitops_sync_total{action="failed"}
-// observation for the failed cluster, because the ordinary recording
-// sites (DriftDetector.DetectDrift / Syncer.Sync) never run when the arm
-// fires. The GetConfig arms are covered by the extended
-// gitops_getconfig_error_test.go twins; these tests stub the factories so
-// the later arms are reachable deterministically (with the real
-// DriftDetector, DetectDrift returns (drifts, nil) unconditionally, so the
-// err arm needs a stub).
-
-// driftTestDetector is a stub DriftDetector whose DetectDrift returns the
-// configured results/error.
-type driftTestDetector struct {
-	drifts []upstreamgitops.DriftResult
-	err    error
-}
-
-func (d *driftTestDetector) DetectDrift(_ context.Context, _ []upstreamgitops.Manifest, _ string) ([]upstreamgitops.DriftResult, error) {
-	return d.drifts, d.err
-}
-
-// syncTestSyncer is a stub ManifestSyncer whose Sync returns the
-// configured summary/error.
-type syncTestSyncer struct {
-	summary *upstreamgitops.SyncSummary
-	err     error
-}
-
-func (s *syncTestSyncer) Sync(_ context.Context, _ []upstreamgitops.Manifest, _ string, _ upstreamgitops.SyncOptions) (*upstreamgitops.SyncSummary, error) {
-	return s.summary, s.err
-}
+// DetectDrift-err arms and HandleSyncFromGit's NewManifestSyncer /
+// Syncer.Sync-err arms. Each arm appends an in-band failure entry to the
+// tool response; since #1548 each also records exactly one
+// mcpserver_gitops_drift_total{drift_type="error"} /
+// mcpserver_gitops_sync_total{action="failed"} observation for the failed
+// cluster, because the ordinary recording sites (DriftDetector.DetectDrift
+// / Syncer.Sync) never run when the arm fires. The GetConfig arms are
+// covered by the extended gitops_getconfig_error_test.go twins; these
+// tests stub the factories so the later arms are reachable
+// deterministically (with the real DriftDetector, DetectDrift returns
+// (drifts, nil) unconditionally, so the err arm needs a stub - the same
+// stubDriftDetector/stubManifestSyncer doubles the factory-error branch
+// tests in gitops_detect_branches_test.go / gitops_sync_branches_test.go
+// use, reused rather than cloned).
 
 // TestHandleDetectDriftRecordsMetricsOnDetectorError covers the
 // "Failed to detect drift" arm: a detector stub returning an error must
@@ -65,7 +46,7 @@ func TestHandleDetectDriftRecordsMetricsOnDetectorError(t *testing.T) {
 		"alpha": "https://127.0.0.1:1",
 	})
 	server.NewDriftDetector = func(_ *rest.Config) (DriftDetector, error) {
-		return &driftTestDetector{err: errors.New("detector exploded")}, nil
+		return &stubDriftDetector{err: errors.New("detector exploded")}, nil
 	}
 
 	// Delta-asserted because the registry is process-global and shared
@@ -144,7 +125,7 @@ func TestHandleDetectDriftNoDoubleCountOnSuccess(t *testing.T) {
 		"alpha": "https://127.0.0.1:1",
 	})
 	server.NewDriftDetector = func(_ *rest.Config) (DriftDetector, error) {
-		return &driftTestDetector{}, nil
+		return &stubDriftDetector{}, nil
 	}
 
 	before := testutil.ToFloat64(metrics.GitOpsDriftTotal.WithLabelValues("alpha", string(upstreamgitops.DriftTypeError)))
@@ -215,7 +196,7 @@ func TestHandleSyncFromGitRecordsMetricsOnSyncerError(t *testing.T) {
 		"alpha": "https://127.0.0.1:1",
 	})
 	server.NewManifestSyncer = func(_ *rest.Config) (ManifestSyncer, error) {
-		return &syncTestSyncer{err: errors.New("sync exploded")}, nil
+		return &stubManifestSyncer{err: errors.New("sync exploded")}, nil
 	}
 
 	// Delta-asserted: see TestHandleSyncFromGitRecordsMetricsOnNewSyncerError.
@@ -253,7 +234,7 @@ func TestHandleSyncFromGitNoDoubleCountOnSuccess(t *testing.T) {
 		"alpha": "https://127.0.0.1:1",
 	})
 	server.NewManifestSyncer = func(_ *rest.Config) (ManifestSyncer, error) {
-		return &syncTestSyncer{summary: &upstreamgitops.SyncSummary{
+		return &stubManifestSyncer{summary: &upstreamgitops.SyncSummary{
 			Cluster:   "alpha",
 			Results:   []upstreamgitops.SyncResult{},
 			Created:   1,

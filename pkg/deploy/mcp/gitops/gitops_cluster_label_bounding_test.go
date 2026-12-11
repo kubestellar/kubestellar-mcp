@@ -159,7 +159,7 @@ func TestHandleDetectDriftKnownClusterLabelPassesThrough(t *testing.T) {
 		"alpha": "https://127.0.0.1:1",
 	})
 	server.NewDriftDetector = func(_ *rest.Config) (DriftDetector, error) {
-		return &driftTestDetector{err: errors.New("detector exploded")}, nil
+		return &stubDriftDetector{err: errors.New("detector exploded")}, nil
 	}
 
 	// Delta-asserted: sibling tests already recorded "alpha" error
