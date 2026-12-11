@@ -33,8 +33,15 @@ jobs:
           cache: true
 
       - name: Install envtest assets
+        env:
+          # Pinned to the controller-runtime version go.mod already carries
+          # (kubestellar/console#25319 ruling: no floating @latest tool fetch
+          # in a CI-invoked entry point). Bump deliberately, together with
+          # go.mod, and re-run the integration suite. Held red-first by
+          # scripts/__tests__/envtest-pin.test.sh.
+          ENVTEST_VERSION: v0.25.3
         run: |
-          go install sigs.k8s.io/controller-runtime/tools/setup-envtest@latest
+          go install sigs.k8s.io/controller-runtime/tools/setup-envtest@${ENVTEST_VERSION}
           echo "KUBEBUILDER_ASSETS=$(setup-envtest use -p path 1.30.x)" >> "$GITHUB_ENV"
 
       - name: Run integration tests
