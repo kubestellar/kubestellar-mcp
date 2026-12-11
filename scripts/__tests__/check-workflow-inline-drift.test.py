@@ -165,6 +165,29 @@ jobs:
 """ + DEDUP_BLOCK + DEDUP_BLOCK_DRIFTED
 
 
+# The same step NAME pasted into TWO DIFFERENT JOBS of one workflow,
+# drifted between the jobs: copies at two genuinely different sites -
+# the founding drift class - which the label-equality skip suppressed
+# because both blocks carried the identical site label
+# ``cross-job-pair.yml: Commit tuning config`` (the console sibling's
+# review shape: auto-qa-tuner.yml's three ``Commit tuning config``
+# steps in daily-feedback/weekly-analysis/cncf-intelligence).
+CROSS_JOB_PAIR_WORKFLOW = """name: CJ
+on: [push]
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Commit tuning config
+        run: |
+""" + DEDUP_BLOCK + """  weekly:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Commit tuning config
+        run: |
+""" + DEDUP_BLOCK_DRIFTED
+
+
 def _workflow_with_one_line_run(name, command):
     return (
         "name: W\non: [push]\njobs:\n  build:\n    runs-on: ubuntu-latest\n"
@@ -427,6 +450,24 @@ class GateUnitTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             _write(root, ".github/workflows/s.yml", SELF_PAIR_WORKFLOW)
             self.assertEqual(GATE.check_all(GATE.Path(root)), [])
+
+    def test_cross_job_same_name_steps_do_drift(self):
+        # The sibling skip must compare run-block identity, not site
+        # labels: two run blocks in DIFFERENT jobs sharing a - name:
+        # are copies at two sites (the founding drift class), but the
+        # label-equality skip suppressed their pair because both
+        # labels read ``cross-job-pair.yml: Commit tuning config``.
+        # Red on the pre-identity gate: the skip removed the pair and
+        # check_all returned [].
+        with tempfile.TemporaryDirectory() as root:
+            _write(root, ".github/workflows/cj.yml", CROSS_JOB_PAIR_WORKFLOW)
+            pairs = GATE.check_all(GATE.Path(root))
+            self.assertEqual(len(pairs), 1, pairs)
+            site_a, site_b, _text_a, _text_b = pairs[0]
+            # The two sites carry the SAME (colliding) label - that is
+            # the defect's premise - yet the pair must be reported.
+            self.assertEqual(site_a, "cj.yml: Commit tuning config")
+            self.assertEqual(site_b, "cj.yml: Commit tuning config")
 
     def test_compiled_lock_files_are_out_of_scope(self):
         # gh-aw compiled *.lock.yml artifacts are regenerated from

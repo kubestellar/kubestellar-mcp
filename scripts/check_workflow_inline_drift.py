@@ -38,8 +38,12 @@ a step paired against itself):
 1. **A step cannot drift against itself.** Two same-shaped
    statements inside ONE run block are sibling commands of one step,
    not copies at two sites; the drift class is copies at DIFFERENT
-   sites, so same-site pairs are skipped. On console's tree this was
-   23 of 60 warning pairs - noise that buries the real pairs.
+   sites, so same-RUN-BLOCK pairs are skipped, comparing run-block
+   identity (file + run ordinal), never site labels: a label repeats
+   when a step name repeats across jobs, and label equality would
+   suppress real cross-job pairs (console's review caught exactly
+   that). On console's tree the skip removed 23 of 60 warning pairs -
+   genuine same-block siblings, noise that buried the real pairs.
 2. **``*.lock.yml`` files are out of scope.** They are gh-aw
    COMPILED artifacts ("DO NOT EDIT", regenerated from their
    sources): a divergence between two locks is a compiler-version or
@@ -208,7 +212,17 @@ def _normalize(statement: str) -> str | None:
 
 
 def _iter_run_blocks(workflow: Path):
-    """Yield ``(site_label, run_body)`` for every run: block."""
+    """Yield ``(site_label, block_id, run_body)`` for every run: block.
+
+    ``block_id`` is the run block's identity for the sibling skip: the
+    pair ``(file name, run ordinal)``, unique per run block in the
+    tree. It is NOT the site label - labels carry the step name for
+    the human and repeat when a step name repeats across jobs, which
+    is exactly why the skip must compare identity, not labels (the
+    console sibling's review found the label-equality skip suppressing
+    auto-qa-tuner.yml's three cross-job ``Commit tuning config``
+    pastes, the founding drift class; console #25684 fixed it there).
+    """
     lines = workflow.read_text(encoding="utf-8").splitlines()
     step_name = ""
     run_index = 0
@@ -236,7 +250,8 @@ def _iter_run_blocks(workflow: Path):
                     continue
                 break
             site = f"{workflow.name}: {step_name or f'run #{run_index}'}"
-            yield site, "\n".join(body)
+            block_id = (workflow.name, run_index)
+            yield site, block_id, "\n".join(body)
             # The body loop above breaks ON the first non-body line,
             # which in a normal steps list is the next step's
             # `- name:` line (or the next `run:`), so it must be
@@ -247,14 +262,15 @@ def _iter_run_blocks(workflow: Path):
         if inline_match:
             run_index += 1
             site = f"{workflow.name}: {step_name or f'run #{run_index}'}"
-            yield site, inline_match.group(1)
+            block_id = (workflow.name, run_index)
+            yield site, block_id, inline_match.group(1)
         i += 1
 
 
-def collect_copies(root: Path) -> dict[str, list[tuple[str, str]]]:
-    """Map each fingerprint to its ``[(site, normalized_text)]`` sites."""
+def collect_copies(root: Path) -> dict[str, list[tuple[str, tuple, str]]]:
+    """Map each fingerprint to its ``[(site, block_id, normalized_text)]`` sites."""
     workflow_dir = root / WORKFLOW_DIR
-    copies: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    copies: dict[str, list[tuple[str, tuple, str]]] = defaultdict(list)
     if not workflow_dir.is_dir():
         return copies
     # ``*.lock.yml`` files are gh-aw COMPILED artifacts ("DO NOT
@@ -265,13 +281,13 @@ def collect_copies(root: Path) -> dict[str, list[tuple[str, str]]]:
     for workflow in sorted(
         p for p in workflow_dir.glob("*.yml") if not p.name.endswith(".lock.yml")
     ):
-        for site, body in _iter_run_blocks(workflow):
+        for site, block_id, body in _iter_run_blocks(workflow):
             for statement in _split_statements(body):
                 normalized = _normalize(statement)
                 if normalized is None:
                     continue
                 key = _identity_key(normalized)
-                copies[key].append((site, normalized))
+                copies[key].append((site, block_id, normalized))
     return copies
 
 
@@ -303,9 +319,9 @@ def check_all(root: Path) -> list[tuple[str, str, str, str]]:
     for _key, sites in sorted(copies.items()):
         if len(sites) < 2:
             continue
-        texts: dict[str, list[str]] = defaultdict(list)
-        for site, text in sites:
-            texts[text].append(site)
+        texts: dict[str, list[tuple[str, tuple]]] = defaultdict(list)
+        for site, block_id, text in sites:
+            texts[text].append((site, block_id))
         if len(texts) < 2:
             continue
         variants = sorted(texts.items())
@@ -317,11 +333,19 @@ def check_all(root: Path) -> list[tuple[str, str, str, str]]:
             # copies at DIFFERENT sites (docs #7892's audited shape,
             # measured on console's tree as 23 of 60 warning pairs:
             # a step's own same-shaped command pair reported as a
-            # drifted copy of the step with itself).
-            if first_sites[0] == other_sites[0]:
+            # drifted copy of the step with itself). The skip
+            # compares run-block IDENTITY, not site labels: a label
+            # is file + step name and repeats when a step name
+            # repeats across jobs, so label equality would suppress
+            # REAL cross-job pairs (the console sibling's review
+            # measured its skip removing 2 such pairs - the
+            # auto-qa-tuner.yml ``Commit tuning config`` family -
+            # which is why the IDENTITY ``(file, run ordinal)`` is
+            # the skip key here).
+            if first_sites[0][1] == other_sites[0][1]:
                 continue
             violations.append(
-                (first_sites[0], other_sites[0], first_text, other_text)
+                (first_sites[0][0], other_sites[0][0], first_text, other_text)
             )
     return violations
 
