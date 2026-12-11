@@ -1,0 +1,143 @@
+# Daily dependency-vulnerability audit (kubestellar-mcp#1559, option A).
+#
+# Every reachable Go vulnerability this repository has shipped since 2026
+# (#412, #486, #548, #1228, #1343, #1559) was found by the sec-check
+# agent's manual govulncheck pass, not by any automated gate: CodeQL finds
+# codeQL-shaped bugs, not module/toolchain advisories; Scorecard scores
+# practices, not versions; Dependabot covers only the gomod module arms
+# (weekly, 7-day cooldown) and never the `toolchain` directive, which is
+# where the stdlib arms live. This workflow is the accepted option-A gate:
+# a daily scheduled govulncheck that files an issue on nonzero findings.
+#
+# Exit-code polarity: govulncheck exits 0 clean and 3 when vulnerabilities
+# are found; the scan step treats any other code (including timeout 124) as
+# a failed scan that reds the job, so a dead scanner can never read as a
+# clean window. The finding branch exits 0 after filing, so the job stays
+# green while an issue exists - the same "report, do not redden on
+# recorded facts" contract the build-test notify job carries.
+#
+# The dedup arm comments on the already-open titled issue instead of filing
+# a new one per day, mirroring build-test.yml's notify job label+title dedup.
+name: Dependency Audit
+
+on:
+  schedule:
+    # Daily at 06:40 UTC - after build-test (06:00) and before the
+    # alert-canary (08:00) and startup-failure-patrol (08:13) batch,
+    # and never inside fuzz.yml's weekly Sunday 07:00 slot.
+    - cron: '40 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: github.repository == 'kubestellar/kubestellar-mcp'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read   # checkout + go.mod read
+      issues: write    # file the finding issue on nonzero findings
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run govulncheck
+        id: scan
+        env:
+          GOVULNCHECK_VERSION: 'v1.2.0'
+        run: |
+          set -euo pipefail
+          GOVULN_BIN="$(mktemp -d)/govulncheck"
+          GOBIN="$(dirname "$GOVULN_BIN")" go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
+          OUTPUT="$(mktemp)"
+          # 0 = clean, 3 = vulnerabilities found (govulncheck's documented
+          # finding exit code); anything else is a failed scan and must
+          # redden the job rather than read as a clean window.
+          STATUS=0
+          timeout 300 "$GOVULN_BIN" ./... > "$OUTPUT" 2>&1 || STATUS=$?
+          if [ "$STATUS" -eq 124 ]; then
+            echo "govulncheck timed out after 300s"
+            exit 1
+          fi
+          if [ "$STATUS" -ne 0 ] && [ "$STATUS" -ne 3 ]; then
+            cat "$OUTPUT"
+            exit 1
+          fi
+          cat "$OUTPUT"
+          VULNS=$(grep -c "^Vulnerability #" "$OUTPUT" || true)
+          echo "govulncheck findings: ${VULNS:-0}"
+          echo "vulns=${VULNS:-0}" >> "$GITHUB_OUTPUT"
+          cp "$OUTPUT" /tmp/govulncheck.txt
+
+      - name: File issue on findings
+        if: steps.scan.outputs.vulns != '0'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v8.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const report = fs.readFileSync('/tmp/govulncheck.txt', 'utf8').split('\n').slice(0, 200).join('\n');
+            const title = 'govulncheck: reachable Go vulnerabilities on main';
+            const runUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const body = [
+              `The daily dependency audit found reachable Go vulnerabilities.`,
+              '',
+              `- Run: ${runUrl}`,
+              `- Findings: ${{ steps.scan.outputs.vulns }}`,
+              '',
+              '<details><summary>govulncheck output (first 200 lines)</summary>',
+              '',
+              '```',
+              report,
+              '```',
+              '',
+              '</details>',
+              '',
+              'Triage: bump the affected module or toolchain per the "Found in"/"Fixed in" lines, then let the next daily run confirm the clean window.',
+            ].join('\n');
+            try {
+              await github.rest.issues.createLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                name: 'dependency-audit',
+                color: 'd93f0b',
+                description: 'Auto-filed when the daily govulncheck audit finds reachable vulnerabilities (issue #1559)',
+              });
+            } catch (err) {
+              if (err.status !== 422) throw err;
+            }
+            const existing = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: 'dependency-audit',
+            });
+            if (existing.data.some(i => i.title === title)) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.data.find(i => i.title === title).number,
+                body: `Daily audit still finds vulnerabilities (${{ steps.scan.outputs.vulns }}). ${runUrl}`,
+              });
+              return;
+            }
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title,
+              body,
+              labels: ['dependency-audit', 'security', 'help wanted'],
+            });
