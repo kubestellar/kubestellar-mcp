@@ -138,6 +138,16 @@ _DROP_RE = re.compile(
 # enclosing `- name:` is parseable, else file + run-block ordinal.
 _NAME_LINE_RE = re.compile(r"^\s*-\s*name:\s*(.+?)\s*$")
 _RUN_LINE_RE = re.compile(r"^\s*run:\s*[|>]?\s*$")
+# A job key under ``jobs:``: two-space indented ``name:`` (jobs nest at
+# exactly two spaces; deeper two-space-looking keys like a job's
+# ``defaults:`` are past the run-block walker's concerns). The site
+# label carries the job so a warning naming a step name repeated
+# across jobs names the job's copy to open (the reviewer's residual
+# finding on PR #1550: build-test.yml repeats ``Set up Go`` across
+# two jobs and ``Checkout`` across five, so a bare repeated step name
+# is unfindable; docs #7903 and console-marketplace #1296, the port
+# siblings, already carry the component).
+_JOB_LINE_RE = re.compile(r"^  ([A-Za-z_][\w-]*):\s*(?:#.*)?$")
 # A one-line ``run: command`` step (no block scalar): a pasted block can
 # be written this way too (``run: cmd1 && cmd2 && ...``), so its single
 # command is a run block whose body is that one line. 20 of this tree's
@@ -225,10 +235,22 @@ def _iter_run_blocks(workflow: Path):
     """
     lines = workflow.read_text(encoding="utf-8").splitlines()
     step_name = ""
+    job_name = ""
     run_index = 0
+    in_jobs = False
     i = 0
     while i < len(lines):
         line = lines[i]
+        if line.strip() and not line[0].isspace():
+            # A top-level key: track only whether jobs: began, so a
+            # 2-space key under some OTHER top-level section (env:,
+            # defaults:) is never mistaken for a job.
+            if not line.startswith("#"):
+                in_jobs = line.split("#", 1)[0].rstrip() == "jobs:"
+        else:
+            job_match = _JOB_LINE_RE.match(line)
+            if in_jobs and job_match:
+                job_name = job_match.group(1)
         name_match = _NAME_LINE_RE.match(line)
         if name_match:
             step_name = name_match.group(1)
@@ -249,7 +271,18 @@ def _iter_run_blocks(workflow: Path):
                     i += 1
                     continue
                 break
-            site = f"{workflow.name}: {step_name or f'run #{run_index}'}"
+            # The job component disambiguates repeated step names
+            # across jobs (the reviewer's live premise: five
+            # ``Checkout`` steps in build-test.yml, three
+            # ``Checkout repository`` in release.yml); a run block
+            # parsed before any job key keeps the job-less form
+            # rather than mislabeling.
+            step = step_name or f"run #{run_index}"
+            site = (
+                f"{workflow.name}: {job_name}/{step}"
+                if job_name
+                else f"{workflow.name}: {step}"
+            )
             block_id = (workflow.name, run_index)
             yield site, block_id, "\n".join(body)
             # The body loop above breaks ON the first non-body line,
@@ -261,7 +294,12 @@ def _iter_run_blocks(workflow: Path):
             continue
         if inline_match:
             run_index += 1
-            site = f"{workflow.name}: {step_name or f'run #{run_index}'}"
+            step = step_name or f"run #{run_index}"
+            site = (
+                f"{workflow.name}: {job_name}/{step}"
+                if job_name
+                else f"{workflow.name}: {step}"
+            )
             block_id = (workflow.name, run_index)
             yield site, block_id, inline_match.group(1)
         i += 1

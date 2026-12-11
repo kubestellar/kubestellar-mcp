@@ -371,8 +371,8 @@ class GateUnitTests(unittest.TestCase):
             self.assertEqual(
                 sites,
                 [
-                    "t.yml: First step",
-                    "t.yml: Second step",
+                    "t.yml: build/First step",
+                    "t.yml: build/Second step",
                 ],
                 "each run block must carry its own step's name, not the "
                 "first block's",
@@ -384,7 +384,7 @@ class GateUnitTests(unittest.TestCase):
             site_a, site_b, _ta, _tb = violations[0]
             self.assertEqual(
                 sorted([site_a, site_b]),
-                ["t.yml: First step", "t.yml: Second step"],
+                ["t.yml: build/First step", "t.yml: build/Second step"],
             )
 
     def test_one_line_run_steps_are_compared(self):
@@ -416,7 +416,7 @@ class GateUnitTests(unittest.TestCase):
             site_a, site_b, _ta, _tb = violations[0]
             self.assertEqual(
                 sorted([site_a, site_b]),
-                ["a.yml: Leg one", "b.yml: Leg two"],
+                ["a.yml: build/Leg one", "b.yml: build/Leg two"],
             )
 
     def test_identical_one_line_run_steps_pass(self):
@@ -465,10 +465,18 @@ class GateUnitTests(unittest.TestCase):
             pairs = GATE.check_all(GATE.Path(root))
             self.assertEqual(len(pairs), 1, pairs)
             site_a, site_b, _text_a, _text_b = pairs[0]
-            # The two sites carry the SAME (colliding) label - that is
-            # the defect's premise - yet the pair must be reported.
-            self.assertEqual(site_a, "cj.yml: Commit tuning config")
-            self.assertEqual(site_b, "cj.yml: Commit tuning config")
+            # The two jobs' copies now carry DISAMBIGUATED labels
+            # (this port's job component): a maintainer reading the
+            # warning is sent to the job whose copy to open, where the
+            # pre-port form read as a bare self-pair.
+            self.assertEqual(
+                sorted([site_a, site_b]),
+                [
+                    "cj.yml: daily/Commit tuning config",
+                    "cj.yml: weekly/Commit tuning config",
+                ],
+            )
+            self.assertNotEqual(site_a, site_b)
 
     def test_compiled_lock_files_are_out_of_scope(self):
         # gh-aw compiled *.lock.yml artifacts are regenerated from
@@ -501,6 +509,62 @@ class GateUnitTests(unittest.TestCase):
             _write(root, ".github/workflows/c.lock.yml", WORKFLOW_A)
             violations = GATE.check_all(GATE.Path(root))
             self.assertEqual(len(violations), 1)
+
+    def test_site_labels_carry_the_job_component(self):
+        # The reviewer's residual finding on PR #1550: the site label
+        # was ``file: step`` with no job component, so a warning
+        # naming a step name repeated across jobs (build-test.yml
+        # repeats ``Set up Go`` across two jobs and ``Checkout``
+        # across five) read as ``cj.yml: Set up Go and cj.yml: Set up
+        # Go`` - unfindable, and it reads as a self-pair. The label
+        # now names the job each repeated step lives in, matching the
+        # port siblings (docs #7903, console-marketplace #1296) and
+        # the console reference (console #25684's 6afcca90/b0e65ea
+        # lineage). Red on the pre-port gate: the sites came back
+        # job-less.
+        with tempfile.TemporaryDirectory() as root:
+            _write(root, ".github/workflows/t.yml", WORKFLOW_TWO_STEPS)
+            sites = [
+                site
+                for site, _block_id, _body in GATE._iter_run_blocks(
+                    GATE.Path(root) / ".github" / "workflows" / "t.yml"
+                )
+            ]
+            for site in sites:
+                self.assertRegex(
+                    site, r"^t\.yml: build/",
+                    "every site label in a jobs: workflow must name the "
+                    "job before the step: " + site,
+                )
+
+    def test_two_space_keys_outside_jobs_are_not_job_names(self):
+        # The job component's guard: a 2-space key under a top-level
+        # section OTHER than jobs: (env:, defaults:) must never be
+        # taken for a job name - a run block under it would be
+        # mislabeled with an env key. The workflow below carries a
+        # top-level env: block; the drift pair it contains still
+        # reports with the plain (job-less until jobs:) form, not
+        # ``some_var/...``.
+        workflow = (
+            "name: W\non: [push]\n"
+            "env:\n  some_var: value\n"
+            "jobs:\n  build:\n    runs-on: ubuntu-latest\n"
+            "    steps:\n      - name: Step one\n        run: |\n"
+            + DEDUP_BLOCK
+            + "      - name: Step two\n        run: |\n"
+            + DEDUP_BLOCK_DRIFTED
+        )
+        with tempfile.TemporaryDirectory() as root:
+            _write(root, ".github/workflows/e.yml", workflow)
+            violations = GATE.check_all(GATE.Path(root))
+            self.assertEqual(len(violations), 1)
+            for site in (violations[0][0], violations[0][1]):
+                self.assertNotIn(
+                    "some_var", site,
+                    "a 2-space key under top-level env: must not be "
+                    "mistaken for a job name: " + site,
+                )
+                self.assertIn("build/", site)
 
 
 class GateCLITests(unittest.TestCase):
