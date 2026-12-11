@@ -28,6 +28,26 @@ as ``::warning::`` and the gate exits 0, so the tree's existing drifted
 pairs become visible without breaking CI. The enforcement flip waits
 for a green release window and is NOT part of this port.
 
+Two further calibrations were added when the docs repository's audit
+of the same ported gate (kubestellar/docs#7892, fixed by docs PR
+#7893) found two site-attribution defects the PR-review round here
+had not caught, and console's audit (console #25683, PR #25684)
+measured the same pair on its own tree (60 warning pairs, 23 of them
+a step paired against itself):
+
+1. **A step cannot drift against itself.** Two same-shaped
+   statements inside ONE run block are sibling commands of one step,
+   not copies at two sites; the drift class is copies at DIFFERENT
+   sites, so same-site pairs are skipped. On console's tree this was
+   23 of 60 warning pairs - noise that buries the real pairs.
+2. **``*.lock.yml`` files are out of scope.** They are gh-aw
+   COMPILED artifacts ("DO NOT EDIT", regenerated from their
+   sources): a divergence between two locks is a compiler-version or
+   source difference, never hand drift, and reporting it sends a
+   maintainer to edit a file the header forbids editing. This tree
+   carries none today (verified at the fix landing); the ``*.yml``
+   glob already matches them, so they are filtered out.
+
 What this gate checks
 ---------------------
 Every ``run:`` block in every workflow — a block-scalar body
@@ -44,8 +64,9 @@ holding, not a miss: the four #1543 dedup sites are rewired to the
 tested ``select-tracker`` mode, so no pasted dedup block remains.
 
 Deliberately out of scope: ``uses:``/``with:`` blocks, ``env:`` maps,
-comment lines, ``echo``/``printf`` statements, and statements below
-the token floor (a two-token line is not a copy, it is the language).
+comment lines, ``echo``/``printf`` statements, statements below
+the token floor (a two-token line is not a copy, it is the language),
+same-site statement pairs, and compiled ``*.lock.yml`` artifacts.
 The gate compares only shell statements inside ``run:`` blocks, which
 is where the pasted-logic class lives.
 
@@ -236,7 +257,14 @@ def collect_copies(root: Path) -> dict[str, list[tuple[str, str]]]:
     copies: dict[str, list[tuple[str, str]]] = defaultdict(list)
     if not workflow_dir.is_dir():
         return copies
-    for workflow in sorted(workflow_dir.glob("*.yml")):
+    # ``*.lock.yml`` files are gh-aw COMPILED artifacts ("DO NOT
+    # EDIT", regenerated from their sources): a divergence between two
+    # locks is a compiler-version or source difference, never hand
+    # drift (docs #7892's exclusion, mirrored by console #25683;
+    # this tree carries none today, the filter keeps it that way).
+    for workflow in sorted(
+        p for p in workflow_dir.glob("*.yml") if not p.name.endswith(".lock.yml")
+    ):
         for site, body in _iter_run_blocks(workflow):
             for statement in _split_statements(body):
                 normalized = _normalize(statement)
@@ -283,6 +311,15 @@ def check_all(root: Path) -> list[tuple[str, str, str, str]]:
         variants = sorted(texts.items())
         first_text, first_sites = variants[0]
         for other_text, other_sites in variants[1:]:
+            # A step cannot drift against itself: two same-shaped
+            # statements inside ONE run block are sibling commands of
+            # one step, not copies at two sites. The drift class is
+            # copies at DIFFERENT sites (docs #7892's audited shape,
+            # measured on console's tree as 23 of 60 warning pairs:
+            # a step's own same-shaped command pair reported as a
+            # drifted copy of the step with itself).
+            if first_sites[0] == other_sites[0]:
+                continue
             violations.append(
                 (first_sites[0], other_sites[0], first_text, other_text)
             )

@@ -149,6 +149,22 @@ jobs:
 """ + DEDUP_BLOCK_DRIFTED
 
 
+# One run block carrying TWO same-shaped, textually divergent
+# statements: sibling commands of one step, not copies at two sites
+# (the docs #7892 / console #25633 audited shape - a step reported as
+# drifted against itself; console measured 23 of its 60 warning pairs
+# as exactly this).
+SELF_PAIR_WORKFLOW = """name: S
+on: [push]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: One step two arms
+        run: |
+""" + DEDUP_BLOCK + DEDUP_BLOCK_DRIFTED
+
+
 def _workflow_with_one_line_run(name, command):
     return (
         "name: W\non: [push]\njobs:\n  build:\n    runs-on: ubuntu-latest\n"
@@ -398,6 +414,51 @@ class GateUnitTests(unittest.TestCase):
                 _workflow_with_one_line_run("Leg two", one_liner),
             )
             self.assertEqual(GATE.check_all(GATE.Path(root)), [])
+
+    def test_a_step_cannot_drift_against_itself(self):
+        # The docs #7892 / console #25683 site-attribution fix: two
+        # same-shaped statements inside ONE run block are sibling
+        # commands of one step, not copies at two sites. The drift
+        # class is copies at DIFFERENT sites; a same-site pair is
+        # noise that buries the real pairs (console's audit measured
+        # 23 of its 60 warning pairs as exactly this shape). Red on
+        # the pre-fix gate: the pair loop reported the step with
+        # itself.
+        with tempfile.TemporaryDirectory() as root:
+            _write(root, ".github/workflows/s.yml", SELF_PAIR_WORKFLOW)
+            self.assertEqual(GATE.check_all(GATE.Path(root)), [])
+
+    def test_compiled_lock_files_are_out_of_scope(self):
+        # gh-aw compiled *.lock.yml artifacts are regenerated from
+        # their sources: a divergence between two locks is a compiler
+        # or source difference, never hand drift, and reporting it
+        # sends a maintainer to edit a file whose header forbids
+        # editing (docs #7892's exclusion; this tree carries none
+        # today). Red on the pre-fix gate: the *.yml glob matched
+        # *.lock.yml too.
+        with tempfile.TemporaryDirectory() as root:
+            _write(root, ".github/workflows/a.lock.yml", WORKFLOW_A)
+            _write(
+                root,
+                ".github/workflows/b.lock.yml",
+                _workflow_with_body(DEDUP_BLOCK_DRIFTED),
+            )
+            self.assertEqual(GATE.check_all(GATE.Path(root)), [])
+
+    def test_hand_authored_yml_still_scanned_beside_locks(self):
+        # The lock-file filter must not swallow the hand-authored
+        # files: the founding drifted pair still reports when a
+        # compiled lock file sits in the same directory.
+        with tempfile.TemporaryDirectory() as root:
+            _write(root, ".github/workflows/a.yml", WORKFLOW_A)
+            _write(
+                root,
+                ".github/workflows/b.yml",
+                _workflow_with_body(DEDUP_BLOCK_DRIFTED),
+            )
+            _write(root, ".github/workflows/c.lock.yml", WORKFLOW_A)
+            violations = GATE.check_all(GATE.Path(root))
+            self.assertEqual(len(violations), 1)
 
 
 class GateCLITests(unittest.TestCase):
