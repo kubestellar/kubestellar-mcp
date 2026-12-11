@@ -363,7 +363,8 @@ class GateUnitTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             _write(root, ".github/workflows/t.yml", WORKFLOW_TWO_STEPS)
             sites = [
-                site for site, _body in GATE._iter_run_blocks(
+                site
+                for site, _block_id, _body in GATE._iter_run_blocks(
                     GATE.Path(root) / ".github" / "workflows" / "t.yml"
                 )
             ]
