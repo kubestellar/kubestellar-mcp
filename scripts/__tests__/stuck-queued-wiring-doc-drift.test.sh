@@ -1,0 +1,223 @@
+#!/bin/bash
+# scripts/__tests__/stuck-queued-wiring-doc-drift.test.sh
+#
+# Drift tests for the wiring state of the `stuck-queued-count` mode
+# (kubestellar-mcp#1551's script half, landed PR #1552; the workflow
+# half is specced on kubestellar-mcp#1567 after #1551 and #1557 each
+# closed while the half stayed unlanded). The mode detects the
+# run-that-never-starts class - a workflow run that enters `queued`
+# and never starts has no conclusion, no jobs and no events, so the
+# canary's notify-job reads, the patrol's `startup_failure` queries
+# and every `notify` alert are blind to it - and it is CI-tested dead
+# code from the workflow layer's perspective until a workflow step
+# invokes it.
+#
+# The runbook's manual safeguard item 12 is the one paragraph that
+# records which of the two states the repository is in: unwired ("No
+# workflow invokes the detector mode yet ... until then this paragraph
+# and the mode are the coverage") or wired (the caveat flipped to name
+# the `Check for stuck queued runs` step). Neither state is wrong on
+# its own; what is wrong is the two halves disagreeing, in either
+# direction:
+#
+#   - a canary carrying the step while item 12 still says nothing
+#     invokes the mode tells a responder there is no automated
+#     detection when there is, so they keep hand-running a count the
+#     canary already takes;
+#   - a runbook that flips its caveat to name the step before the step
+#     lands (or after a refactor silently drops it) documents
+#     coverage that does not exist - the exact false-coverage shape
+#     safeguard 8's own history (#1444) and the #1546 stale-sentence
+#     fix both paid for.
+#
+# These pins are source-driven in both directions, the same shape the
+# scheduled-workflow-doc-drift and alert-canary-staleness-doc-drift
+# suites use: the wired state is read from `.github/workflows/
+# alert-canary.yml` (does it carry a step invoking the mode?), and the
+# documented state from item 12's paragraph (does it still carry the
+# unwired caveat sentence?). A mismatch fails with the PR that causes
+# it, so the workflow half of #1567 cannot land without its runbook
+# flip (which is why the mode's wiring PR carries both files), and a
+# future refactor cannot drop the step and leave the runbook claiming
+# coverage (the #1557 lineage: two trackers closed over exactly this
+# unheld state).
+#
+# The step-detection anchor is the mode invocation itself
+# (`stuck-queued-count`) anywhere in the canary file, not the step's
+# `- name:` line: the name is presentation, the invocation is the
+# wiring, and a renamed step that still invokes the mode is wired
+# while a same-named step that does not is not.
+#
+# The item-12 anchor is the caveat sentence's stable fragment, not its
+# line numbers: the paragraph wraps, and the caveat is what flips when
+# the wiring lands, so both directions of the flip are pinned by one
+# fragment each ("No workflow invokes the detector mode yet" for
+# unwired, the step-name fragment `Check for stuck queued runs` for
+# wired).
+
+set -euo pipefail
+
+TESTS_RUN=0
+TESTS_PASSED=0
+TESTS_FAILED=0
+
+pass() {
+  TESTS_RUN=$((TESTS_RUN + 1))
+  TESTS_PASSED=$((TESTS_PASSED + 1))
+  echo "  ✓ $1"
+}
+
+fail() {
+  TESTS_RUN=$((TESTS_RUN + 1))
+  TESTS_FAILED=$((TESTS_FAILED + 1))
+  echo "  ✗ $1"
+  echo "    → $2"
+}
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+RUNBOOK="$ROOT/runbooks/mcp-server-operations/ci-incidents-and-escalation.md"
+CANARY="$ROOT/.github/workflows/alert-canary.yml"
+PATROL_SCRIPT="$ROOT/scripts/startup_failure_patrol.sh"
+PATROL_SUITE="$ROOT/scripts/__tests__/startup-failure-patrol.test.sh"
+
+if [ ! -f "$RUNBOOK" ]; then
+  echo "stuck-queued-wiring-doc-drift.test.sh: runbook not found at $RUNBOOK" >&2
+  exit 2
+fi
+if [ ! -f "$CANARY" ]; then
+  echo "stuck-queued-wiring-doc-drift.test.sh: canary not found at $CANARY" >&2
+  exit 2
+fi
+
+echo ""
+echo "stuck-queued-wiring-doc-drift (runbook item 12 vs alert-canary.yml wiring)"
+echo ""
+
+# The wired state: any canary step invoking the mode. The mode prints
+# one run_count line, so a workflow that merely mentions the mode in a
+# comment without invoking it would still match a looser grep; the
+# anchor is the invocation text `startup_failure_patrol.sh
+# stuck-queued-count`, which no comment carries (the file's comments
+# name the mode as `stuck-queued-count` alone).
+CANARY_INVOKE="$(grep -c 'startup_failure_patrol\.sh stuck-queued-count' "$CANARY" || true)"
+
+# The documented state, sliced to item 12's paragraph so a stale
+# caveat sentence elsewhere in the runbook cannot satisfy the pin (the
+# #1546 lesson: a claim phrase in the wrong paragraph reads as
+# coverage). The slice runs from item 12's stable opening to the next
+# list item or section heading, whichever comes first.
+ITEM12_START="$(grep -nF 'A run that enters `queued` and never starts is invisible to every' "$RUNBOOK" | head -1 | cut -d: -f1)"
+if [ -z "$ITEM12_START" ]; then
+  echo "stuck-queued-wiring-doc-drift.test.sh: manual safeguard item 12 not found in $RUNBOOK" >&2
+  exit 2
+fi
+ITEM12_END="$(awk -v s="$ITEM12_START" 'NR > s && (/^ [0-9]+\. \*\*/ || /^## / || /^### /){print NR; exit}' "$RUNBOOK")"
+if [ -z "$ITEM12_END" ]; then ITEM12_END="$(wc -l < "$RUNBOOK")"; fi
+ITEM12="$(sed -n "${ITEM12_START},${ITEM12_END}p" "$RUNBOOK")"
+
+# Newline-joined before matching, the same shape the sibling drift
+# suites use for wrapped sentences (scheduled-workflow-doc-drift joins
+# the section for cases 3/5/6, the #1546 fix): the unwired caveat
+# wraps mid-sentence ("No workflow invokes the" ends one line,
+# "detector mode yet" starts the next), so a per-line record can never
+# see both halves of the sentence it must judge. Joining on spaces
+# (not removing them) keeps the fragment boundaries intact, and the
+# follow-on squeeze collapses the runbook's hanging indentation so a
+# fragment split by exactly one wrapped line still matches (the raw
+# join leaves the wrapped line's leading spaces between the halves:
+# "invokes the    detector mode").
+ITEM12_JOINED="$(printf '%s' "$ITEM12" | tr '\n' ' ' | tr -s ' ')"
+
+ITEM12_UNWIRED_CAVEAT="$(printf '%s' "$ITEM12_JOINED" | grep -cF 'No workflow invokes the detector mode yet' || true)"
+ITEM12_WIRED_CAVEAT="$(printf '%s' "$ITEM12_JOINED" | grep -cF 'Check for stuck queued runs' || true)"
+
+# Case 1: the two states agree. Exactly one of {canary wired,
+# runbook wired} must hold; the cross product is four states and two
+# of them are drift. This is the pin that makes the workflow half of
+# #1567 carry its runbook flip in the same PR, and holds the wired
+# state once it lands.
+if [ "$CANARY_INVOKE" -gt 0 ] && [ "$ITEM12_WIRED_CAVEAT" -gt 0 ]; then
+  pass "canary invokes stuck-queued-count and item 12 names the wired step (states agree: wired)"
+elif [ "$CANARY_INVOKE" -eq 0 ] && [ "$ITEM12_UNWIRED_CAVEAT" -gt 0 ]; then
+  pass "canary does not invoke the mode and item 12 carries the unwired caveat (states agree: unwired, kubestellar-mcp#1567's open half)"
+elif [ "$CANARY_INVOKE" -eq 0 ] && [ "$ITEM12_WIRED_CAVEAT" -gt 0 ]; then
+  fail "item 12 names a wired step but the canary does not invoke the mode" \
+    "the runbook documents coverage that does not exist; either land the Check for stuck queued runs step (kubestellar-mcp#1567 carries the exact spec) or restore the unwired caveat, in the same PR as this test's expectations"
+elif [ "$CANARY_INVOKE" -gt 0 ] && [ "$ITEM12_UNWIRED_CAVEAT" -gt 0 ]; then
+  fail "the canary invokes the mode but item 12 still says nothing invokes it" \
+    "flip item 12's caveat to name the Check for stuck queued runs step in the same PR that lands the step, so the runbook stops telling responders to hand-run a count the canary already takes"
+else
+  fail "item 12 carries neither the unwired caveat nor the wired step name" \
+    "the paragraph no longer records the wiring state at all; restore one of the two caveat forms (kubestellar-mcp#1567 records both) in the same PR as this test's expectations"
+fi
+
+# Case 2: the documented backstop command stays real. Item 12's
+# by-hand count is the manual backstop while the mode is unwired (and
+# the between-canary-runs backstop after it lands), so the command it
+# prints must keep naming the script that exists. The patrol's own
+# citation rotted exactly this way before (#1405's citation of an
+# unlanded workflow).
+if [ -f "$PATROL_SCRIPT" ]; then
+  pass "scripts/startup_failure_patrol.sh exists, as item 12's backstop command cites"
+else
+  fail "scripts/startup_failure_patrol.sh not found" \
+    "item 12's by-hand count names it as the backstop; remove or repoint the citation and this pin in the same PR"
+fi
+
+# Case 3: the mode the backstop invokes exists in the script it names,
+# and its regression suite beside it. A renamed or removed mode makes
+# item 12's command fail with the script's unknown-mode message, and
+# nothing else in this suite would catch that (case 1 reads only the
+# wiring state, not the mode's existence).
+if grep -q 'stuck-queued-count)' "$PATROL_SCRIPT"; then
+  pass "the stuck-queued-count mode exists in the patrol script"
+else
+  fail "the stuck-queued-count mode vanished from scripts/startup_failure_patrol.sh" \
+    "item 12's backstop command invokes it by name; repoint the paragraph (and the canary step, if wired) in the same PR"
+fi
+if [ -f "$PATROL_SUITE" ]; then
+  pass "the patrol's regression suite exists beside its script"
+else
+  fail "scripts/__tests__/startup-failure-patrol.test.sh not found" \
+    "the patrol script is CI-gated only through its test; a missing suite means the tested half is unguarded"
+fi
+
+# Case 4: while the mode is UNWIRED, item 12 keeps naming the live
+# tracker for the workflow half. The half lost two trackers to closing
+# keywords (#1551 via #1552's Fixes, #1557 via #1562's Closes while the
+# half stayed unlanded); the re-filed #1567 is the live carrier of the
+# wiring spec, and the paragraph's caveat sentence is where a reader
+# lands when the wiring is missing, so the citation is what makes the
+# gap actionable rather than merely described. The same rule the burst
+# suite's case 15 holds for the patrol's own gap (#1405). The pin is
+# conditional on the unwired state by design: once the step lands and
+# case 1 flips to wired, the citation retires with the caveat it rides
+# on (the spec on #1567 lands both edits in one PR), and a stale
+# citation surviving into the wired state would point a responder at a
+# closed gap - the mirror of citing a closed tracker for an open one.
+# The citation greps use herestrings, not printf pipes into grep -q,
+# the convention the sibling drift suites adopted for the same reason
+# (scheduled-workflow-doc-drift's SC2337 note): under set -euo
+# pipefail a pipe's exit code is subject to the SIGPIPE race.
+if [ "$CANARY_INVOKE" -eq 0 ]; then
+  if grep -qF 'issues/1567' <<< "$ITEM12_JOINED"; then
+    pass "item 12's caveat cites the live tracker #1567 for the unwired half"
+  else
+    fail "item 12 no longer cites #1567 as the live tracker for the unwired half" \
+      "the caveat sentence is where a reader lands when the wiring is missing; repoint it at the live tracker (or flip it with the step, which retires the citation) in the same PR"
+  fi
+else
+  if grep -qF 'issues/1567' <<< "$ITEM12_JOINED"; then
+    fail "item 12 still cites the wiring tracker #1567 after the step landed" \
+      "the citation rides the unwired caveat it was cut from; retire it with the caveat flip in the same PR that lands the step, so the wired state does not point at a closed gap"
+  else
+    pass "the wiring citation retired with the caveat when the step landed"
+  fi
+fi
+
+echo ""
+if [ "$TESTS_FAILED" -ne 0 ]; then
+  echo "✗ $TESTS_FAILED of $TESTS_RUN drift checks failed"
+  exit 1
+fi
+echo "✓ $TESTS_RUN drift checks passed"
