@@ -117,10 +117,10 @@ in `docs/alerts/README.md` for a copy-pasteable `scrape_configs` snippet.
 - `mcpserver_active_clusters` — reachable cluster count from the most recent discovery; a sudden drop indicates connectivity loss (see [Multi-Cluster Connectivity Loss](README.md#multi-cluster-connectivity-loss)). **`kubestellar-deploy`-only:** this gauge is set by `multicluster.Executor`'s entry points (`pkg/multicluster/executor.go`) from the result of cluster discovery — the all-clusters fan-out (`executeAll`), the explicit-cluster fan-out (`ExecuteOnSelected`), and the single-cluster leg (`executeSingle`) all publish the discovered count, so explicit-cluster-only sessions keep it current (issue #1422). Only `kubestellar-deploy` constructs an Executor. `kubestellar-ops` never calls `metrics.SetActiveClusters`, so on a `kubestellar-ops` target it never leaves 0 — do not use it or `MCPServerActiveClustersDroppedToZero` to monitor a `kubestellar-ops` deployment (see [`docs/slo.md`](../../docs/slo.md)).
 - `mcpserver_ai_query_total{provider,status}` / `mcpserver_ai_query_duration_seconds{provider}` — AI provider query volume, outcome, and latency (see `pkg/ai/claude/client.go`); watch alongside `MCPServerHighAIQueryErrorRate` in [`docs/alerts/mcpserver-rules.yaml`](../../docs/alerts/mcpserver-rules.yaml).
 - `mcpserver_ai_query_errors_total{provider,error_kind}` — AI provider query error volume, classified by the same closed `error_kind` enum as `mcpserver_tool_errors_total`, plus an AI-specific `ai_api` kind for non-2xx provider responses (see `pkg/ai/claude/client.go`); use to tell a local/timeout failure apart from a provider-side rejection before escalating.
-- `mcpserver_gitops_sync_total{cluster,action}` / `mcpserver_gitops_sync_duration_seconds{cluster}` — GitOps sync resource outcomes (`created`/`updated`/`unchanged`/`failed`/`skipped`) and latency per cluster (see `pkg/gitops/sync.go`); watch alongside `MCPServerHighGitOpsSyncFailureRate` and `MCPServerHighGitOpsSyncLatencyP95` in [`docs/alerts/mcpserver-rules.yaml`](../../docs/alerts/mcpserver-rules.yaml) — see [Diagnosing High GitOps Sync or Drift-Detection Latency](#diagnosing-high-gitops-sync-or-drift-detection-latency) if the latter fires.
+- `mcpserver_gitops_sync_total{cluster,action}` / `mcpserver_gitops_sync_duration_seconds{cluster}` — GitOps sync resource outcomes (`created`/`updated`/`unchanged`/`failed`/`skipped`) and latency per cluster (see `pkg/gitops/sync.go`, and since kubestellar-mcp#1548 also the whole-cluster failure arms in `pkg/deploy/mcp/gitops` — the `GetConfig`/`NewManifestSyncer`/`Syncer.Sync`-error paths of the fan-out, which never reach the `Syncer` and so record their own `action="failed"` observation); watch alongside `MCPServerHighGitOpsSyncFailureRate` and `MCPServerHighGitOpsSyncLatencyP95` in [`docs/alerts/mcpserver-rules.yaml`](../../docs/alerts/mcpserver-rules.yaml) — see [Diagnosing High GitOps Sync or Drift-Detection Latency](#diagnosing-high-gitops-sync-or-drift-detection-latency) if the latter fires.
 - `mcpserver_multicluster_operation_total{cluster,status}` / `mcpserver_multicluster_operation_duration_seconds{cluster}` — per-cluster outcomes and latency of multi-cluster fan-out operations (`pkg/multicluster.Executor`'s `executeAcrossClusters` and, since kubestellar-mcp#1467, `executeSingle` — the single-cluster leg records the same per-cluster series, so an explicitly-named cluster contributes to the SLO 7 SLI too); `kubestellar-deploy`-only (only it constructs an Executor), and a fan-out call's overall `mcpserver_tool_calls_total` entry records `cluster="none"`, so this is the only place per-cluster success/failure is observable for those calls. A slow cluster can still record `status="success"`, so the duration histogram surfaces what the outcome counter cannot. Watch alongside `MCPServerHighMulticlusterOperationFailureRate` and `MCPServerHighMulticlusterOperationLatencyP95` in [`docs/alerts/mcpserver-rules.yaml`](../../docs/alerts/mcpserver-rules.yaml) — see [Diagnosing High GitOps Sync Failure Rate or Multi-Cluster Fan-Out Failures/Latency](#diagnosing-high-gitops-sync-failure-rate-or-multi-cluster-fan-out-failureslatency) when either fires.
 - `mcpserver_deprecated_tool_calls_total{tool}` — tool calls dispatched through a deprecated tool-name alias rather than the tool's current name (the v1.0 deprecation cycle, kubestellar-mcp#1469; recorded by both servers' dispatch legs when a `tools/call` name resolves through a registered alias). Informational: the call succeeds through the alias until its removal version, so watch alongside `MCPServerDeprecatedToolCalls` in [`docs/alerts/mcpserver-rules.yaml`](../../docs/alerts/mcpserver-rules.yaml) — the tool label is the old name, which is what a migration effort needs to count, and each dispatch also emits a `deprecated tool alias called` structured log line carrying the replacement and removal version.
-- `mcpserver_gitops_drift_total{cluster,drift_type}` / `mcpserver_gitops_drift_duration_seconds{cluster}` — detected drift count (`missing`/`modified`) and detection latency per cluster (see `pkg/gitops/drift.go`); **`error` is not drift** — it marks a resource whose check could not be completed (API errors, RBAC denials in `checkResource`, or a whole-cluster detector failure), i.e. an unknown state, recorded distinctly since kubestellar-mcp#1490 so it can be told from genuinely-missing resources (it was previously folded into `missing` with no distinct label). Watch `drift_type="error"` alongside `MCPServerGitOpsDriftCheckErrors` in [`docs/alerts/mcpserver-rules.yaml`](../../docs/alerts/mcpserver-rules.yaml) — see [Diagnosing GitOps Drift Check Failures](#diagnosing-gitops-drift-check-failures) when it fires; `MCPServerHighGitOpsDriftLatencyP95` covers the duration series (see [Diagnosing High GitOps Sync or Drift-Detection Latency](#diagnosing-high-gitops-sync-or-drift-detection-latency)). The informational `missing`/`modified` counts have no count/rate alert by design (see [`docs/alerts/README.md`](../../docs/alerts/README.md)).
+- `mcpserver_gitops_drift_total{cluster,drift_type}` / `mcpserver_gitops_drift_duration_seconds{cluster}` — detected drift count (`missing`/`modified`) and detection latency per cluster (see `pkg/gitops/drift.go`, and since kubestellar-mcp#1548 also the whole-cluster failure arms in `pkg/deploy/mcp/gitops` — the `GetConfig`/`NewDriftDetector`/`DetectDrift`-error paths of the fan-out, which never run the detector and so record their own `error` observation); **`error` is not drift** — it marks a resource whose check could not be completed (API errors, RBAC denials in `checkResource`, or a whole-cluster detector failure), i.e. an unknown state, recorded distinctly since kubestellar-mcp#1490 so it can be told from genuinely-missing resources (it was previously folded into `missing` with no distinct label). Watch `drift_type="error"` alongside `MCPServerGitOpsDriftCheckErrors` in [`docs/alerts/mcpserver-rules.yaml`](../../docs/alerts/mcpserver-rules.yaml) — see [Diagnosing GitOps Drift Check Failures](#diagnosing-gitops-drift-check-failures) when it fires; `MCPServerHighGitOpsDriftLatencyP95` covers the duration series (see [Diagnosing High GitOps Sync or Drift-Detection Latency](#diagnosing-high-gitops-sync-or-drift-detection-latency)). The informational `missing`/`modified` counts have no count/rate alert by design (see [`docs/alerts/README.md`](../../docs/alerts/README.md)).
 - `mcpserver_protocol_errors_total{kind}` - JSON-RPC requests rejected before tool dispatch, by closed kind (`parse_error` for `-32700`, `unknown_method` for `-32601`, `invalid_params` for `-32602`, `unknown_tool` for a decoded `tools/call` naming no registered tool; recorded by `pkg/mcp/rpcloop` and both servers' `handleToolsCall`). These never appear in `mcpserver_tool_calls_total`, so a non-zero count here with zero tool-call traffic means a client is connected but cannot make a single valid request - see [Diagnosing Protocol Errors (Parse, Unknown Method, Invalid Params)](networking-and-protocol.md#diagnosing-protocol-errors-parse-unknown-method-invalid-params) when `MCPServerProtocolErrors` fires.
 - `mcpserver_response_write_failures_total` — JSON-RPC responses that failed to write to the stdio transport, counted by `rpcloop.SendResponse` itself (the single shared write point in both binaries). The only metrics-visible signal of a broken transport: the server keeps dispatching, so every `mcpserver_tool_calls_total` series keeps recording `status="success"` while each response is lost, and every ratio-based SLO 1 alert stays silent by construction. A single series per process, no labels (the transport is stdio-only and per-server). See [Diagnosing Response Write Failures](networking-and-protocol.md#diagnosing-response-write-failures) when `MCPServerResponseWriteFailures` fires.
 
@@ -431,7 +431,15 @@ never calls the GitOps `Syncer` or constructs a `multicluster.Executor`.
 3. For `MCPServerHighGitOpsSyncFailureRate`: a failed sync still records
    per-resource outcomes, so check which resources failed via
    `kubectl --context <context-name> get events` on the target cluster
-   before assuming the MCP server itself is at fault.
+   before assuming the MCP server itself is at fault. A cluster whose
+   sync never started (the fan-out's `Failed to get config` /
+   `Failed to create syncer` arms) also records one `action="failed"`
+   observation since kubestellar-mcp#1548 - before that, a whole-cluster
+   failure showed only in the tool response's summary while this counter
+   read nothing for it. A name that is not in the kubeconfig records on
+   the fixed `cluster="other"` label instead (#1549's review), so the
+   counter's label set stays capped by the discovered cluster set; the
+   sync summary in the tool response carries the unrecognized name.
 
 4. For `MCPServerHighMulticlusterOperationFailureRate`: this reflects a
    per-cluster failure within a fan-out call — other clusters in the same
@@ -473,6 +481,15 @@ regression on a cluster made every manifest read as missing drift — the
 exact condition a human reconciles by re-applying resources that already
 exist. Do not reconcile `error` results; fix the check first.
 
+Whole-cluster failures were invisible to this counter before
+kubestellar-mcp#1548: the recording call lived only inside
+`DriftDetector.DetectDrift`, which never runs when the fan-out's
+`GetConfig` or `NewDriftDetector` arms fail, so those arms produced an
+in-band `error` entry in the tool response while the alert read a clean
+window. Each arm now records its own observation (one `error` count per
+failed cluster), so the alert fires on whole-cluster failures too and the
+cluster-isolation step below can see them.
+
 ### Steps
 
 1. Enable the metrics endpoint if it is not already running for this
@@ -488,7 +505,17 @@ exist. Do not reconcile `error` results; fix the check first.
    connectivity rather than the MCP server itself. If every checked
    resource on one cluster is `error`, suspect a whole-cluster failure
    (the `Failed to get config` / `Failed to create detector` arms) rather
-   than per-resource denials.
+   than per-resource denials. A whole-cluster failure itself also produces
+   exactly one `error` observation for that cluster (kubestellar-mcp#1548):
+   a cluster with a lone error count and no per-resource entries in the
+   tool response is the `GetConfig`/`NewDriftDetector` arm, not a
+   per-resource denial. A whole-cluster failure for a cluster name that is
+   **not** in the kubeconfig (a typo or a stale context) instead records on
+   the fixed `cluster="other"` label (#1549's review): the raw name never
+   becomes a series, so the label set stays capped by the discovered
+   cluster set, and the tool response (not the metrics) is what names the
+   unrecognized string. An `other` count with no matching response entry
+   means a caller passed a name the kubeconfig does not know.
 
 3. Identify the failing resources from the `detect_drift` tool response:
    its summary line `Check errors (state unknown, not drift): N` and each

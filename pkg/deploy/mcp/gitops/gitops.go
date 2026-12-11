@@ -9,8 +9,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"time"
 
 	upstreamgitops "github.com/kubestellar/kubestellar-mcp/pkg/gitops"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 	"github.com/kubestellar/kubestellar-mcp/pkg/multicluster"
 	nsval "github.com/kubestellar/kubestellar-mcp/pkg/security/namespace"
 	"k8s.io/client-go/rest"
@@ -19,6 +21,12 @@ import (
 // maxConcurrentClusters bounds how many clusters are processed concurrently
 // by runClusterTasks.
 const maxConcurrentClusters = 20
+
+// otherGitOpsClusterLabel is the bounded label value used in place of a
+// caller-supplied cluster name that does not match any cluster known to
+// this server's kubeconfig (the gitops twin of pkg/mcp/server's
+// otherClusterLabel).
+const otherGitOpsClusterLabel = "other"
 
 // ClusterAccess is the narrow slice of *multicluster.ClientManager that the
 // gitops handlers need: discovering clusters and resolving per-cluster
@@ -83,6 +91,56 @@ func runClusterTasks(clusterNames []string, fn func(string)) {
 	wg.Wait()
 }
 
+// boundedGitOpsClusterLabel validates a caller-supplied cluster name against
+// this server's discovered kubeconfig contexts before it is used as a
+// Prometheus label value by the whole-cluster failure arms (#1548's review).
+// Before those arms existed, mcpserver_gitops_* series were only recorded
+// inside DriftDetector.DetectDrift / Syncer.Sync, which run only after
+// GetConfig resolved the name against the kubeconfig, so the cluster label
+// was bounded to the kubeconfig context set - the invariant pkg/metrics
+// documents. The failure arms record caller-supplied strings directly, and
+// a garbage or unknown name that fails GetConfig would otherwise mint a new
+// series per distinct string (unbounded cardinality), regardless of that
+// invariant. Unrecognized names are mapped to the fixed
+// otherGitOpsClusterLabel value; the tool response keeps the raw name so the
+// in-band entry still tells the caller which name failed (the #1490
+// contract). The discovered set is computed once per call, not per arm,
+// since a fan-out's arms run concurrently against the same targets.
+func (s *Server) boundedGitOpsClusterLabel(cluster string, known map[string]bool) string {
+	if cluster == "" {
+		return cluster
+	}
+	if known == nil {
+		return otherGitOpsClusterLabel
+	}
+	if known[cluster] {
+		return cluster
+	}
+	return otherGitOpsClusterLabel
+}
+
+// knownGitOpsClusters returns the set of cluster names this server's
+// kubeconfig knows, or nil when discovery fails or returns nothing usable
+// (the caller's labels then all bound to otherGitOpsClusterLabel, the same
+// conservative fallback boundedClusterLabel uses).
+func (s *Server) knownGitOpsClusters() map[string]bool {
+	if s.Access == nil {
+		return nil
+	}
+	clusters, err := s.Access.DiscoverClusters()
+	if err != nil {
+		return nil
+	}
+	if len(clusters) == 0 {
+		return nil
+	}
+	known := make(map[string]bool, len(clusters))
+	for _, c := range clusters {
+		known[c.Name] = true
+	}
+	return known
+}
+
 // HandleDetectDrift detects drift between git and clusters.
 func (s *Server) HandleDetectDrift(ctx context.Context, args json.RawMessage) (interface{}, error) {
 	var params struct {
@@ -142,14 +200,37 @@ func (s *Server) HandleDetectDrift(ctx context.Context, args json.RawMessage) (i
 	allDrifts := make([]upstreamgitops.DriftResult, 0)
 	var mu sync.Mutex
 
+	// Bounded label set for the failure arms' metrics (#1548's review):
+	// targetClusters is caller-supplied except on the discovery fallback,
+	// so the cluster label must be resolved against the kubeconfig set
+	// before any arm records with it.
+	knownClusters := s.knownGitOpsClusters()
+
 	// A per-cluster failure below records DriftTypeError, not
 	// DriftTypeMissing: nothing about the cluster's manifests was checked,
 	// so the state is unknown rather than missing - counting a whole
 	// cluster's failure as per-resource missing drift was the conflation
-	// kubestellar-mcp#1490 split out of the missing value.
+	// kubestellar-mcp#1490 split out of the missing value. Each failure arm
+	// also records its own mcpserver_gitops_drift_total observation via
+	// metrics.RecordGitOpsDrift (kubestellar-mcp#1548): the recording call
+	// otherwise lives inside DriftDetector.DetectDrift, which never runs on
+	// these arms, so a whole-cluster failure produced an in-band
+	// DriftTypeError entry in the tool response while the
+	// MCPServerGitOpsDriftCheckErrors alert read a clean window. One
+	// observation per failed cluster, the same count the response's entry
+	// list carries; no arm both appends a failure entry and runs the
+	// detector for the same cluster, so nothing double-counts. The
+	// observation's cluster label is bounded against the kubeconfig set
+	// (boundedGitOpsClusterLabel), keeping pkg/metrics' "cluster names are
+	// capped by the discovered cluster set" invariant on arms that record
+	// caller-supplied names before GetConfig bounds them.
 	runClusterTasks(targetClusters, func(cluster string) {
+		armStart := time.Now()
 		config, err := s.Access.GetConfig(cluster)
 		if err != nil {
+			metrics.RecordGitOpsDrift(s.boundedGitOpsClusterLabel(cluster, knownClusters), time.Since(armStart), map[string]int{
+				string(upstreamgitops.DriftTypeError): 1,
+			})
 			mu.Lock()
 			allDrifts = append(allDrifts, upstreamgitops.DriftResult{
 				Cluster:     cluster,
@@ -162,6 +243,9 @@ func (s *Server) HandleDetectDrift(ctx context.Context, args json.RawMessage) (i
 
 		detector, err := s.NewDriftDetector(config)
 		if err != nil {
+			metrics.RecordGitOpsDrift(s.boundedGitOpsClusterLabel(cluster, knownClusters), time.Since(armStart), map[string]int{
+				string(upstreamgitops.DriftTypeError): 1,
+			})
 			mu.Lock()
 			allDrifts = append(allDrifts, upstreamgitops.DriftResult{
 				Cluster:     cluster,
@@ -174,6 +258,9 @@ func (s *Server) HandleDetectDrift(ctx context.Context, args json.RawMessage) (i
 
 		drifts, err := detector.DetectDrift(ctx, manifests, cluster)
 		if err != nil {
+			metrics.RecordGitOpsDrift(s.boundedGitOpsClusterLabel(cluster, knownClusters), time.Since(armStart), map[string]int{
+				string(upstreamgitops.DriftTypeError): 1,
+			})
 			mu.Lock()
 			allDrifts = append(allDrifts, upstreamgitops.DriftResult{
 				Cluster:     cluster,
@@ -272,9 +359,29 @@ func (s *Server) HandleSyncFromGit(ctx context.Context, args json.RawMessage) (i
 	summaries := make([]upstreamgitops.SyncSummary, 0, len(targetClusters))
 	var mu sync.Mutex
 
+	// Bounded label set for the failure arms' metrics (#1548's review):
+	// same as HandleDetectDrift's - the sync arms record with the same
+	// caller-supplied strings the drift arms do.
+	knownClusters := s.knownGitOpsClusters()
+
+	// Each per-cluster failure arm below records its own
+	// mcpserver_gitops_sync_total{action="failed"} observation via
+	// metrics.RecordGitOpsSync (kubestellar-mcp#1548): the recording call
+	// otherwise lives inside Syncer.Sync, which never runs on these arms,
+	// so a whole-cluster sync failure produced a Failed:1 SyncSummary in
+	// the tool response while the MCPServerHighGitOpsSyncFailureRate
+	// numerator read nothing. One observation per failed cluster, matching
+	// the response's Failed count; the arms return before Syncer.Sync can
+	// record the same cluster, so nothing double-counts. The observation's
+	// cluster label is bounded against the kubeconfig set
+	// (boundedGitOpsClusterLabel), same as HandleDetectDrift's.
 	runClusterTasks(targetClusters, func(cluster string) {
+		armStart := time.Now()
 		config, err := s.Access.GetConfig(cluster)
 		if err != nil {
+			metrics.RecordGitOpsSync(s.boundedGitOpsClusterLabel(cluster, knownClusters), time.Since(armStart), map[string]int{
+				string(upstreamgitops.SyncActionFailed): 1,
+			})
 			mu.Lock()
 			summaries = append(summaries, upstreamgitops.SyncSummary{
 				Cluster: cluster,
@@ -291,6 +398,9 @@ func (s *Server) HandleSyncFromGit(ctx context.Context, args json.RawMessage) (i
 
 		syncer, err := s.NewManifestSyncer(config)
 		if err != nil {
+			metrics.RecordGitOpsSync(s.boundedGitOpsClusterLabel(cluster, knownClusters), time.Since(armStart), map[string]int{
+				string(upstreamgitops.SyncActionFailed): 1,
+			})
 			mu.Lock()
 			summaries = append(summaries, upstreamgitops.SyncSummary{
 				Cluster: cluster,
@@ -307,6 +417,9 @@ func (s *Server) HandleSyncFromGit(ctx context.Context, args json.RawMessage) (i
 
 		summary, err := syncer.Sync(ctx, manifests, cluster, opts)
 		if err != nil {
+			metrics.RecordGitOpsSync(s.boundedGitOpsClusterLabel(cluster, knownClusters), time.Since(armStart), map[string]int{
+				string(upstreamgitops.SyncActionFailed): 1,
+			})
 			mu.Lock()
 			summaries = append(summaries, upstreamgitops.SyncSummary{
 				Cluster: cluster,
