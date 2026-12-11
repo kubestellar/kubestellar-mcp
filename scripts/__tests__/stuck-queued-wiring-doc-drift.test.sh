@@ -195,15 +195,19 @@ fi
 # on (the spec on #1567 lands both edits in one PR), and a stale
 # citation surviving into the wired state would point a responder at a
 # closed gap - the mirror of citing a closed tracker for an open one.
+# The citation greps use herestrings, not printf pipes into grep -q,
+# the convention the sibling drift suites adopted for the same reason
+# (scheduled-workflow-doc-drift's SC2337 note): under set -euo
+# pipefail a pipe's exit code is subject to the SIGPIPE race.
 if [ "$CANARY_INVOKE" -eq 0 ]; then
-  if printf '%s' "$ITEM12_JOINED" | grep -qF 'issues/1567'; then
+  if grep -qF 'issues/1567' <<< "$ITEM12_JOINED"; then
     pass "item 12's caveat cites the live tracker #1567 for the unwired half"
   else
     fail "item 12 no longer cites #1567 as the live tracker for the unwired half" \
       "the caveat sentence is where a reader lands when the wiring is missing; repoint it at the live tracker (or flip it with the step, which retires the citation) in the same PR"
   fi
 else
-  if printf '%s' "$ITEM12_JOINED" | grep -qF 'issues/1567'; then
+  if grep -qF 'issues/1567' <<< "$ITEM12_JOINED"; then
     fail "item 12 still cites the wiring tracker #1567 after the step landed" \
       "the citation rides the unwired caveat it was cut from; retire it with the caveat flip in the same PR that lands the step, so the wired state does not point at a closed gap"
   else
