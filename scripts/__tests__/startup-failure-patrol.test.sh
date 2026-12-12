@@ -2547,3 +2547,45 @@ assert_contains "ensure-label override name reaches the create" \
   "$(cat "$stub_ensure_ovr/create.argv")" "custom/label"
 assert_contains "ensure-label override color reaches the create" \
   "$(cat "$stub_ensure_ovr/create.argv")" "112233"
+
+# --- 73. the verify walks the label list's pages (this repository
+# crossed 100 labels when kind/incident landed, so kind/* sorts onto
+# page 2; a page-1-only read would report the just-created label
+# absent, the exact false-absent the first CI run of the ensure
+# workflow red on) ---
+stub_ensure_paged="$work_dir/stub_ensure_paged"
+mkdir -p "$stub_ensure_paged"
+cat > "$stub_ensure_paged/gh" <<STUB
+#!/bin/bash
+if [ "\$1" = "label" ] && [ "\$2" = "create" ]; then
+  exit 0
+fi
+if [ "\$1" = "label" ] && [ "\$2" = "list" ]; then
+  page="1"
+  for arg in "\$@"; do
+    case "\$arg" in
+      --page) : ;;
+      [0-9]*) page="\$arg" ;;
+    esac
+  done
+  if [ "\$page" = "1" ]; then
+    i=0
+    while [ "\$i" -lt 100 ]; do
+      printf 'label-%03d\n' "\$i"
+      i=\$((i + 1))
+    done
+  else
+    printf '%s\n' "kind/incident"
+  fi
+  exit 0
+fi
+echo "unexpected gh invocation: \$*" >&2
+exit 99
+STUB
+chmod +x "$stub_ensure_paged/gh"
+output=$(GH="$stub_ensure_paged/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" ensure-label 2>&1)
+code=$?
+assert_exit_code "ensure-label paged-verify exit" 0 "$code"
+assert_contains "ensure-label paged-verify finds the label on page 2" "$output" \
+  "status=present"
