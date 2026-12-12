@@ -229,7 +229,7 @@ done
 # (a bound env the mode never read) set. The pin is the
 # never-clean fragment, which both the by-hand paragraph and the
 # workflow spec rely on.
-if printf '%s' "$ITEM13_JOINED" | grep -qF 'an absent measurement cannot'; then
+if grep -qF 'an absent measurement cannot' <<< "$ITEM13_JOINED"; then
   pass "item 13 states the absent-measurement polarity"
 else
   fail "item 13 lost the absent-measurement polarity sentence" \
