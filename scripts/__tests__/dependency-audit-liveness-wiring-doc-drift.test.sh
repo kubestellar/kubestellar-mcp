@@ -89,8 +89,12 @@ echo ""
 # The wired state: a canary step binding the audit's file into the
 # mode. The anchor is the binding itself; a comment naming the mode
 # without the binding is not wiring (the same rule the stuck-queued
-# suite's invocation anchor carries).
-CANARY_WIRED="$(grep -c 'LIVENESS_WORKFLOW=dependency-audit.yml' "$CANARY" || true)"
+# suite's invocation anchor carries). Both binding forms match: the
+# workflow's env-map form `LIVENESS_WORKFLOW: dependency-audit.yml`
+# and the by-hand inline form `LIVENESS_WORKFLOW=dependency-audit.yml`
+# (the backstop command), so a reformat of the env map cannot read as
+# an unwired canary.
+CANARY_WIRED="$(grep -cE 'LIVENESS_WORKFLOW[=:][[:space:]]*dependency-audit\.yml' "$CANARY" || true)"
 
 # The runbook's dependency-audit paragraph, sliced from the stable
 # tenth-workflow opening to the seven-workflows sentence break, then
