@@ -129,6 +129,16 @@ def _workflow_with_body(body):
     )
 
 
+def _workflow_two_steps(first_body, second_body):
+    """One workflow, one job, two named steps, one run block each."""
+    return (
+        "name: W\non: [push]\njobs:\n  build:\n    runs-on: ubuntu-latest\n"
+        "    steps:\n"
+        "      - name: Step one\n        run: |\n" + first_body
+        + "      - name: Step two\n        run: |\n" + second_body
+    )
+
+
 # The landing's site labels must name the step each run block lives in
 # even when the block is followed by ANOTHER step: a steps list's
 # blocks are separated by the next step's `- name:` line, which the
@@ -477,6 +487,79 @@ class GateUnitTests(unittest.TestCase):
                 ],
             )
             self.assertNotEqual(site_a, site_b)
+
+    def test_sibling_pair_plus_later_copy_still_reports_the_cross_block_pair(self):
+        # The PR #1550 review finding on the identity skip's landing: it
+        # compared only each text variant's FIRST site's run block, so a
+        # run block carrying sibling variants A and B (the shape the
+        # skip exists for) alongside a later run block carrying a copy
+        # of one of them was skipped entirely - both variants' first
+        # occurrences sat in the one sibling block, and the real
+        # cross-block pair (the later copy vs the sibling block's other
+        # variant: same identity key, divergent text, different run
+        # blocks, exactly this gate's drifted-copy definition) was
+        # permanently unreported. Reproduced at head with this shape:
+        # 0 violations where one real pair exists, both block orderings
+        # (a drifted twin pasted into the same step as its canonical
+        # form stayed invisible while the canonical form also existed
+        # at a later step); console #25684's second fix closed the same
+        # defect on the port this gate came from. The skip must hold
+        # for EVERY site combination of the two variants, so any single
+        # cross-block pairing between the two lists is reported and the
+        # skip fires only on a PURE sibling pair. Red on the pre-fix
+        # gate: the sibling-block-first orderings returned [].
+        variant_a = (
+            "          gh label create \"label-one\" --color \"ff0000\" "
+            "--description \"First description here long enough\" "
+            "--repo \"$REPOSITORY\" 2>/dev/null || true\n"
+        )
+        variant_b = (
+            "          gh label create \"label-two\" --color \"00ff00\" "
+            "--description \"Second description here long enough\" "
+            "--repo \"$REPOSITORY\" 2>/dev/null || true\n"
+        )
+        for copy_label, copied in (
+            ("variant A", variant_a),
+            ("variant B", variant_b),
+        ):
+            for first_block, second_block in (
+                # the sibling pair first, the copy in a later block
+                (variant_a + variant_b, copied),
+                # the copy first, the sibling pair in a later block
+                (copied, variant_a + variant_b),
+            ):
+                with tempfile.TemporaryDirectory() as root:
+                    _write(
+                        root, ".github/workflows/a.yml",
+                        _workflow_two_steps(first_block, second_block),
+                    )
+                    violations = GATE.check_all(GATE.Path(root))
+                    self.assertEqual(
+                        len(violations), 1,
+                        f"a sibling pair plus a copy of {copy_label} in a "
+                        f"different run block must report the cross-block "
+                        f"pair, not silence it",
+                    )
+                    site_a, site_b, _ta, _tb = violations[0]
+                    # the pair must name the two DIFFERENT steps, so a
+                    # maintainer reading the warning is sent to both
+                    # blocks, not to the sibling block alone.
+                    self.assertIn("Step one", site_a + site_b)
+                    self.assertIn("Step two", site_a + site_b)
+                    self.assertNotEqual(site_a, site_b)
+        # The skip itself still holds where it exists: a PURE sibling
+        # pair (both variants in one run block, no other block
+        # carrying either) stays silent - this is the noise the skip
+        # exists to remove, and the every-combination rule must not
+        # reintroduce it.
+        with tempfile.TemporaryDirectory() as root:
+            _write(
+                root, ".github/workflows/a.yml",
+                _workflow_two_steps(
+                    variant_a + variant_b, "          true\n"
+                ),
+            )
+            self.assertEqual(GATE.check_all(GATE.Path(root)), [])
 
     def test_compiled_lock_files_are_out_of_scope(self):
         # gh-aw compiled *.lock.yml artifacts are regenerated from

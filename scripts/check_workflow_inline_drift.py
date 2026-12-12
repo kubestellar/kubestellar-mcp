@@ -44,6 +44,12 @@ a step paired against itself):
    suppress real cross-job pairs (console's review caught exactly
    that). On console's tree the skip removed 23 of 60 warning pairs -
    genuine same-block siblings, noise that buried the real pairs.
+   The skip must hold for EVERY site combination of the two variants,
+   not just each variant's first representative: a sibling pair in
+   one block plus a copy of one variant in another block is a real
+   cross-block pair, and a first-site-only comparison (PR #1550's
+   review finding, the same defect console #25684's second fix
+   closed) skipped it entirely.
 2. **``*.lock.yml`` files are out of scope.** They are gh-aw
    COMPILED artifacts ("DO NOT EDIT", regenerated from their
    sources): a divergence between two locks is a compiler-version or
@@ -373,17 +379,42 @@ def check_all(root: Path) -> list[tuple[str, str, str, str]]:
             # a step's own same-shaped command pair reported as a
             # drifted copy of the step with itself). The skip
             # compares run-block IDENTITY, not site labels: a label
-            # is file + step name and repeats when a step name
+            # is file + job/step and repeats when a step name
             # repeats across jobs, so label equality would suppress
             # REAL cross-job pairs (the console sibling's review
             # measured its skip removing 2 such pairs - the
             # auto-qa-tuner.yml ``Commit tuning config`` family -
             # which is why the IDENTITY ``(file, run ordinal)`` is
             # the skip key here).
-            if first_sites[0][1] == other_sites[0][1]:
+            #
+            # The skip must hold for EVERY site combination of the
+            # two variants, not just each variant's first
+            # representative: a run block carrying sibling variants
+            # A and B (the shape the skip exists for) alongside a
+            # later run block carrying a copy of one of them is a
+            # real cross-block pair - same identity key, divergent
+            # text, different run blocks, exactly this gate's
+            # drifted-copy definition - and a first-site-only
+            # comparison (this port's PR #1550 review finding,
+            # console #25684's second fix) skipped it entirely,
+            # because both variants' first occurrences sat in the
+            # one sibling block. Any single cross-block pairing
+            # between the two lists is therefore reported; the skip
+            # fires only when NO cross-block combination exists (a
+            # pure sibling pair).
+            pair = next(
+                (
+                    (site_a, site_b)
+                    for site_a in first_sites
+                    for site_b in other_sites
+                    if site_a[1] != site_b[1]
+                ),
+                None,
+            )
+            if pair is None:
                 continue
             violations.append(
-                (first_sites[0][0], other_sites[0][0], first_text, other_text)
+                (pair[0][0], pair[1][0], first_text, other_text)
             )
     return violations
 
