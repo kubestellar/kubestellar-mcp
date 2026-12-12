@@ -1195,11 +1195,18 @@ one duplicated comment, not the record.
    the selected number on stdout, reduces a multi-match to the oldest
    open tracker with a warning naming every match, and exits 1 on a
    dead or unparseable query so a broken dedup never reads as
-   no-open-issue. The mode is landed, not yet wired: no workflow
-   invokes it at this head (the four sites' rewiring is specced on
-   #1543 for a workflows-capable lane), so every site, including all
-   three of the canary's, still runs the inline block until that
-   follow-up lands. The
+   no-open-issue. The mode is wired at every one of the four sites it
+   extracted: this workflow's open-issue check (via its step env's
+   `SEARCH_TITLE`), the alert canary's patrol-liveness leg (same
+   shape), and the canary's notify-failure and staleness legs (whose
+   step env carries `LABEL: alert-canary` and whose dynamic titles
+   export `SEARCH_TITLE` at call time). Beside the rewiring, the
+   copy-identity drift gate `scripts/check_workflow_inline_drift.py`
+   (ported from console's #25601, warning-only per the
+   console-marketplace#1200 ruling shape) runs in `build-test.yml` so
+   a future fifth paste of the block is reported instead of drifting
+   silently; its behavior suite is
+   `scripts/__tests__/check-workflow-inline-drift.test.py`. The
    patrol's own liveness has its own leg now too
    ([#1536](https://github.com/kubestellar/kubestellar-mcp/issues/1536)):
    `alert-canary.yml`'s "Check startup-failure patrol ran in last 24h"
