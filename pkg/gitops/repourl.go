@@ -32,6 +32,21 @@ const gitopsDNSTimeout = 3 * time.Second
 // library resolver used by the production path.
 var gitopsHostResolver = net.DefaultResolver.LookupHost
 
+// SetGitopsHostResolver replaces the DNS resolver used by
+// validateRepoURLWithSchemes' hostname branch, returning a function
+// that restores the previous resolver. It is the exported test seam the
+// gitopsHostResolver comment above promises, mirroring the Helm-side
+// SetHostResolver (pkg/deploy/mcp/helm/validate.go): integration tests
+// substitute a two-answer resolver pair - a public answer for pass-1
+// validation, a blocked answer swapped into netguard.DefaultResolver
+// for the pre-clone re-check - to drive the DNS-rebinding shape
+// through ReadFromGit without network egress (see issue #884, #1587).
+func SetGitopsHostResolver(resolve func(ctx context.Context, host string) ([]string, error)) (restore func()) {
+	orig := gitopsHostResolver
+	gitopsHostResolver = resolve
+	return func() { gitopsHostResolver = orig }
+}
+
 // isGitopsBlockedIP returns true if ip falls into a range that must not be
 // contacted by git clone (loopback, private, link-local, unspecified, CGNAT,
 // cloud metadata). Delegates to the shared predicate in pkg/security/netguard
