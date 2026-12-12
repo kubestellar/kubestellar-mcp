@@ -306,6 +306,14 @@ has fired (see [SLO 1/2](../../docs/slo.md)).
 5. If `error_kind` shows a concentration of `timeout`: confirm the target
    cluster is reachable at all per
    [Multi-Cluster Connectivity Loss](README.md#multi-cluster-connectivity-loss).
+6. If `error_kind` shows a concentration of `auth_forbidden` (kubestellar-mcp#1570):
+   the API server is rejecting the reads the tools themselves need - a
+   locked-down kubeconfig (restricted-view, CI identity, read-only
+   operator) or an authorization mode that does not admit this identity,
+   not an MCP server defect. The RBAC tools' responses carry the
+   remediation hint (check the kubeconfig's user with
+   `kubectl auth can-i --list` and the server's authorization mode);
+   re-run the tool and read the hint before investigating the MCP server.
 
 ---
 

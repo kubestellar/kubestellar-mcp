@@ -36,6 +36,13 @@ const (
 	ErrorKindK8sAPI    ErrorKind = "k8s_api"
 	ErrorKindTimeout   ErrorKind = "timeout"
 	ErrorKindBlockedIP ErrorKind = "blocked_ip"
+	// ErrorKindAuthForbidden classifies an API-server authorization
+	// rejection (403 Forbidden / 401 Unauthorized) distinctly from the
+	// generic k8s_api kind: a locked-down kubeconfig denied the read the
+	// analysis itself needs, which routes triage to the credential and
+	// the server's authorization mode rather than to a tool defect
+	// (kubestellar-mcp#1570).
+	ErrorKindAuthForbidden ErrorKind = "auth_forbidden"
 	// ErrorKindAIAPI classifies a non-2xx response from an AI provider API
 	// (e.g. rate limiting, auth failure, server error) distinctly from a
 	// local marshal/timeout failure. Callers detect this via their own
@@ -341,6 +348,14 @@ func ClassifyError(err error) ErrorKind {
 
 	if errors.Is(err, netguard.ErrBlockedIP) {
 		return ErrorKindBlockedIP
+	}
+
+	// The authorization rejection must be classified ahead of the generic
+	// APIStatus arm: a Forbidden/Unauthorized error also satisfies
+	// apierrors.APIStatus, so the ordering is what keeps the two kinds
+	// distinct (#1570).
+	if apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err) {
+		return ErrorKindAuthForbidden
 	}
 
 	var apiStatus apierrors.APIStatus
