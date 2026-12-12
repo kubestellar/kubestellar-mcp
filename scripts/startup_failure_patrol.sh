@@ -282,6 +282,22 @@
 #                       cannot read as a measured-clean window. An
 #                       out-of-vocabulary value exits 1 before any
 #                       emission.
+#   AUDIT_LIVENESS    - canary-summary only: the canary's
+#                       dependency-audit liveness window (its run
+#                       count of the dependency-audit workflow over a
+#                       24h window, #1575's wiring - the audit-liveness
+#                       step binds LIVENESS_WORKFLOW to the audit's
+#                       file through the same patrol-liveness-count
+#                       mode), read from the step's outcome verbatim
+#                       (success a measured live window, failure a
+#                       detected dead audit - the step's zero-run
+#                       alarm branch - or a failed query, cancelled/
+#                       skipped their step outcomes); vocabulary
+#                       unknown|success|failure|cancelled|skipped,
+#                       default "unknown" - never "success", so an
+#                       absent measurement cannot read as a
+#                       measured-clean window. An out-of-vocabulary
+#                       value exits 1 before any emission.
 #   STUCK_STATUS      - canary-summary only: the canary's stuck-queued
 #                       step's verdict; vocabulary
 #                       unknown|clean|stuck|query_error, default
@@ -759,27 +775,29 @@ EOF2
     # The single-line, machine-readable outcome record for the ALERT
     # CANARY run itself (#1572, the homebrew-tap #978 / console-kb
     # #4183 class, this repository's instance): the canary measures
-    # three detector windows a run - the patrol-liveness window (its
+    # four detector windows a run - the patrol-liveness window (its
     # `Check startup-failure patrol ran in last 24h` step, #1536), the
-    # stuck-queued window (its `Check for stuck queued runs` step,
-    # #1551/#1557's wiring) and the notify-job window (its
+    # audit-liveness window (its `Check dependency-audit ran in last
+    # 24h` step, #1575's wiring), the stuck-queued window (its
+    # `Check for stuck queued runs` step, #1551/#1557's wiring) and
+    # the notify-job window (its
     # `Check notify job health on recent scheduled runs` step, the
     # seven-workflow watch with the staleness leg) - but a run leaves
     # only its per-step echo lines behind, so a green window, a
-    # detected dead patrol / stuck run / failing notify job (the alarm
-    # branches file issues and exit 1) and a dead query are
-    # distinguishable only by reading the whole job log. This mode is
-    # the script half of the canary's matching record, the same
-    # two-half shape the patrol's own patrol-summary mode took; the
-    # workflow half landed on the same branch: alert-canary.yml's
-    # `Write canary outcome record` step (an `if: always()` final
-    # step) invokes this mode with each detector window's outcome or
-    # outputs bound from its step, and the runbook's canary section
-    # (manual safeguard item 13) records the landed wiring. The
-    # PATROL_LIVENESS binding derives query_error from the liveness
-    # step's outcome plus its status output (see below), and
-    # CANARY_ACTION keys on every filing step's outcome, not only
-    # the notify step's.
+    # detected dead patrol / dead audit / stuck run / failing notify
+    # job (the alarm branches file issues and exit 1) and a dead
+    # query are distinguishable only by reading the whole job log.
+    # This mode is the script half of the canary's matching record,
+    # the same two-half shape the patrol's own patrol-summary mode
+    # took; the workflow half landed on the same branch:
+    # alert-canary.yml's `Write canary outcome record` step (an
+    # `if: always()` final step) invokes this mode with each detector
+    # window's outcome or outputs bound from its step, and the
+    # runbook's canary section (manual safeguard item 13) records the
+    # landed wiring. The PATROL_LIVENESS binding derives query_error
+    # from the liveness step's outcome plus its status output (see
+    # below), and CANARY_ACTION keys on every filing step's outcome,
+    # not only the notify step's.
     #
     # The polarity rules (the tap #978 / kb #4183 shape, the same
     # rules patrol-summary carries applied to every leg):
@@ -791,7 +809,8 @@ EOF2
     #     type so "unknown" cannot be read as a clean zero by
     #     anything parsing the record numerically);
     #   - a DETECTED window is not a canary-record error: a dead
-    #     patrol (patrol_liveness "failure"), a stuck run
+    #     patrol (patrol_liveness "failure"), a dead audit
+    #     (audit_liveness "failure"), a stuck run
     #     (stuck_status "stuck") or a failing/overdue notify job
     #     (notify_status "failed" or "stale") is the canary DETECTING
     #     its class (that step files its own tracker and exits 1
@@ -809,7 +828,7 @@ EOF2
     #     that happened), the same fail-fast contract the required-env
     #     guard carries.
     #
-    # The three leg vocabularies are the step-outcome sets their
+    # The four leg vocabularies are the step-outcome sets their
     # workflow steps produce: patrol_liveness reads a DERIVATION over
     # steps.<patrol-liveness>.outcome and its status output
     # (success|failure|cancelled|skipped are GitHub Actions step
@@ -817,7 +836,11 @@ EOF2
     # way the patrol workflow's summary step derives it from
     # steps.list.outcome - a failed liveness step with no status
     # output is a dead query, with status dead a detected dead
-    # patrol); stuck_status reads the stuck step's own status output
+    # patrol); audit_liveness reads its step's outcome verbatim
+    # (success|failure|cancelled|skipped - the audit-liveness step
+    # has no status output to derive from, and its alarm branch is
+    # the only failure path after a successful query); stuck_status
+    # reads the stuck step's own status output
     # (clean|stuck|query_error);
     # notify_status reads the notify-job step's derived verdict
     # (pass|failed|stale|query_error). The key order is the stable
@@ -828,6 +851,7 @@ EOF2
     # one-line JSON emission itself, the same as patrol-summary).
     require REPOSITORY
     canary_patrol_liveness="${PATROL_LIVENESS:-unknown}"
+    canary_audit_liveness="${AUDIT_LIVENESS:-unknown}"
     canary_stuck_status="${STUCK_STATUS:-unknown}"
     canary_stuck_run_count="${STUCK_RUN_COUNT:-unknown}"
     canary_notify_status="${NOTIFY_STATUS:-unknown}"
@@ -841,6 +865,23 @@ EOF2
       unknown|success|failure|cancelled|skipped|query_error) ;;
       *)
         echo "startup_failure_patrol.sh: canary-summary: PATROL_LIVENESS must be one of unknown|success|failure|cancelled|skipped|query_error (got '${canary_patrol_liveness}')" >&2
+        exit 1
+        ;;
+    esac
+    # The audit-liveness leg (#1575's record half): its step has no
+    # status output to derive query_error from (the patrol-liveness
+    # step's derivation reads its own status output; the audit step's
+    # zero-run alarm is the only failure path after a successful
+    # query, so the step outcome alone separates the measured window
+    # from the detected one, and a dead query that reds the step
+    # reads failure here exactly as the step-outcome vocabulary
+    # carries it). The vocabulary is the GitHub Actions step-outcome
+    # set plus the unknown default, the same set the patrol leg's
+    # non-derived members carry.
+    case "$canary_audit_liveness" in
+      unknown|success|failure|cancelled|skipped) ;;
+      *)
+        echo "startup_failure_patrol.sh: canary-summary: AUDIT_LIVENESS must be one of unknown|success|failure|cancelled|skipped (got '${canary_audit_liveness}')" >&2
         exit 1
         ;;
     esac
@@ -903,15 +944,15 @@ EOF2
     # patrol-summary RUN_COUNT rule) so "unknown" cannot be read as a
     # clean zero; stuck_run_count carries the same rule for the same
     # reason.
-    printf 'CANARY_SUMMARY: {"patrol_liveness":"%s","stuck_status":"%s","stuck_run_count":"%s","notify_status":"%s","notify_run_count":"%s","action":"%s"}\n' \
-      "$canary_patrol_liveness" "$canary_stuck_status" "$canary_stuck_run_count" \
+    printf 'CANARY_SUMMARY: {"patrol_liveness":"%s","audit_liveness":"%s","stuck_status":"%s","stuck_run_count":"%s","notify_status":"%s","notify_run_count":"%s","action":"%s"}\n' \
+      "$canary_patrol_liveness" "$canary_audit_liveness" "$canary_stuck_status" "$canary_stuck_run_count" \
       "$canary_notify_status" "$canary_notify_run_count" "${CANARY_ACTION:-unknown}"
     if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
       printf '### Canary summary\n\n' >> "$GITHUB_STEP_SUMMARY"
-      printf '| patrol_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | action |\n' >> "$GITHUB_STEP_SUMMARY"
-      printf '|-----------------|--------------|-----------------|---------------|------------------|--------|\n' >> "$GITHUB_STEP_SUMMARY"
-      printf '| %s | %s | %s | %s | %s | %s |\n' \
-        "$canary_patrol_liveness" "$canary_stuck_status" "$canary_stuck_run_count" \
+      printf '| patrol_liveness | audit_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | action |\n' >> "$GITHUB_STEP_SUMMARY"
+      printf '|-----------------|----------------|--------------|-----------------|---------------|------------------|--------|\n' >> "$GITHUB_STEP_SUMMARY"
+      printf '| %s | %s | %s | %s | %s | %s | %s |\n' \
+        "$canary_patrol_liveness" "$canary_audit_liveness" "$canary_stuck_status" "$canary_stuck_run_count" \
         "$canary_notify_status" "$canary_notify_run_count" "${CANARY_ACTION:-unknown}" \
         >> "$GITHUB_STEP_SUMMARY"
     fi

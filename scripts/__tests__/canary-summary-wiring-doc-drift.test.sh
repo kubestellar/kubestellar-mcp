@@ -214,7 +214,7 @@ fi
 # paragraph (the by-hand command binds them; the YAML block binds
 # them again). A dropped name means a future wiring PR learns the
 # binding set from a paragraph that lost one.
-for leg in PATROL_LIVENESS STUCK_STATUS STUCK_RUN_COUNT NOTIFY_STATUS NOTIFY_RUN_COUNT CANARY_ACTION; do
+for leg in PATROL_LIVENESS AUDIT_LIVENESS STUCK_STATUS STUCK_RUN_COUNT NOTIFY_STATUS NOTIFY_RUN_COUNT CANARY_ACTION; do
   if grep -qF "$leg" <<< "$ITEM13_JOINED"; then
     pass "item 13 names the $leg binding"
   else

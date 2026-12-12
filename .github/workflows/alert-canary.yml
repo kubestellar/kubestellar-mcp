@@ -119,6 +119,58 @@ jobs:
           fi
           exit 1
 
+      - name: Check dependency-audit ran in last 24h
+        id: audit-liveness
+        # id: the summary step's AUDIT_LIVENESS leg reads this step's
+        # outcome (steps.audit-liveness.outcome), the #1572 record
+        # shape. The liveness leg for the dependency-audit gate
+        # (#1575): the audit (landed #1564, the option-A govulncheck
+        # gate accepted on #1559) is documented as self-signaling like
+        # the patrol, but that self-signaling covers an audit run that
+        # fails, not one that never runs again (GitHub's 60-day
+        # scheduled-workflow inactivity auto-disable, a dropped
+        # `schedule:` block, a manual disable in the Actions UI) - the
+        # exact hole #1536 closed for the patrol with the step above.
+        # The count comes from the same regression-tested
+        # patrol-liveness-count mode, bound to the audit's workflow
+        # file through the LIVENESS_WORKFLOW env override (#1575's
+        # script half, PR #1576); the mode exits 1 on a failed or
+        # unparsable query, and under this step's set -euo pipefail
+        # that status propagates so a dead query reds the canary job
+        # instead of reading as a clean window. Zero runs is the
+        # detected state: the alarm branch below files a frozen issue
+        # and exits 1, so a dead audit reds this canary run, not just
+        # files an issue.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          LIVENESS_WORKFLOW: dependency-audit.yml
+        run: |
+          set -euo pipefail
+          COUNT=$(scripts/startup_failure_patrol.sh patrol-liveness-count)
+          COUNT=${COUNT#run_count=}
+          echo "Dependency-audit runs in the last 24h: $COUNT"
+          if [ "$COUNT" -gt 0 ]; then
+            exit 0
+          fi
+          # Dedup onto one stable title, labeled
+          # workflow-failure,kind/bug,lifecycle/frozen so stale.yml
+          # cannot auto-close it (the patrol-liveness step's shape).
+          TITLE="Workflow failure: dependency-audit stopped running"
+          export SEARCH_TITLE="$TITLE"
+          EXISTING="$(bash scripts/startup_failure_patrol.sh select-tracker)"
+          BODY="No run of \`dependency-audit.yml\` in the last 24h, so the daily govulncheck gate (the #1559 option-A gate) is not running - every reachable Go vulnerability this repository ships is back to waiting for the manual sec-check rotation, the exact pre-gate state the gate was accepted to close. The workflow may be disabled (GitHub's 60-day scheduled-workflow inactivity auto-disable, a dropped or renamed \`schedule:\` block, or a manual disable in the Actions UI); an audit run that merely fails reds its own job, but an audit that never runs produces zero signal, which is exactly what this canary leg exists to catch. Check https://github.com/$REPOSITORY/actions/workflows/dependency-audit.yml and see runbooks/mcp-server-operations/ci-incidents-and-escalation.md (Detecting a Failed Scheduled Workflow, the dependency-audit paragraph). Canary run: https://github.com/$REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --repo "$REPOSITORY" --body "$BODY"
+          else
+            gh label create "workflow-failure" --repo "$REPOSITORY" \
+              --description "Automated: a workflow-failure class the alert gates cannot see" \
+              --color "d93f0b" 2>/dev/null || true
+            gh issue create --repo "$REPOSITORY" --title "$TITLE" \
+              --label "workflow-failure,kind/bug,lifecycle/frozen" --body "$BODY"
+          fi
+          exit 1
+
       - name: Check for stuck queued runs
         id: stuck
         # id + outputs: the summary step's stuck legs read this step's
@@ -350,10 +402,10 @@ jobs:
         # homebrew-tap #978 / console-kb #4183 class): the canary is
         # the alerting layer's own watchdog, so its run must leave a
         # grep-able record on every exit path - a green window, a
-        # detected dead patrol / stuck run / failing or overdue notify
-        # job, and a dead query are distinguishable only by reading
-        # the whole job log without it. Delegated to the
-        # regression-tested canary-summary mode of
+        # detected dead patrol / dead audit / stuck run / failing or
+        # overdue notify job, and a dead query are distinguishable
+        # only by reading the whole job log without it. Delegated to
+        # the regression-tested canary-summary mode of
         # scripts/startup_failure_patrol.sh; every leg is bound from
         # its step's own outcome or outputs with the
         # absent-measurement default, so an unbound leg reads the
@@ -368,9 +420,10 @@ jobs:
         # CANARY_ACTION keys on the filing steps' outcomes, not only
         # the notify step's (#1573's review fix): every alarm branch
         # above - the patrol-liveness leg's dead-patrol branch, the
-        # stuck-queued leg's stuck branch and the notify leg's failed
-        # and stale branches - files or comments on a tracker, so a
-        # run whose stuck or patrol-liveness alarm fired while the
+        # audit-liveness leg's dead-audit branch, the stuck-queued
+        # leg's stuck branch and the notify leg's failed and stale
+        # branches - files or comments on a tracker, so a run whose
+        # stuck, audit or patrol-liveness alarm fired while the
         # notify window was clean must still read action "issue". Any
         # detector step's failure means its alarm branch ran and
         # filed (each branch is the only failure path its step has
@@ -396,9 +449,21 @@ jobs:
           # same shape the patrol workflow's own PATROL_STATUS uses
           # (steps.list.outcome == 'success' && ... || 'query_error').
           PATROL_LIVENESS: ${{ steps.patrol-liveness.outcome == 'success' && 'success' || (steps.patrol-liveness.outcome == 'failure' && (steps.patrol-liveness.outputs.status == 'dead' && 'failure' || 'query_error') || (steps.patrol-liveness.outcome == 'cancelled' && 'cancelled' || (steps.patrol-liveness.outcome == 'skipped' && 'skipped' || 'unknown'))) }}
+          # AUDIT_LIVENESS is bound from its step's outcome verbatim
+          # (the #1575 wiring): unlike the patrol-liveness step, the
+          # audit-liveness step writes no status output to derive
+          # query_error from, and its zero-run alarm branch is the
+          # only failure path after a successful query, so the step
+          # outcome alone carries the measured window (success), the
+          # detected dead audit (failure), a dead query (failure,
+          # from the mode's exit 1 under set -euo pipefail) and the
+          # cancelled/skipped pass-throughs; the || 'unknown' fallback
+          # keeps the absent-measurement default when the step never
+          # ran.
+          AUDIT_LIVENESS: ${{ steps.audit-liveness.outcome || 'unknown' }}
           STUCK_STATUS: ${{ steps.stuck.outputs.status || 'unknown' }}
           STUCK_RUN_COUNT: ${{ steps.stuck.outputs.count || 'unknown' }}
           NOTIFY_STATUS: ${{ steps.notify.outputs.status || 'unknown' }}
           NOTIFY_RUN_COUNT: ${{ steps.notify.outputs.count || 'unknown' }}
-          CANARY_ACTION: ${{ (steps.patrol-liveness.outcome == 'failure' || steps.stuck.outcome == 'failure' || steps.notify.outcome == 'failure') && 'issue' || 'none' }}
+          CANARY_ACTION: ${{ (steps.patrol-liveness.outcome == 'failure' || steps.audit-liveness.outcome == 'failure' || steps.stuck.outcome == 'failure' || steps.notify.outcome == 'failure') && 'issue' || 'none' }}
         run: scripts/startup_failure_patrol.sh canary-summary
