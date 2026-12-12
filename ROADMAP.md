@@ -58,7 +58,7 @@ File an issue or comment here to influence what gets prioritized.
 - [x] Domain-split `pkg/mcp/server/tools.go` (65KB → focused files) — architect PR #177 (merged); `pkg/mcp/server/` is now split into `tool_registry.go` and per-domain `tools_*_registry.go` files
 - [x] Add Prometheus metrics to ops server reconciliation path — `kubestellar-deploy`'s GitOps `reconcile`/`sync_from_git` path records `mcpserver_gitops_sync_total`/`mcpserver_gitops_sync_duration_seconds` (`pkg/gitops/sync.go`), and `detect_drift` records `mcpserver_gitops_drift_total`/`mcpserver_gitops_drift_duration_seconds` (`pkg/gitops/drift.go`)
 - [x] Split ops tool handlers into the `pkg/mcp/server/handlers` leaf package - handlers receive `*handlers.Deps` instead of `*server.Server`, unblocking per-domain sub-packages (#1002)
-- [ ] Improve error messages for RBAC analysis on locked-down clusters
+- [x] Improve error messages for RBAC analysis on locked-down clusters (#1570): authorization rejections on the RBAC tools' own reads (the `can_i` SelfSubjectAccessReview, `analyze_subject_permissions`' two binding lists, `describe_role`'s Role/ClusterRole get) now carry a remediation hint routing the caller to the kubeconfig's user and the server's authorization mode instead of reading as tool defects, and the subject analysis returns its computed half with a named gap instead of discarding it when only one of the two list reads is denied; `metrics.ClassifyError` gained the `auth_forbidden` kind so the observability side can route the class
 
 ---
 

@@ -287,6 +287,21 @@ func TestClassifyError(t *testing.T) {
 			want: ErrorKindK8sAPI,
 		},
 		{
+			name: "k8s api forbidden",
+			err:  apierrors.NewForbidden(schema.GroupResource{Resource: "clusterrolebindings"}, "list", errors.New("denied")),
+			want: ErrorKindAuthForbidden,
+		},
+		{
+			name: "k8s api unauthorized",
+			err:  apierrors.NewUnauthorized("token expired"),
+			want: ErrorKindAuthForbidden,
+		},
+		{
+			name: "wrapped forbidden",
+			err:  fmt.Errorf("listing cluster role bindings: %w", apierrors.NewForbidden(schema.GroupResource{Resource: "clusterrolebindings"}, "list", errors.New("denied"))),
+			want: ErrorKindAuthForbidden,
+		},
+		{
 			name: "json syntax error",
 			err:  jsonSyntaxError(),
 			want: ErrorKindMarshal,
