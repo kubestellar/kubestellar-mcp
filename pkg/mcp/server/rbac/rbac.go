@@ -16,8 +16,30 @@ import (
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/server/handlers"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
+
+// rbacDeniedHint appends the locked-down-cluster remediation hint to a raw
+// API error message when the failure is an authorization rejection (403
+// Forbidden / 401 Unauthorized) rather than a transport or tool defect
+// (#1570): on a locked-down kubeconfig these are the expected shapes for
+// exactly the reads the RBAC analysis itself needs, so the message must
+// route the caller to the credential and the server's authorization mode
+// instead of reading as a tool failure. Non-authorization errors are
+// returned unchanged.
+func rbacDeniedHint(err error) string {
+	if apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err) {
+		return " This kubeconfig is not allowed to read the RBAC data the analysis needs " +
+			"(the API server rejected the request as forbidden or unauthorized). " +
+			"Check that this kubeconfig's user is authorized for the read (e.g. " +
+			"`kubectl auth can-i --list` with the same kubeconfig), and that the " +
+			"API server's authorization mode (RBAC, ABAC, or a webhook) admits this " +
+			"identity - a restricted-view kubeconfig may need the view/read " +
+			"permissions granted before the analysis can run."
+	}
+	return ""
+}
 
 func toolGetRoles(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
 	client, _, namespace, errMsg, isErr := d.ResolveClusterClient(args)
@@ -217,6 +239,23 @@ func toolCanI(ctx context.Context, d *handlers.Deps, args map[string]interface{}
 
 	result, err := client.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx, sar, metav1.CreateOptions{})
 	if err != nil {
+		// The SelfSubjectAccessReview endpoint answers "what can I do" for
+		// the caller's own identity and is allowed on nearly every
+		// cluster, so a forbidden SSAR is itself a strong signal of an
+		// unusual server-side authorization setup (a locked-down kubeconfig
+		// or an authorization mode that does not admit this identity) - the
+		// message says so and names the next diagnostic instead of reading
+		// as a tool defect (#1570).
+		if apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err) {
+			return fmt.Sprintf("Failed to check access: %v\n\n"+
+				"The API server rejected the access check itself (a SelfSubjectAccessReview "+
+				"answers what this identity may do, and is allowed on nearly every cluster, "+
+				"so its rejection means this kubeconfig cannot even ask the server what it "+
+				"may do). This is an authorization finding, not a tool failure: check this "+
+				"kubeconfig's user against the API server's authorization mode (RBAC, ABAC, "+
+				"or a webhook) - e.g. `kubectl auth can-i --list` with the same kubeconfig - "+
+				"before retrying the analysis.", err), true
+		}
 		return fmt.Sprintf("Failed to check access: %v", err), true
 	}
 
@@ -270,10 +309,23 @@ func toolAnalyzeSubjectPermissions(ctx context.Context, d *handlers.Deps, args m
 	}
 	sb.WriteString("\n\n")
 
-	// Check ClusterRoleBindings
+	// Check ClusterRoleBindings. On a locked-down kubeconfig the cluster-
+	// scoped read is commonly the one denied while namespaced reads still
+	// work, so an authorization failure here does not discard the
+	// namespaced half of the analysis: the computed result is returned
+	// with a named gap (IsError stays false only when the caller can
+	// still act on the partial result; the gap is stated either way), and
+	// the remediation hint routes the caller to the credential rather
+	// than to a tool defect (#1570). Non-authorization failures keep the
+	// original fail-the-whole-analysis behavior.
+	crbListErr := error(nil)
 	crbs, err := client.RbacV1().ClusterRoleBindings().List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return fmt.Sprintf("Failed to list cluster role bindings: %v", err), true
+		if !apierrors.IsForbidden(err) && !apierrors.IsUnauthorized(err) {
+			return fmt.Sprintf("Failed to list cluster role bindings: %v", err), true
+		}
+		crbListErr = err
+		crbs = &rbacv1.ClusterRoleBindingList{}
 	}
 
 	clusterRoleNames := []string{}
@@ -301,10 +353,18 @@ func toolAnalyzeSubjectPermissions(ctx context.Context, d *handlers.Deps, args m
 		sb.WriteString("\n")
 	}
 
-	// Check RoleBindings in all namespaces
+	// Check RoleBindings in all namespaces, with the same partial-result
+	// rule as the ClusterRoleBindings half above: an authorization
+	// failure names the gap instead of discarding the cluster-scoped
+	// half that already computed (#1570).
+	rbListErr := error(nil)
 	rbs, err := client.RbacV1().RoleBindings("").List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return fmt.Sprintf("Failed to list role bindings: %v", err), true
+		if !apierrors.IsForbidden(err) && !apierrors.IsUnauthorized(err) {
+			return fmt.Sprintf("Failed to list role bindings: %v", err), true
+		}
+		rbListErr = err
+		rbs = &rbacv1.RoleBindingList{}
 	}
 
 	nsRoles := make(map[string][]string)
@@ -321,8 +381,21 @@ func toolAnalyzeSubjectPermissions(ctx context.Context, d *handlers.Deps, args m
 		}
 	}
 
-	if len(clusterRoleNames) == 0 && len(nsRoles) == 0 {
+	if len(clusterRoleNames) == 0 && len(nsRoles) == 0 && crbListErr == nil && rbListErr == nil {
 		sb.WriteString("No RBAC bindings found for this subject.")
+	}
+
+	// The partial-result gap record: each denied read names which half of
+	// the analysis is missing, so the caller can tell "the subject has no
+	// bindings" from "you cannot read the bindings" - the exact ambiguity
+	// the locked-down cluster produces (#1570).
+	if crbListErr != nil {
+		_, _ = fmt.Fprintf(&sb, "\n\nGap in this analysis: cluster-wide permissions could not be read (%v).%s",
+			crbListErr, rbacDeniedHint(crbListErr))
+	}
+	if rbListErr != nil {
+		_, _ = fmt.Fprintf(&sb, "\n\nGap in this analysis: namespace-scoped permissions could not be read (%v).%s",
+			rbListErr, rbacDeniedHint(rbListErr))
 	}
 
 	return sb.String(), false
@@ -365,7 +438,7 @@ func toolDescribeRole(ctx context.Context, d *handlers.Deps, args map[string]int
 		// Get Role
 		role, err := client.RbacV1().Roles(namespace).Get(ctx, name, metav1.GetOptions{})
 		if err != nil {
-			return fmt.Sprintf("Failed to get role: %v", err), true
+			return fmt.Sprintf("Failed to get role: %v.%s", err, rbacDeniedHint(err)), true
 		}
 
 		_, _ = fmt.Fprintf(&sb, "Role: %s/%s\n", role.Namespace, role.Name)
@@ -388,7 +461,7 @@ func toolDescribeRole(ctx context.Context, d *handlers.Deps, args map[string]int
 		// Get ClusterRole
 		cr, err := client.RbacV1().ClusterRoles().Get(ctx, name, metav1.GetOptions{})
 		if err != nil {
-			return fmt.Sprintf("Failed to get cluster role: %v", err), true
+			return fmt.Sprintf("Failed to get cluster role: %v.%s", err, rbacDeniedHint(err)), true
 		}
 
 		_, _ = fmt.Fprintf(&sb, "ClusterRole: %s\n", cr.Name)
