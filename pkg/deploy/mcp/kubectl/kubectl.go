@@ -127,9 +127,10 @@ func HandleDeleteResource(ctx context.Context, d Deps, args json.RawMessage) (in
 			})
 		} else if dr, ok := result.Result.(DeleteResult); ok {
 			deleteResults = append(deleteResults, dr)
-			if dr.Status == "deleted" || dr.Status == "would-delete" {
+			switch dr.Status {
+			case "deleted", "would-delete":
 				successCount++
-			} else if dr.Status == "failed" {
+			case "failed":
 				// An in-band per-cluster failure: fn returned nil error,
 				// so the Executor recorded this cluster as
 				// status="success" while the response entry says failed.
@@ -203,9 +204,10 @@ func HandleKubectlApply(ctx context.Context, d Deps, args json.RawMessage) (inte
 		} else if ar, ok := result.Result.([]ApplyResult); ok {
 			applyResults = append(applyResults, ar...)
 			for _, r := range ar {
-				if r.Status == "created" || r.Status == "updated" || r.Status == "would-apply" {
+				switch r.Status {
+				case "created", "updated", "would-apply":
 					successCount++
-				} else if r.Status == "failed" {
+				case "failed":
 					// An in-band per-resource failure: fn returned nil
 					// error, so the Executor recorded the cluster as
 					// status="success" while the response entry says
