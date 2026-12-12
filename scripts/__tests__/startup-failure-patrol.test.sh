@@ -1637,6 +1637,95 @@ assert_contains "liveness failed-query diagnostic names the repo" "$output" \
   "repo=kubestellar/kubestellar-mcp"
 assert_not_contains "liveness failed-query prints no count line" "$output" "run_count="
 
+# --- 46b-46e. LIVENESS_WORKFLOW (#1575: the counted workflow is the
+# env var, default the patrol's own file). The dependency-audit gate
+# needs the same never-runs watch #1536 gave the patrol, and the mode
+# generalizes instead of growing a second copy: the override must
+# reach the query (so a caller binding the audit's file counts the
+# audit's runs, not the patrol's), the default must stay byte-stable
+# (the canary's existing Check startup-failure patrol ran in last 24h
+# step and the base-exit assertions above read it), a value that is
+# not a bare .yml file name must fail loudly BEFORE any query (a
+# typo'd override would otherwise 404 into the failed-query exit or,
+# worse, silently count some other workflow's runs while the caller
+# believes it counted its own - the same false-all-clear class the
+# numeric window guard exists to prevent), and the failure
+# diagnostics must name the overridden workflow (a responder reading
+# a dead query must see WHICH workflow's liveness is unreadable).
+stub_liveness_wf="$work_dir/stub_liveness_wf"
+make_stub_gh "$stub_liveness_wf" "2" 0
+output=$(GH="$stub_liveness_wf/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  LIVENESS_WORKFLOW=dependency-audit.yml "$SCRIPT" patrol-liveness-count 2>&1)
+code=$?
+assert_exit_code "liveness workflow-override exit" 0 "$code"
+assert_contains "liveness workflow override prints the count line" "$output" "run_count=2"
+assert_contains "liveness workflow override targets the overridden workflow's runs endpoint" \
+  "$(cat "$stub_liveness_wf/gh.argv")" \
+  "repos/kubestellar/kubestellar-mcp/actions/workflows/dependency-audit.yml/runs"
+assert_not_contains "liveness workflow override never the patrol's endpoint" \
+  "$(cat "$stub_liveness_wf/gh.argv")" "startup-failure-patrol.yml"
+
+# The default stays the patrol's own file with no env bound (the
+# #1536 callers' argv, asserted again here so a future default change
+# fails THIS block, not only the base-exit assertions above).
+stub_liveness_default="$work_dir/stub_liveness_default"
+make_stub_gh "$stub_liveness_default" "3" 0
+output=$(GH="$stub_liveness_default/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" patrol-liveness-count 2>&1)
+code=$?
+assert_exit_code "liveness default-workflow exit" 0 "$code"
+assert_contains "liveness default workflow is still the patrol's own file" \
+  "$(cat "$stub_liveness_default/gh.argv")" \
+  "repos/kubestellar/kubestellar-mcp/actions/workflows/startup-failure-patrol.yml/runs"
+
+# A non-.yml name is refused before any query (no argv is written).
+stub_liveness_badwf="$work_dir/stub_liveness_badwf"
+make_stub_gh "$stub_liveness_badwf" "3" 0
+output=$(GH="$stub_liveness_badwf/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  LIVENESS_WORKFLOW=dependency-audit "$SCRIPT" patrol-liveness-count 2>&1)
+code=$?
+assert_exit_code "liveness non-yml-workflow exit" 1 "$code"
+assert_contains "liveness non-yml-workflow message" "$output" \
+  "LIVENESS_WORKFLOW must be a workflow file name ending in .yml"
+assert_not_contains "liveness non-yml-workflow prints no count line" "$output" "run_count="
+if [ ! -e "$stub_liveness_badwf/gh.argv" ]; then
+  pass "liveness non-yml-workflow fails before any query"
+else
+  fail "liveness non-yml-workflow fails before any query" \
+    "the guard must run before the gh call; the stub was invoked with: $(cat "$stub_liveness_badwf/gh.argv")"
+fi
+
+# A path is refused too: the mode queries .github/workflows/<name>
+# itself, so a directory-bearing value would double-prefix or 404.
+output=$(GH="$stub_liveness_badwf/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  LIVENESS_WORKFLOW=".github/workflows/dependency-audit.yml" "$SCRIPT" patrol-liveness-count 2>&1)
+code=$?
+assert_exit_code "liveness path-workflow exit" 1 "$code"
+assert_contains "liveness path-workflow message" "$output" \
+  "LIVENESS_WORKFLOW must be a bare file name, not a path"
+assert_not_contains "liveness path-workflow prints no count line" "$output" "run_count="
+
+# The dead-query and unparsable diagnostics name the OVERRIDDEN
+# workflow (46's stubs read the default; a responder triaging a dead
+# audit-liveness query must see dependency-audit.yml in the message).
+stub_liveness_wf_dead="$work_dir/stub_liveness_wf_dead"
+make_stub_gh "$stub_liveness_wf_dead" "gh: authentication failed" 1
+output=$(GH="$stub_liveness_wf_dead/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  LIVENESS_WORKFLOW=dependency-audit.yml "$SCRIPT" patrol-liveness-count 2>&1)
+code=$?
+assert_exit_code "liveness overridden-workflow failed-query exit" 1 "$code"
+assert_contains "liveness overridden-workflow diagnostic names the workflow" "$output" \
+  "workflow=dependency-audit.yml"
+assert_not_contains "liveness overridden-workflow failed-query prints no count line" "$output" "run_count="
+stub_liveness_wf_badjson="$work_dir/stub_liveness_wf_badjson"
+make_stub_gh "$stub_liveness_wf_badjson" "null" 0
+output=$(GH="$stub_liveness_wf_badjson/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  LIVENESS_WORKFLOW=dependency-audit.yml "$SCRIPT" patrol-liveness-count 2>&1)
+code=$?
+assert_exit_code "liveness overridden-workflow unparsable-total exit" 1 "$code"
+assert_contains "liveness overridden-workflow unparsable diagnostic names the workflow" "$output" \
+  "workflow=dependency-audit.yml"
+
 # --- 47-53. select-tracker (#1543, the accepted console-marketplace#1245
 # class, this repository's instance): the dedup selection the four
 # alerting workflow sites pasted inline, extracted into one tested

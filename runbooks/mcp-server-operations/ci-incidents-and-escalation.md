@@ -52,7 +52,27 @@ finds vulnerabilities, and it reds the run on a failed or timed-out scan
 (exit codes other than 0 clean and 3 findings), so a dead scanner can
 never read as a clean window. Its findings branch exits 0 after filing,
 so the job stays green while a recorded finding exists - the same
-report-don't-redden contract the patrol carries. For the seven
+report-don't-redden contract the patrol carries. But that
+self-signaling covers an audit run that *fails*; it does not cover an
+audit that *never runs again* (GitHub's 60-day scheduled-workflow
+inactivity auto-disable, a dropped or renamed `schedule:` block, a
+manual disable in the Actions UI) - the exact hole #1536 closed for
+the patrol with a liveness leg, and the audit currently has no
+liveness watch: no notify job, no `WATCHED` entry, and until
+[#1575](https://github.com/kubestellar/kubestellar-mcp/issues/1575)'s
+script half landed, no mode that could count its runs. The mode now
+can (`LIVENESS_WORKFLOW=dependency-audit.yml
+scripts/startup_failure_patrol.sh patrol-liveness-count` is the
+by-hand backstop; it prints `run_count=<N>` over a 24h window and
+exits 1 on a dead query), but no workflow invokes it for the audit
+yet, so the missing leg is the open gap: a dead audit - a security
+gate that silently stops running - returns the repository to the
+pre-gate state where every reachable vulnerability waits for the
+sec-check rotation, while this paragraph still records the class as
+settled. The workflow half (a `Check dependency-audit ran in last
+24h` step in `alert-canary.yml`, the #1536 shape) is specced on
+[#1575](https://github.com/kubestellar/kubestellar-mcp/issues/1575)
+and needs a workflows-capable lane. For the seven
 auto-alerted workflows,
 `release.yml`'s `notify` job (as of
 [#865](https://github.com/kubestellar/kubestellar-mcp/issues/865)) and
