@@ -268,7 +268,7 @@ jobs:
           # integer total (the mode's cross-check), and failed/stale
           # are the detected states the mode carries at info level.
           {
-            echo "count=$(printf '%s\n' $WATCHED | wc -w)"
+            echo "count=$(printf '%s\n' "$WATCHED" | wc -w)"
             if [ -n "$FAILED" ]; then
               echo "status=failed"
             elif [ -n "$STALE" ]; then
