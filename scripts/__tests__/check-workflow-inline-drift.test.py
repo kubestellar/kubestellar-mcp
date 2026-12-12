@@ -731,6 +731,42 @@ class LandingInvariants(unittest.TestCase):
         # lowering it fires on shell vocabulary.
         self.assertEqual(GATE.MIN_STATEMENT_TOKENS, 12)
 
+    def test_the_calibration_comment_matches_the_live_measurement(self):
+        # The WARNING_ONLY comment must not carry a stale pair count
+        # (#1584): the gate measures ZERO drifted pairs on the merged
+        # tree (the founding four sites were rewired in the same PR
+        # that landed the gate), so a comment still claiming the
+        # warning-only state holds live drift visible misinforms the
+        # maintainer judging the enforcement flip. Pin both halves:
+        # the real tree measures zero pairs, and the comment says so
+        # rather than citing the pre-landing 53.
+        with open(SUT, "r", encoding="utf-8") as fh:
+            source = fh.read()
+        self.assertIn(
+            "zero drifted pairs",
+            source,
+            "the WARNING_ONLY calibration comment must state the live "
+            "(zero-pair) measurement, not the pre-landing 53 (#1584)",
+        )
+        self.assertNotIn(
+            "53\n# pairs the calibrated gate reports on today's tree",
+            source,
+            "the calibration comment must not claim today's tree "
+            "still reports the pre-landing 53 pairs (#1584)",
+        )
+        # The live measurement itself: the gate's own check_all on the
+        # real repo tree must report no violations, so a drift landing
+        # between the comment's claim and a suite run is caught here
+        # and not only in CI's gate step.
+        violations = GATE.check_all(GATE.Path(REPO_ROOT))
+        self.assertEqual(
+            violations,
+            [],
+            "the calibration comment claims a zero-pair tree but the "
+            "gate measures drifted pairs on it: fix the tree (or the "
+            "comment) before the enforcement flip (#1584)",
+        )
+
     def test_the_founding_four_sites_were_rewired_to_the_mode(self):
         # The #1543 landing on the real tree: all four dedup sites
         # now invoke the tested select-tracker mode instead of pasting
