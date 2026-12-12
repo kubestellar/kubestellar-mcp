@@ -2548,11 +2548,12 @@ assert_contains "ensure-label override name reaches the create" \
 assert_contains "ensure-label override color reaches the create" \
   "$(cat "$stub_ensure_ovr/create.argv")" "112233"
 
-# --- 73. the verify walks the label list's pages (this repository
-# crossed 100 labels when kind/incident landed, so kind/* sorts onto
-# page 2; a page-1-only read would report the just-created label
-# absent, the exact false-absent the first CI run of the ensure
-# workflow red on) ---
+# --- 73. the verify reads past gh label list's 30-default (this
+# repository carries 100+ labels and kind/* sorts late, so a
+# default-limit read never reaches kind/incident and reports the
+# just-created label absent - the exact false-absent the first CI run
+# of the ensure workflow red on; the mode must pass a limit that
+# covers the whole list) ---
 stub_ensure_paged="$work_dir/stub_ensure_paged"
 mkdir -p "$stub_ensure_paged"
 cat > "$stub_ensure_paged/gh" <<STUB
@@ -2561,22 +2562,18 @@ if [ "\$1" = "label" ] && [ "\$2" = "create" ]; then
   exit 0
 fi
 if [ "\$1" = "label" ] && [ "\$2" = "list" ]; then
-  page="1"
+  limit_seen=""
   for arg in "\$@"; do
     case "\$arg" in
-      --page) : ;;
-      [0-9]*) page="\$arg" ;;
+      --limit) : ;;
+      1000) limit_seen="yes" ;;
     esac
   done
-  if [ "\$page" = "1" ]; then
-    i=0
-    while [ "\$i" -lt 100 ]; do
-      printf 'label-%03d\n' "\$i"
-      i=\$((i + 1))
-    done
-  else
+  if [ "\$limit_seen" = "yes" ]; then
+    printf '%s\n' "kind/bug"
     printf '%s\n' "kind/incident"
   fi
+  printf '%s\n' "\$*" > "$stub_ensure_paged/gh.argv"
   exit 0
 fi
 echo "unexpected gh invocation: \$*" >&2
@@ -2586,6 +2583,8 @@ chmod +x "$stub_ensure_paged/gh"
 output=$(GH="$stub_ensure_paged/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
   "$SCRIPT" ensure-label 2>&1)
 code=$?
-assert_exit_code "ensure-label paged-verify exit" 0 "$code"
-assert_contains "ensure-label paged-verify finds the label on page 2" "$output" \
+assert_exit_code "ensure-label limit-verify exit" 0 "$code"
+assert_contains "ensure-label limit-verify reads past the 30-default" "$output" \
   "status=present"
+assert_contains "ensure-label limit-verify passes the 1000 limit" \
+  "$(cat "$stub_ensure_paged/gh.argv" 2>/dev/null || echo missing)" "--limit 1000"

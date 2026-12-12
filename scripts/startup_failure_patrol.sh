@@ -1476,31 +1476,22 @@ EOF5
     # The verify: re-read the live list and decide the state from it,
     # never from the create's exit code (a duplicate-label failure is
     # the healthy already-exists path, so only the list can tell the
-    # two apart). The list is PAGINATED (gh label list serves 100 per
-    # page, and this repository crossed that count when the label
-    # landed: kind/* sorts after agent/*, ai-*, alert-canary, ...,
-    # so kind/incident sits on page 2) - walk the pages until a short
-    # page, the same bounded-walk shape stuck-queued-cancel uses. A
-    # dead list query is fatal: an unknown label state must never
+    # two apart). The list read uses --limit 1000, gh label list's own
+    # pagination bound (its default is 30 and this repository crossed
+    # that count long ago: kind/* sorts after agent/*, ai-*,
+    # alert-canary, ..., so a default read never reaches kind/* and
+    # would report the just-created label absent - the exact
+    # false-absent the first CI run of the ensure workflow red on).
+    # A dead list query is fatal: an unknown label state must never
     # read as present.
-    label_list=""
-    verify_page=1
-    while :; do
-      if ! page_names="$("$gh_bin" label list --repo "$REPOSITORY" \
-        --json name --jq '.[].name' --page "$verify_page" 2>"$gh_stderr")"; then
-        echo "startup_failure_patrol.sh: ensure-label: gh label list failed for repo=${REPOSITORY} (page ${verify_page}): $(cat "$gh_stderr")" >&2
-        exit 1
-      fi
-      if [ -s "$gh_stderr" ]; then
-        cat "$gh_stderr" >&2
-      fi
-      label_list="${label_list}${page_names}"$'\n'
-      page_count="$(printf '%s\n' "$page_names" | grep -c . || true)"
-      if [ "$page_count" -lt 100 ]; then
-        break
-      fi
-      verify_page=$((verify_page + 1))
-    done
+    if ! label_list="$("$gh_bin" label list --repo "$REPOSITORY" \
+      --limit 1000 --json name --jq '.[].name' 2>"$gh_stderr")"; then
+      echo "startup_failure_patrol.sh: ensure-label: gh label list failed for repo=${REPOSITORY}: $(cat "$gh_stderr")" >&2
+      exit 1
+    fi
+    if [ -s "$gh_stderr" ]; then
+      cat "$gh_stderr" >&2
+    fi
     if grep -qx "$label_name" <<< "$label_list"; then
       printf 'label=%s status=present\n' "$label_name"
       exit 0
