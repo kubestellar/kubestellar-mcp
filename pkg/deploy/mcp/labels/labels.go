@@ -127,6 +127,10 @@ func runLabelMutation(ctx context.Context, d Deps, kind, name, namespace string,
 
 	for _, result := range clusterResults {
 		if result.Error != "" {
+			// The Executor already recorded this cluster's Go-error
+			// outcome (its GetClient arm or exec's error return); the
+			// in-band recording is only for the nil-error entries below,
+			// so nothing double-counts.
 			results = append(results, LabelResult{
 				Cluster: result.Cluster,
 				Kind:    kind,
@@ -138,6 +142,16 @@ func runLabelMutation(ctx context.Context, d Deps, kind, name, namespace string,
 			results = append(results, lr)
 			if isSuccess(lr.Status) {
 				successCount++
+			} else if lr.Status == "failed" {
+				// An in-band per-cluster failure: exec returned nil
+				// error, so the Executor recorded the cluster as
+				// status="success" while the response entry says failed
+				// (the not-found value is not a failure - it matches the
+				// exec-fanout domains' treatment, where a not-found
+				// release is discovery, not an operation failure).
+				// One observation per failed result entry, the same
+				// count the response carries (kubestellar-mcp#1577).
+				multicluster.RecordInBandMutationFailure(targetClusters, lr.Cluster)
 			}
 		}
 	}

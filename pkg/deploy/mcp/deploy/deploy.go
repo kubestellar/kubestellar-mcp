@@ -168,6 +168,10 @@ func HandleDeployApp(ctx context.Context, d Deps, args json.RawMessage) (interfa
 	successCount := 0
 	for _, result := range results {
 		if result.Error != "" {
+			// The Executor already recorded this cluster's Go-error
+			// outcome (its GetClient arm or fn's error return); the
+			// in-band recording is only for the nil-error entries below,
+			// so nothing double-counts.
 			deployResults = append(deployResults, DeployResult{
 				Cluster: result.Cluster,
 				Status:  "failed",
@@ -175,6 +179,17 @@ func HandleDeployApp(ctx context.Context, d Deps, args json.RawMessage) (interfa
 			})
 		} else if dr, ok := result.Result.([]DeployResult); ok {
 			deployResults = append(deployResults, dr...)
+			for _, r := range dr {
+				if r.Status == "failed" {
+					// An in-band per-resource failure: fn returned nil
+					// error, so the Executor recorded the cluster as
+					// status="success" while the response entry says
+					// failed. One observation per failed result entry,
+					// the same count the response carries
+					// (kubestellar-mcp#1577).
+					multicluster.RecordInBandMutationFailure(targetClusters, r.Cluster)
+				}
+			}
 			successCount++
 		}
 	}
