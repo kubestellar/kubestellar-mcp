@@ -84,7 +84,12 @@
 #     (homebrew-tap's patrol-canary-run-count #872, console-kb's
 #     patrol-canary-run-count #4136); this repository keeps the bash
 #     one-file convention, so the mode lives here beside the patrol
-#     family it observes.
+#     family it observes. Since #1575 the counted workflow is the
+#     LIVENESS_WORKFLOW env var (default the patrol's own file), so
+#     the dependency-audit gate - another self-signaling detector
+#     whose self-signaling covers a run that fails but not one that
+#     never happens - can take the same never-runs watch from the
+#     same regression-tested mode.
 #   startup_failure_patrol.sh stuck-queued-count
 #     The stuck-run observer (#1551, the run-that-never-starts class):
 #     counts the repository's workflow runs that are STILL `queued`
@@ -187,6 +192,15 @@
 #                       the same false-all-clear reason: a broken
 #                       window computation must not read as a clean
 #                       window.
+#   LIVENESS_WORKFLOW   - patrol-liveness-count only: the workflow
+#                       file whose runs the mode counts (default
+#                       startup-failure-patrol.yml, the #1536 shape;
+#                       #1575 generalized it so the dependency-audit
+#                       gate can take the same never-runs watch
+#                       without a second mode). The value must be a
+#                       bare `.yml` file name (a path or a non-.yml
+#                       name is refused loudly, so a typo'd override
+#                       cannot silently count some other workflow).
 #   STUCK_THRESHOLD_HOURS - stuck-queued-count only: how old a run
 #                       still in `queued` must be before it counts as
 #                       stuck (default 6; this repository's queue
@@ -678,6 +692,35 @@ EOF2
         exit 1
         ;;
     esac
+    # The workflow file whose runs are counted (#1575): the mode was
+    # born hardcoded to the patrol's own file (#1536), and the
+    # dependency-audit gate needs the same never-runs watch (the
+    # runbook documents it as self-signaling "the same way the patrol
+    # is", but that self-signaling covers a run that fails, not one
+    # that never happens - the exact hole #1536 closed for the patrol).
+    # The default keeps every existing caller (the canary's
+    # Check startup-failure patrol ran in last 24h step) and test
+    # stub argv assertions byte-identical, so the override is purely
+    # additive. A value with no `.yml` suffix or containing a `/` is
+    # refused rather than queried: a typo'd override would otherwise
+    # count some other workflow's runs (or 404 into the failed-query
+    # exit) while the caller believes it counted its own - the same
+    # false-all-clear class the numeric guards above exist to prevent.
+    liveness_workflow="${LIVENESS_WORKFLOW:-startup-failure-patrol.yml}"
+    case "$liveness_workflow" in
+      *.yml)
+        ;;
+      *)
+        echo "startup_failure_patrol.sh: LIVENESS_WORKFLOW must be a workflow file name ending in .yml (got '${liveness_workflow}')" >&2
+        exit 1
+        ;;
+    esac
+    case "$liveness_workflow" in
+      */*)
+        echo "startup_failure_patrol.sh: LIVENESS_WORKFLOW must be a bare file name, not a path (got '${liveness_workflow}'); the mode queries .github/workflows/<name> itself" >&2
+        exit 1
+        ;;
+    esac
     gh_bin="${GH:-gh}"
     liveness_since="$(date -u -d "${liveness_window_hours} hours ago" '+%Y-%m-%dT%H:%M:%SZ')"
     # A failed query is fatal: a dead query must never read as a clean
@@ -698,9 +741,9 @@ EOF2
     gh_stderr="$(mktemp)"
     trap 'rm -f "$gh_stderr"' EXIT
     if ! liveness_runs="$("$gh_bin" api \
-      "repos/${REPOSITORY}/actions/workflows/startup-failure-patrol.yml/runs?created=${liveness_since}..*&per_page=1" \
+      "repos/${REPOSITORY}/actions/workflows/${liveness_workflow}/runs?created=${liveness_since}..*&per_page=1" \
       --jq '.total_count' 2>"$gh_stderr")"; then
-      echo "startup_failure_patrol.sh: patrol-liveness-count: gh api failed for repo=${REPOSITORY} workflow=startup-failure-patrol.yml window=${liveness_since}..*: $(cat "$gh_stderr")" >&2
+      echo "startup_failure_patrol.sh: patrol-liveness-count: gh api failed for repo=${REPOSITORY} workflow=${liveness_workflow} window=${liveness_since}..*: $(cat "$gh_stderr")" >&2
       exit 1
     fi
     # gh warned but succeeded: keep the warning visible in the canary
@@ -714,7 +757,7 @@ EOF2
     # response and fails loudly rather than reading as a clean window.
     case "$liveness_runs" in
       ''|*[!0-9]*)
-        echo "startup_failure_patrol.sh: patrol-liveness-count: unparsable total_count for repo=${REPOSITORY} workflow=startup-failure-patrol.yml (got '${liveness_runs}')" >&2
+        echo "startup_failure_patrol.sh: patrol-liveness-count: unparsable total_count for repo=${REPOSITORY} workflow=${liveness_workflow} (got '${liveness_runs}')" >&2
         exit 1
         ;;
     esac
