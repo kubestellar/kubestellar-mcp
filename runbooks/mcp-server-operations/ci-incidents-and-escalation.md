@@ -76,7 +76,17 @@ carries the window as its `audit_liveness` leg (the #1572 record
 shape). The by-hand backstop between canary runs stays
 `LIVENESS_WORKFLOW=dependency-audit.yml
 scripts/startup_failure_patrol.sh patrol-liveness-count` (it prints
-`run_count=<N>` over a 24h window and exits 1 on a dead query). For
+`run_count=<N>` over a 24h window and exits 1 on a dead query). An
+eleventh, `incident-label-ensure.yml` (daily, 03:23 UTC), is likewise
+**not auto-alerted** in the notify-job sense (it has no `notify`
+job), but it is self-signaling and self-healing in the same one-step
+shape: the job creates the `kind/incident` label when missing (the
+incident template's #1581 half; agent tokens are denied the labels
+API, the repository `GITHUB_TOKEN` is not) and exits 1 if the label
+is still absent after the attempt, so a dead run shows red in the
+Actions tab while a healthy one is a one-line no-op - a run that
+*fails* is its own alert, and a run that *never starts* is covered by
+the stuck-queued detector in `alert-canary.yml` (safeguard 12). For
 the seven auto-alerted workflows,
 `release.yml`'s `notify` job (as of
 [#865](https://github.com/kubestellar/kubestellar-mcp/issues/865)) and
@@ -127,6 +137,7 @@ down with no one aware, for an unbounded number of weeks.
    gh run list --repo kubestellar/kubestellar-mcp --workflow alert-canary.yml --limit 5
    gh run list --repo kubestellar/kubestellar-mcp --workflow startup-failure-patrol.yml --limit 5
    gh run list --repo kubestellar/kubestellar-mcp --workflow dependency-audit.yml --limit 5
+   gh run list --repo kubestellar/kubestellar-mcp --workflow incident-label-ensure.yml --limit 5
    ```
    A `failure` conclusion on the most recent scheduled (non-push, non-PR,
    non-`workflow_dispatch`) run means the scan/triage did not complete;
