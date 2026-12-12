@@ -321,7 +321,7 @@ func toolAnalyzeSubjectPermissions(ctx context.Context, d *handlers.Deps, args m
 	crbListErr := error(nil)
 	crbs, err := client.RbacV1().ClusterRoleBindings().List(ctx, metav1.ListOptions{})
 	if err != nil {
-		if !(apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err)) {
+		if !apierrors.IsForbidden(err) && !apierrors.IsUnauthorized(err) {
 			return fmt.Sprintf("Failed to list cluster role bindings: %v", err), true
 		}
 		crbListErr = err
@@ -360,7 +360,7 @@ func toolAnalyzeSubjectPermissions(ctx context.Context, d *handlers.Deps, args m
 	rbListErr := error(nil)
 	rbs, err := client.RbacV1().RoleBindings("").List(ctx, metav1.ListOptions{})
 	if err != nil {
-		if !(apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err)) {
+		if !apierrors.IsForbidden(err) && !apierrors.IsUnauthorized(err) {
 			return fmt.Sprintf("Failed to list role bindings: %v", err), true
 		}
 		rbListErr = err
