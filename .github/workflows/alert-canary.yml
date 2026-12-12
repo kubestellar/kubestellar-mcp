@@ -74,6 +74,16 @@ jobs:
         # exit 1. Zero runs is the detected state: the alarm branch
         # below files a frozen issue and exits 1, so a dead patrol reds
         # this canary run, not just files an issue.
+        # Guard (issue #1590): this step's alarm branch exits 1 by
+        # design, and under GitHub Actions' default step behavior a
+        # failed step skips every later unguarded step - so a detected
+        # window here would have blinded the canary to the audit,
+        # stuck and notify windows below. `if: always()` keeps each
+        # detector's measurement independent of the earlier
+        # detectors' verdicts (the property the outcome-record step
+        # below already carries); the step's own exit contract is
+        # unchanged, so a detected window still reds the job.
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -141,6 +151,11 @@ jobs:
         # detected state: the alarm branch below files a frozen issue
         # and exits 1, so a dead audit reds this canary run, not just
         # files an issue.
+        # Guard (issue #1590): same independence property as the
+        # patrol-liveness step above - a detected window here must not
+        # skip the stuck and notify measurements below. The step's own
+        # exit contract is unchanged.
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -195,6 +210,13 @@ jobs:
         # alarm branch belongs to this step), 1 on a failed or
         # unparsable query, which under set -euo pipefail reds the
         # canary job instead of reading as a clean window.
+        # Guard (issue #1590): this step's detected-window alarm
+        # exits 1 by design, and without `if: always()` it skipped
+        # the notify measurement below on every run a zombie stood -
+        # the live suppression this issue filed (run 48950284323:
+        # stuck => failure, notify => skipped). The step's own exit
+        # contract is unchanged.
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -248,6 +270,11 @@ jobs:
         # above are fatal under set -euo pipefail) exits before any
         # output, which leaves both legs at their safe 'unknown'
         # default in the record (never pass).
+        # Guard (issue #1590): same independence property as the
+        # three detector steps above - a detected notify-job window
+        # must not skip any future step appended after this one. The
+        # step's own exit contract is unchanged.
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}

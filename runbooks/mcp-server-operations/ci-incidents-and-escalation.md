@@ -351,7 +351,12 @@ down with no one aware, for an unbounded number of weeks.
 13. **The alert canary's own run leaves no structured outcome record**
    (the homebrew-tap #978 / console-kb #4183 class, this
    repository's instance): one canary run measures four
-   detector windows in sequence - the patrol-liveness window (its
+   detector windows in sequence, each independently of the earlier
+   detectors' verdicts (every detector step carries `if: always()`,
+   #1590: a detected window that reds one step never suppresses a
+   later step's measurement - before the guard, a detected stuck
+   run skipped the notify-job window on every run a zombie stood) -
+   the patrol-liveness window (its
    `Check startup-failure patrol ran in last 24h` step, #1536), the
    dependency-audit liveness window (its `Check dependency-audit
    ran in last 24h` step, #1575's wiring), the stuck-queued window
