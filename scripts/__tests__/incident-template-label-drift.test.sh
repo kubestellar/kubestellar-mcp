@@ -127,12 +127,12 @@ make_label_gh() {
 # stub-able gh read, printing present/absent/dead. A dead query is
 # its own state so case 1 cannot misread it as absent.
 read_label_state() {
-  local out rc
+  local out
   if ! out="$(gh label list --json name --jq '.[].name' 2>/dev/null)"; then
     printf 'dead'
     return 0
   fi
-  if printf '%s\n' "$out" | grep -qx 'kind/incident'; then
+  if grep -qx 'kind/incident' <<< "$out"; then
     printf 'present'
   else
     printf 'absent'
@@ -177,9 +177,9 @@ fi
 # finds no record of why incidents file label-less).
 NOTE_BODY="$(sed -n "${FM_END},\$p" "$TEMPLATE")"
 if [ "$TEMPLATE_CARRIES_LABEL" -eq 0 ]; then
-  if printf '%s' "$NOTE_BODY" | grep -qF '#1581'; then
+  if grep -qF '#1581' <<< "$NOTE_BODY"; then
     pass "the unwired note cites the live tracker #1581 for the label-creation step"
-  elif printf '%s' "$NOTE_BODY" | grep -qF '#886'; then
+  elif grep -qF '#886' <<< "$NOTE_BODY"; then
     fail "the unwired note cites the closed #886 as the label-creation tracker" \
       "the note is where a reader lands when an incident files label-less; repoint it at the live tracker (kubestellar-mcp#1581, so the citation survives the historical #886 mention) in the same PR as this suite"
   else
@@ -187,7 +187,7 @@ if [ "$TEMPLATE_CARRIES_LABEL" -eq 0 ]; then
       "while the label is absent the note is the only in-repo record of why; restore it citing the live tracker (#1581) in the same PR as this suite"
   fi
 else
-  if printf '%s' "$NOTE_BODY" | grep -qF 'issues/1581' || printf '%s' "$NOTE_BODY" | grep -qF '#886'; then
+  if grep -qF 'issues/1581' <<< "$NOTE_BODY" || grep -qF '#886' <<< "$NOTE_BODY"; then
     fail "the note block survived the wiring it rode on" \
       "the label exists and the front matter binds it; delete the note block in the same PR, so the wired state does not carry a caveat for a closed gap"
   else
@@ -246,7 +246,7 @@ PY
 FM_START2="$(grep -n '^---$' "$SCRATCH/.github/ISSUE_TEMPLATE/incident.md" | head -1 | cut -d: -f1)"
 FM_END2="$(awk -v s="$FM_START2" 'NR > s && /^---$/{print NR; exit}' "$SCRATCH/.github/ISSUE_TEMPLATE/incident.md")"
 RESTORED_FM="$(sed -n "${FM_START2},${FM_END2}p" "$SCRATCH/.github/ISSUE_TEMPLATE/incident.md")"
-if printf '%s\n' "$RESTORED_FM" | grep -qE '^[[:space:]]*labels:[[:space:]]*"?kind/incident"?'; then
+if grep -qE '^[[:space:]]*labels:[[:space:]]*"?kind/incident"?' <<< "$RESTORED_FM"; then
   pass "the restored-front-matter scenario is detected (case 1's fourth arm is reachable)"
 else
   fail "the restored front matter was not detected by the front-matter slice" \
