@@ -35,6 +35,9 @@ jobs:
           persist-credentials: false
 
       - name: Check startup-failure patrol ran in last 24h
+        id: patrol-liveness
+        # id: the summary step's PATROL_LIVENESS leg reads this step's
+        # outcome (steps.patrol-liveness.outcome), the #1572 record.
         # The liveness leg for the patrol itself (#1536): the patrol is
         # the only detector for the correlated `pull_request_target`
         # `startup_failure` burst class, and every mode it has only runs
@@ -98,6 +101,15 @@ jobs:
           exit 1
 
       - name: Check for stuck queued runs
+        id: stuck
+        # id + outputs: the summary step's stuck legs read this step's
+        # count/status (steps.stuck.outputs.*), the #1572 record. Both
+        # are written to $GITHUB_OUTPUT before any alarm branch so the
+        # record's legs survive this step's exit 1 on a detected window
+        # (a detected stuck run still reaches the record as a measured
+        # stuck, never as an absent window); a dead query exits 1
+        # before any output, which leaves both legs at their safe
+        # 'unknown' default in the record (never clean).
         # The run-that-never-starts leg (#1551, workflow half): a run
         # that enters `queued` and never starts has no conclusion, no
         # jobs and no events, so every other detector is blind to it -
@@ -120,6 +132,19 @@ jobs:
           COUNT=$(scripts/startup_failure_patrol.sh stuck-queued-count)
           COUNT=${COUNT#run_count=}
           echo "Runs stuck queued older than the threshold: $COUNT"
+          # The record legs, written before any alarm branch (#1572):
+          # clean pairs with 0, stuck with the measured positive count
+          # (the mode's cross-check pins the pair), so the summary
+          # step's STUCK_STATUS/STUCK_RUN_COUNT read a measured window
+          # even when this step exits 1 below.
+          {
+            echo "count=$COUNT"
+            if [ "$COUNT" -eq 0 ]; then
+              echo "status=clean"
+            else
+              echo "status=stuck"
+            fi
+          } >> "$GITHUB_OUTPUT"
           if [ "$COUNT" -eq 0 ]; then
             exit 0
           fi
@@ -143,6 +168,15 @@ jobs:
           exit 1
 
       - name: Check notify job health on recent scheduled runs
+        id: notify
+        # id + outputs: the summary step's notify legs read this
+        # step's count/status (steps.notify.outputs.*), the #1572
+        # record. Both are written to $GITHUB_OUTPUT before any alarm
+        # branch so the record's legs survive this step's exit 1 on a
+        # detected window; a dead query (the gh run list / gh api calls
+        # above are fatal under set -euo pipefail) exits before any
+        # output, which leaves both legs at their safe 'unknown'
+        # default in the record (never pass).
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -224,6 +258,25 @@ jobs:
               STALE="$STALE $WORKFLOW"
             fi
           done
+          # The record legs, written before any alarm branch (#1572):
+          # the count is the watched-workflow total the step measured
+          # (the WATCHED list's length - every entry was iterated above
+          # on a successful query), and the status is the step's own
+          # verdict - pass on an all-green window, failed when any
+          # notify job failed or was dropped, stale when the only
+          # detected window is an overdue workflow. pass pairs with the
+          # integer total (the mode's cross-check), and failed/stale
+          # are the detected states the mode carries at info level.
+          {
+            echo "count=$(printf '%s\n' $WATCHED | wc -w)"
+            if [ -n "$FAILED" ]; then
+              echo "status=failed"
+            elif [ -n "$STALE" ]; then
+              echo "status=stale"
+            else
+              echo "status=pass"
+            fi
+          } >> "$GITHUB_OUTPUT"
           if [ -z "$FAILED" ] && [ -z "$STALE" ]; then
             exit 0
           fi
@@ -271,3 +324,39 @@ jobs:
               --label alert-canary --body "$BODY"
           fi
           exit 1
+
+      - name: Write canary outcome record
+        # The single-line, machine-readable outcome record for this
+        # canary run, one leg per detector window (#1572, the
+        # homebrew-tap #978 / console-kb #4183 class): the canary is
+        # the alerting layer's own watchdog, so its run must leave a
+        # grep-able record on every exit path - a green window, a
+        # detected dead patrol / stuck run / failing or overdue notify
+        # job, and a dead query are distinguishable only by reading
+        # the whole job log without it. Delegated to the
+        # regression-tested canary-summary mode of
+        # scripts/startup_failure_patrol.sh; every leg is bound from
+        # its step's own outcome or outputs with the
+        # absent-measurement default, so an unbound leg reads the
+        # literal unknown, never success/clean/pass/0 - a future
+        # workflow edit that drops a binding surfaces as unknown, not
+        # as an all-clear. The mode's exit contract keeps the
+        # polarity: a detected window stays exit 0 (the alarm belongs
+        # to the step that filed it), while any leg's query_error
+        # exits 1 after emitting - this step runs if: always() and is
+        # the one that can wash a red out, so a dead query on a leg
+        # whose detector step somehow stayed green still reds the run.
+        # CANARY_ACTION keys on the notify step's outcome, the minimal
+        # shape for a run whose only filing steps are the alarm
+        # branches above (a detected window filed or commented on a
+        # tracker reads issue; a clean run reads none).
+        if: always()
+        env:
+          REPOSITORY: ${{ github.repository }}
+          PATROL_LIVENESS: ${{ steps.patrol-liveness.outcome || 'unknown' }}
+          STUCK_STATUS: ${{ steps.stuck.outputs.status || 'unknown' }}
+          STUCK_RUN_COUNT: ${{ steps.stuck.outputs.count || 'unknown' }}
+          NOTIFY_STATUS: ${{ steps.notify.outputs.status || 'unknown' }}
+          NOTIFY_RUN_COUNT: ${{ steps.notify.outputs.count || 'unknown' }}
+          CANARY_ACTION: ${{ steps.notify.outcome == 'failure' && 'issue' || 'none' }}
+        run: scripts/startup_failure_patrol.sh canary-summary

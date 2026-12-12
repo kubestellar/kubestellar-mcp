@@ -345,8 +345,8 @@ down with no one aware, for an unbounded number of weeks.
    `gh api -X POST repos/kubestellar/kubestellar-mcp/actions/runs/<run-id>/cancel`,
    which only a maintainer can do).
 13. **The alert canary's own run leaves no structured outcome record**
-   (kubestellar-mcp#1572, the homebrew-tap #978 / console-kb #4183
-   class, this repository's instance): one canary run measures three
+   (the homebrew-tap #978 / console-kb #4183 class, this
+   repository's instance): one canary run measures three
    detector windows in sequence - the patrol-liveness window (its
    `Check startup-failure patrol ran in last 24h` step, #1536), the
    stuck-queued window (its `Check for stuck queued runs` step,
@@ -356,19 +356,24 @@ down with no one aware, for an unbounded number of weeks.
    echo lines behind, so a green window, a detected dead patrol /
    stuck run / failing or overdue notify job (the alarm branches
    file issues and exit 1) and a dead query are distinguishable only
-   by reading the whole job log. The script half landed: the
+   by reading the whole job log. Both halves landed: the
    regression-tested `canary-summary` mode of
    `scripts/startup_failure_patrol.sh` (discovered by
    `scripts/run_shell_tests.sh` in build-test.yml) emits the
    single-line `CANARY_SUMMARY` record with one leg per detector
    window, the same two-half shape the patrol's own
-   `PATROL_SUMMARY` record took. **No workflow invokes the mode
-   yet** (the workflow half - an `if: always()` final `Write canary
-   outcome record` step in `alert-canary.yml` - needs a
-   workflows-capable lane; this lane's token cannot push workflow
-   files): until it lands, this paragraph and the mode are the
-   coverage, and the by-hand record below is the manual backstop
-   between canary runs:
+   `PATROL_SUMMARY` record took, and **`alert-canary.yml` wires it
+   through its `Write canary outcome record` step** (an
+   `if: always()` final step): each detector step carries an
+   `id:` (`patrol-liveness`, `stuck`, `notify`), the stuck and
+   notify steps write their verdict and count to `$GITHUB_OUTPUT`
+   before their alarm branches (one-pass capture: capture the
+   mode's output once, strip the `run_count=` prefix, echo both
+   the count and a derived status to `$GITHUB_OUTPUT`), and the
+   final step binds every leg from its step's outcome or outputs,
+   each with the `|| 'unknown'` absent-measurement default. The
+   by-hand record below stays the between-canary-runs backstop
+   for a window the scheduled run has not covered yet:
    ```bash
    REPOSITORY=kubestellar/kubestellar-mcp \
      PATROL_LIVENESS=success STUCK_STATUS=clean STUCK_RUN_COUNT=0 \
@@ -382,45 +387,20 @@ down with no one aware, for an unbounded number of weeks.
    `pass|failed|stale|query_error` verdict and measured total - and
    an unbound leg defaults to the literal `unknown`, never
    `success`/`clean`/`pass`/`0`, so an absent measurement cannot
-   read as a measured-clean window). The workflow half's exact
-   replacement, for the lane that lands it: each detector step
-   needs an `id:` (`patrol-liveness`, `stuck`, `notify`), the stuck
-   and notify steps write their verdict and count to
-   `$GITHUB_OUTPUT` before their alarm branches (one-pass capture:
-   capture the mode's output once, strip the `run_count=` prefix,
-   echo both the count and a derived status to
-   `$GITHUB_OUTPUT`), and a final step appends:
-
-   ```yaml
-      - name: Write canary outcome record
-        # The single-line, machine-readable outcome record for this
-        # canary run, one leg per detector window (#1572, the
-        # homebrew-tap #978 / console-kb #4183 class). An unbound leg
-        # defaults to the literal unknown, never success/clean/pass:
-        # an absent measurement must not read as a measured-clean
-        # window.
-        if: always()
-        env:
-          REPOSITORY: ${{ github.repository }}
-          PATROL_LIVENESS: ${{ steps.patrol-liveness.outcome || 'unknown' }}
-          STUCK_STATUS: ${{ steps.stuck.outputs.status || 'unknown' }}
-          STUCK_RUN_COUNT: ${{ steps.stuck.outputs.count || 'unknown' }}
-          NOTIFY_STATUS: ${{ steps.notify.outputs.status || 'unknown' }}
-          NOTIFY_RUN_COUNT: ${{ steps.notify.outputs.count || 'unknown' }}
-          CANARY_ACTION: ${{ steps.notify.outcome == 'failure' && 'issue' || 'none' }}
-        run: scripts/startup_failure_patrol.sh canary-summary
-   ```
-
-   (the `CANARY_ACTION` binding above is the minimal shape for a run
-   whose only filing step is the notify-job alarm; extend it the
-   same way the patrol workflow's `PATROL_ACTION` derivation reads
-   its check/comment/issue steps if the other alarm branches should
-   distinguish `comment` from `issue`). The mode's exit contract:
-   a detected window stays exit 0 (the alarm belongs to the step
-   that filed it), any leg's `query_error` exits 1 after emitting
-   (this step runs `if: always()` and is the step that can wash a
-   red out), and an out-of-vocabulary or cross-check-violating
-   binding exits 1 before any emission. The wiring drift suite
+   read as a measured-clean window). The landed wiring, in
+   `alert-canary.yml`: the `Write canary outcome record` step runs
+   `if: always()` as the job's final step and binds every leg
+   (the `CANARY_ACTION` binding is the minimal shape for a run
+   whose only filing steps are the alarm branches above; extend it
+   the same way the patrol workflow's `PATROL_ACTION` derivation
+   reads its check/comment/issue steps if the other alarm branches
+   should distinguish `comment` from `issue`). The mode's exit
+   contract: a detected window stays exit 0 (the alarm belongs to
+   the step that filed it), any leg's `query_error` exits 1 after
+   emitting (the wiring step runs `if: always()` and is the step
+   that can wash a red out), and an out-of-vocabulary or
+   cross-check-violating binding exits 1 before any emission. The
+   wiring drift suite
    `scripts/__tests__/canary-summary-wiring-doc-drift.test.sh`
    holds this paragraph to the workflow's actual wiring state in
    both directions, the same shape the stuck-queued wiring suite
