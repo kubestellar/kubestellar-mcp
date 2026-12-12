@@ -24,9 +24,13 @@ of console-marketplace #1247) with this repository's calibration
 measured on its 24 workflows: the first landing is **warning-only**
 (``WARNING_ONLY = True``), the same one-release-window shape the owner
 picked for the console-marketplace#1200 gate ruling; violations print
-as ``::warning::`` and the gate exits 0, so the tree's existing drifted
-pairs become visible without breaking CI. The enforcement flip waits
-for a green release window and is NOT part of this port.
+as ``::warning::`` and the gate exits 0. The calibration measured 53
+drifted pairs on the pre-landing tree (the founding four dedup sites
+were still inline); the same PR rewired them to the tested
+select-tracker mode, so the tree the gate merged on already measured
+zero pairs and any pair reported from here on is a new paste. The
+enforcement flip waits for a green release window and is NOT part of
+this port (issue #1584 tracks it).
 
 Two further calibrations were added when the docs repository's audit
 of the same ported gate (kubestellar/docs#7892, fixed by docs PR
@@ -100,9 +104,16 @@ WORKFLOW_DIR = ".github/workflows"
 MIN_STATEMENT_TOKENS = 12
 
 # Warning-only first landing (the owner's #1200 ruling shape: one
-# release window of visibility, then the enforcement flip). The 53
-# pairs the calibrated gate reports on today's tree print as
-# ::warning:: and exit 0; flip to False to enforce.
+# release window of visibility, then the enforcement flip). The gate
+# reported 53 drifted pairs at calibration time (the pre-#1550 tree,
+# where the founding four dedup sites were still inline); the same PR
+# rewired those sites to the tested select-tracker mode, so the tree
+# the gate merged on already measured zero drifted pairs. The
+# warning-only state is therefore a policy hold for the green release
+# window, not a measurement hold: any drifted pair reported from here
+# on is a NEW paste, printed as ::warning:: with exit 0. Flip to False
+# to enforce once the release-window condition is met (issue #1584
+# tracks the flip).
 WARNING_ONLY = True
 
 # Assignment to a run-local variable: the TARGET is site-specific
