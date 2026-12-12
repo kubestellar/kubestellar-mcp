@@ -196,6 +196,43 @@
 #    56. a gh that succeeds while warning on stderr keeps the
 #        single-line stdout contract (the #1538 review shape, applied
 #        to this mode's capture).
+#   canary-summary (#1572, the homebrew-tap #978 / console-kb #4183
+#   class, this repository's instance - the canary's own outcome
+#   record; both halves landed, the mode here and the
+#   `Write canary outcome record` step in alert-canary.yml, held to
+#   each other by canary-summary-wiring-doc-drift.test.sh):
+#    57. an all-clean measured window emits the single CANARY_SUMMARY
+#        line with the stable key order (patrol_liveness,
+#        stuck_status, stuck_run_count, notify_status,
+#        notify_run_count, action) and exit 0;
+#    58. an unbound leg defaults to the literal "unknown" - never
+#        "success"/"clean"/"pass"/"0" - so an absent measurement
+#        cannot read as a measured-clean window (the absent-measurement
+#        polarity the tap #978 and kb #4183 script halves landed);
+#    59. a detected window (a failed patrol-liveness step, a stuck
+#        run, a failing or overdue notify job) is the canary DETECTING
+#        its class, not a record error: the record carries it, the
+#        mode exits 0, the alarm belongs to the step that filed it -
+#        the same polarity patrol-summary's "burst" status carries;
+#    60. a dead query on any leg (the literal "query_error") emits the
+#        record first, then exits 1 - the workflow's summary step runs
+#        if: always() and is the step that can wash a red out;
+#    61. an out-of-vocabulary bound value exits 1 BEFORE any emission
+#        (a partial record is worse than none - it reads as a run that
+#        happened), for each leg's vocabulary;
+#    62. the status/count cross-checks reject a broken binding pair
+#        before emission: clean requires 0, stuck requires a positive
+#        integer, query_error requires the literal "unknown", pass
+#        requires an integer;
+#    63. the $GITHUB_STEP_SUMMARY table is appended when the variable
+#        is set (one header row, one value row, every leg present) and
+#        not touched when it is unset;
+#    64. missing REPOSITORY exits 1 with the required-env-var message;
+#    65. no other mode's stdout gains a CANARY_SUMMARY line (the
+#        patrol-summary mode's own record stays the only summary line
+#        it prints - a stray canary line in a captured command
+#        substitution would corrupt the workflow's capture);
+#    66. the unknown-mode error message lists canary-summary.
 #   error contract:
 #    12. unknown or missing mode exits 1 with the expected message
 #        (the message names every mode).
@@ -857,7 +894,7 @@ code=$?
 assert_exit_code "unknown mode exit" 1 "$code"
 assert_contains "unknown mode message" "$output" "unknown mode 'bogus-mode'"
 assert_contains "unknown mode names all seven modes" "$output" \
-  'expected list-runs|patrol-body|clean-window-body|patrol-summary|patrol-liveness-count|stuck-queued-count|audit-tracker-closes|select-tracker'
+  'expected list-runs|patrol-body|clean-window-body|patrol-summary|canary-summary|patrol-liveness-count|stuck-queued-count|audit-tracker-closes|select-tracker'
 
 output=$("$SCRIPT" 2>&1)
 code=$?
@@ -2060,6 +2097,272 @@ else
   fail "stuck-queued warn-on-stderr stdout is exactly the count line" \
     "expected 'run_count=2' on stdout alone, got '$stdout_only'"
 fi
+
+# --- 57. canary-summary: an all-clean measured window emits the record ---
+# (#1572, the tap #978 / kb #4183 class, this repository's instance.)
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=success STUCK_STATUS=clean STUCK_RUN_COUNT=0 \
+  NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary clean exit" 0 "$code"
+assert_contains "canary-summary clean line" "$output" \
+  'CANARY_SUMMARY: {"patrol_liveness":"success","stuck_status":"clean","stuck_run_count":"0","notify_status":"pass","notify_run_count":"7","action":"none"}'
+line_count="$(printf '%s\n' "$output" | grep -c . || true)"
+if [ "$line_count" -eq 1 ]; then
+  pass "canary-summary clean single line"
+else
+  fail "canary-summary clean single line" "expected exactly one stdout line, got $line_count: $output"
+fi
+
+# --- 58. unbound legs default to the literal unknown, never clean ---
+# The absent-measurement polarity: a future workflow edit that drops
+# an env binding must surface as unknown, not as an all-clear. The
+# patrol-liveness binding is the exact precedent the tap's #978 filed
+# (PATROL_LIVENESS was bound in that workflow while the mode ignored
+# it - a dead hand-off indistinguishable in the record from a wired
+# one); this assertion pins the reading side of the same hand-off.
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary unbound exit" 0 "$code"
+assert_contains "canary-summary unbound patrol leg" "$output" \
+  '"patrol_liveness":"unknown"'
+assert_contains "canary-summary unbound stuck leg" "$output" \
+  '"stuck_status":"unknown"'
+assert_contains "canary-summary unbound stuck count leg" "$output" \
+  '"stuck_run_count":"unknown"'
+assert_contains "canary-summary unbound notify leg" "$output" \
+  '"notify_status":"unknown"'
+assert_contains "canary-summary unbound notify count leg" "$output" \
+  '"notify_run_count":"unknown"'
+assert_contains "canary-summary unbound action leg" "$output" \
+  '"action":"unknown"'
+assert_not_contains "canary-summary unbound never reads success" "$output" \
+  '"patrol_liveness":"success"'
+assert_not_contains "canary-summary unbound never reads clean" "$output" \
+  '"stuck_status":"clean"'
+assert_not_contains "canary-summary unbound never reads pass" "$output" \
+  '"notify_status":"pass"'
+assert_not_contains "canary-summary unbound count never a zero" "$output" \
+  '"stuck_run_count":"0"'
+
+# --- 59. a detected window is the canary detecting its class, exit 0 ---
+# A failed patrol-liveness step, a stuck run and a failing notify job
+# each file their own tracker and exit 1 in their own step; the record
+# carries the detection and this mode exits 0 - the alarm belongs to
+# the step that filed it, the same polarity patrol-summary's "burst"
+# status carries.
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=failure STUCK_STATUS=stuck STUCK_RUN_COUNT=2 \
+  NOTIFY_STATUS=failed NOTIFY_RUN_COUNT=6 CANARY_ACTION=issue \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary detected exit" 0 "$code"
+assert_contains "canary-summary detected patrol leg" "$output" \
+  '"patrol_liveness":"failure"'
+assert_contains "canary-summary detected stuck leg" "$output" \
+  '"stuck_status":"stuck","stuck_run_count":"2"'
+assert_contains "canary-summary detected notify leg" "$output" \
+  '"notify_status":"failed"'
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=success STUCK_STATUS=clean STUCK_RUN_COUNT=0 \
+  NOTIFY_STATUS=stale NOTIFY_RUN_COUNT=6 CANARY_ACTION=issue \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary stale-notify exit" 0 "$code"
+assert_contains "canary-summary stale-notify leg" "$output" \
+  '"notify_status":"stale"'
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=cancelled STUCK_STATUS=unknown STUCK_RUN_COUNT=unknown \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary cancelled-outcome exit" 0 "$code"
+assert_contains "canary-summary cancelled-outcome leg" "$output" \
+  '"patrol_liveness":"cancelled"'
+
+# --- 60. a dead query on any leg emits-then-exits-1 ---
+# The summary step runs if: always() and is the step that can wash a
+# red out, so a query_error leg must carry its own exit status.
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=query_error \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary patrol query_error exit" 1 "$code"
+assert_contains "canary-summary patrol query_error line" "$output" \
+  '"patrol_liveness":"query_error"'
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  STUCK_STATUS=query_error STUCK_RUN_COUNT=unknown \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary stuck query_error exit" 1 "$code"
+assert_contains "canary-summary stuck query_error line" "$output" \
+  '"stuck_status":"query_error","stuck_run_count":"unknown"'
+assert_contains "canary-summary stuck query_error count never a zero" "$output" \
+  '"stuck_run_count":"unknown"'
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  NOTIFY_STATUS=query_error NOTIFY_RUN_COUNT=unknown \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary notify query_error exit" 1 "$code"
+assert_contains "canary-summary notify query_error line" "$output" \
+  '"notify_status":"query_error","notify_run_count":"unknown"'
+
+# --- 61. an out-of-vocabulary bound value fails BEFORE any emission ---
+# A partial record is worse than none - it reads as a run that
+# happened. Each leg's vocabulary is its step's own outcome set plus
+# the unknown default.
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=bogus \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary bad patrol vocab exit" 1 "$code"
+assert_contains "canary-summary bad patrol vocab message" "$output" \
+  "PATROL_LIVENESS must be one of unknown|success|failure|cancelled|skipped|query_error"
+assert_not_contains "canary-summary bad patrol vocab emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  STUCK_STATUS=fresh \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary bad stuck vocab exit" 1 "$code"
+assert_contains "canary-summary bad stuck vocab message" "$output" \
+  "STUCK_STATUS must be one of unknown|clean|stuck|query_error"
+assert_not_contains "canary-summary bad stuck vocab emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  NOTIFY_STATUS=green \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary bad notify vocab exit" 1 "$code"
+assert_contains "canary-summary bad notify vocab message" "$output" \
+  "NOTIFY_STATUS must be one of unknown|pass|failed|stale|query_error"
+assert_not_contains "canary-summary bad notify vocab emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+# --- 62. the status/count cross-checks reject broken pairs ---
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  STUCK_STATUS=clean STUCK_RUN_COUNT=3 \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary clean-needs-zero exit" 1 "$code"
+assert_contains "canary-summary clean-needs-zero message" "$output" \
+  "a clean STUCK_STATUS requires STUCK_RUN_COUNT 0"
+assert_not_contains "canary-summary clean-needs-zero emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  STUCK_STATUS=stuck STUCK_RUN_COUNT=0 \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary stuck-needs-positive exit" 1 "$code"
+assert_contains "canary-summary stuck-needs-positive message" "$output" \
+  "a stuck STUCK_STATUS requires a positive-integer STUCK_RUN_COUNT"
+assert_not_contains "canary-summary stuck-needs-positive emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  STUCK_STATUS=stuck STUCK_RUN_COUNT=two \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary stuck-needs-numeric exit" 1 "$code"
+assert_not_contains "canary-summary stuck-needs-numeric emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  STUCK_STATUS=query_error STUCK_RUN_COUNT=0 \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary stuck-queryerror-unknown exit" 1 "$code"
+assert_contains "canary-summary stuck-queryerror-unknown message" "$output" \
+  "a query_error STUCK_STATUS requires the STUCK_RUN_COUNT literal unknown"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=seven \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary pass-needs-integer exit" 1 "$code"
+assert_contains "canary-summary pass-needs-integer message" "$output" \
+  "a pass NOTIFY_STATUS requires an integer NOTIFY_RUN_COUNT"
+assert_not_contains "canary-summary pass-needs-integer emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  NOTIFY_STATUS=query_error NOTIFY_RUN_COUNT=0 \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary notify-queryerror-unknown exit" 1 "$code"
+assert_contains "canary-summary notify-queryerror-unknown message" "$output" \
+  "a query_error NOTIFY_STATUS requires the NOTIFY_RUN_COUNT literal unknown"
+
+# --- 63. the GITHUB_STEP_SUMMARY table appends when set ---
+summary_file="$(mktemp)"
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=success STUCK_STATUS=clean STUCK_RUN_COUNT=0 \
+  NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
+  GITHUB_STEP_SUMMARY="$summary_file" \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary summary-file exit" 0 "$code"
+assert_contains "canary-summary step-summary heading" "$(cat "$summary_file")" \
+  '### Canary summary'
+assert_contains "canary-summary step-summary header row" "$(cat "$summary_file")" \
+  '| patrol_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | action |'
+assert_contains "canary-summary step-summary value row" "$(cat "$summary_file")" \
+  '| success | clean | 0 | pass | 7 | none |'
+assert_not_contains "canary-summary step-summary not on stdout" "$output" \
+  '### Canary summary'
+rm -f "$summary_file"
+
+# An unset GITHUB_STEP_SUMMARY leaves no file behind and no table on
+# stdout (the by-hand run's contract).
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary no-summary-file exit" 0 "$code"
+assert_not_contains "canary-summary no-summary-file table on stdout" "$output" \
+  '| patrol_liveness |'
+
+# --- 64. missing REPOSITORY is the required-env-var refusal ---
+output=$("$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary missing-env exit" 1 "$code"
+assert_contains "canary-summary missing-env message" "$output" \
+  'missing required env var REPOSITORY'
+assert_not_contains "canary-summary missing-env emits nothing" "$output" \
+  'CANARY_SUMMARY:'
+
+# --- 65. no other mode's stdout gains a CANARY_SUMMARY line ---
+# The workflow captures mode stdout in command substitutions (the
+# liveness and stuck steps' COUNT captures); a stray summary line in
+# any captured mode would corrupt the caller's numeric guard.
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_STATUS=pass RUN_COUNT=0 \
+  "$SCRIPT" patrol-summary 2>&1)
+code=$?
+assert_exit_code "no-leak patrol-summary exit" 0 "$code"
+assert_not_contains "no-leak patrol-summary" "$output" "CANARY_SUMMARY"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_STATUS=pass RUN_COUNT=0 \
+  GITHUB_STEP_SUMMARY="/dev/null" \
+  "$SCRIPT" patrol-summary 2>&1)
+code=$?
+assert_exit_code "no-leak patrol-summary with summary-file exit" 0 "$code"
+assert_not_contains "no-leak patrol-summary with summary-file" "$output" "CANARY_SUMMARY"
+
+# --- 66. the unknown-mode error message lists canary-summary ---
+output=$("$SCRIPT" not-a-real-mode 2>&1)
+code=$?
+assert_exit_code "unknown-mode canary-summary exit" 1 "$code"
+assert_contains "unknown-mode message lists canary-summary" "$output" \
+  'canary-summary'
 
 echo ""
 if [ "$TESTS_FAILED" -ne 0 ]; then
