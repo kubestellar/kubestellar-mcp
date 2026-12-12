@@ -423,7 +423,11 @@ down with no one aware, for an unbounded number of weeks.
    query), `STUCK_STATUS`/`STUCK_RUN_COUNT` the
    stuck step's `clean|stuck|query_error` verdict and count,
    `STUCK_ACTION` the stuck step's `none|issue|comment|cancel_clean`
-   action (what the arm did about the window it measured), an
+   action (what the arm did about the window it measured;
+   cross-checked against `STUCK_STATUS` - a clean window requires
+   `none` or `cancel_clean`, a stuck window requires a filing or
+   sweeping action, never `none`, and a dead query requires the
+   literal `unknown`), an
    `UNVALIDATED_ACTION` binding the same way when an unvalidated
    arm lands,
    `NOTIFY_STATUS`/`NOTIFY_RUN_COUNT` the notify-job step's

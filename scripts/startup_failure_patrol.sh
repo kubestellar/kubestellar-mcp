@@ -358,7 +358,12 @@
 #                       exited green); vocabulary none|issue|comment|
 #                       cancel_clean|unknown, default "unknown" -
 #                       never "none" (an unbound leg is unmeasured,
-#                       not clean).
+#                       not clean). Cross-checked against STUCK_STATUS
+#                       (clean requires none or cancel_clean, stuck
+#                       requires a filing or sweeping action - never
+#                       none - and query_error requires the literal
+#                       "unknown"), the same pair rule the counts
+#                       carry.
 #   UNVALIDATED_ACTION - canary-summary only: what the unvalidated
 #                       arm did about its window ("none"/"issue"/
 #                       "comment" as above; the unvalidated class has
@@ -986,6 +991,40 @@ EOF2
         exit 1
         ;;
     esac
+    # The status/action pair coherence (the #1595 half's own guard,
+    # the same broken-hand-off class the status/count cross-checks
+    # below reject): a measured stuck_status pins what its arm's
+    # action leg may say, because the workflow writes stuck_action on
+    # the exit path its measurement selected - a clean window only
+    # reaches the arm that filed nothing (none) or the sweep that
+    # cleared it (cancel_clean), and a stuck window always reaches a
+    # filing or sweeping arm (never none: the arm that measured a
+    # stuck window and did nothing about it is the invisible-action
+    # shape this record exists to prevent). An unknown status keeps
+    # any action (the unbound-measurement case the fallback arms
+    # deliver), the same one-sided rule the count checks carry.
+    if [ "$canary_stuck_status" = "clean" ]; then
+      case "$canary_stuck_action" in
+        unknown|none|cancel_clean) ;;
+        *)
+          echo "startup_failure_patrol.sh: canary-summary: a clean STUCK_STATUS requires STUCK_ACTION none or cancel_clean (got '${canary_stuck_action}')" >&2
+          exit 1
+          ;;
+      esac
+    fi
+    if [ "$canary_stuck_status" = "stuck" ]; then
+      case "$canary_stuck_action" in
+        unknown|issue|comment|cancel_clean) ;;
+        *)
+          echo "startup_failure_patrol.sh: canary-summary: a stuck STUCK_STATUS requires a filing or sweeping STUCK_ACTION, not none (got '${canary_stuck_action}')" >&2
+          exit 1
+          ;;
+      esac
+    fi
+    if [ "$canary_stuck_status" = "query_error" ] && [ "$canary_stuck_action" != "unknown" ]; then
+      echo "startup_failure_patrol.sh: canary-summary: a query_error STUCK_STATUS requires the STUCK_ACTION literal unknown (got '${canary_stuck_action}')" >&2
+      exit 1
+    fi
     # The status/count cross-checks, the same shape the sibling legs
     # carry: a bound verdict implies its count, so a binding pair
     # that disagrees is a broken hand-off, rejected before emission.

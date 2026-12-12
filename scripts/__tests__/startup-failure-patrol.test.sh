@@ -2438,6 +2438,76 @@ assert_contains "canary-summary bad unvalidated-action vocab message" "$output" 
 assert_not_contains "canary-summary bad unvalidated-action vocab emits nothing" "$output" \
   "CANARY_SUMMARY:"
 
+# --- 62d. the status/action pair coherence (the #1595 half's own
+# broken-hand-off guard, the same class the status/count
+# cross-checks reject): a measured stuck_status pins what its arm's
+# action leg may say, because the workflow writes stuck_action on
+# the exit path its measurement selected. A clean window only
+# reaches the arm that filed nothing (none) or the sweep that
+# cleared it (cancel_clean); a stuck window always reaches a filing
+# or sweeping arm (never none - a stuck window with no action is
+# the invisible-action shape the record exists to prevent); a
+# dead query cannot have filed anything (unknown). An unknown
+# status keeps any action, the same one-sided rule the count
+# checks carry for counts.
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=success AUDIT_LIVENESS=success \
+  STUCK_STATUS=clean STUCK_RUN_COUNT=0 STUCK_ACTION=comment \
+  NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary clean-with-comment action exit" 1 "$code"
+assert_contains "canary-summary clean-with-comment action message" "$output" \
+  "a clean STUCK_STATUS requires STUCK_ACTION none or cancel_clean (got 'comment')"
+assert_not_contains "canary-summary clean-with-comment action emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=success AUDIT_LIVENESS=success \
+  STUCK_STATUS=stuck STUCK_RUN_COUNT=1 STUCK_ACTION=none \
+  NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=issue \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary stuck-with-none action exit" 1 "$code"
+assert_contains "canary-summary stuck-with-none action message" "$output" \
+  "a stuck STUCK_STATUS requires a filing or sweeping STUCK_ACTION, not none (got 'none')"
+assert_not_contains "canary-summary stuck-with-none action emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=success AUDIT_LIVENESS=success \
+  STUCK_STATUS=query_error STUCK_RUN_COUNT=unknown STUCK_ACTION=comment \
+  NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary query-error-with-comment action exit" 1 "$code"
+assert_contains "canary-summary query-error-with-comment action message" "$output" \
+  "a query_error STUCK_STATUS requires the STUCK_ACTION literal unknown (got 'comment')"
+
+# The coherent pairs stay green: the clean/none, clean/cancel_clean,
+# stuck/comment and stuck/issue shapes the workflow's exit paths
+# produce, and the unknown-status keeps any action (the unbound
+# measurement - the `|| 'unknown'` fallback arms deliver it).
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=success AUDIT_LIVENESS=success \
+  STUCK_STATUS=clean STUCK_RUN_COUNT=0 STUCK_ACTION=cancel_clean \
+  NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary clean-with-cancel_clean exit" 0 "$code"
+assert_contains "canary-summary clean-with-cancel_clean carried" "$output" \
+  '"stuck_action":"cancel_clean"'
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=success AUDIT_LIVENESS=success \
+  STUCK_STATUS=unknown STUCK_RUN_COUNT=unknown STUCK_ACTION=comment \
+  NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary unknown-status-keeps-action exit" 0 "$code"
+assert_contains "canary-summary unknown-status-keeps-action carried" "$output" \
+  '"stuck_action":"comment"'
+
 # --- 63. the GITHUB_STEP_SUMMARY table appends when set ---
 summary_file="$(mktemp)"
 output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
