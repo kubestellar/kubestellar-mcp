@@ -36,8 +36,18 @@ jobs:
 
       - name: Check startup-failure patrol ran in last 24h
         id: patrol-liveness
-        # id: the summary step's PATROL_LIVENESS leg reads this step's
-        # outcome (steps.patrol-liveness.outcome), the #1572 record.
+        # id + output: the summary step's PATROL_LIVENESS leg derives
+        # from this step's outcome AND its status output
+        # (steps.patrol-liveness.outputs.status), the #1572 record.
+        # The two must be read together (#1573's review fix): a DEAD
+        # query and a DETECTED dead patrol both red this step, so the
+        # outcome alone cannot tell them apart and a verbatim
+        # steps.<id>.outcome binding would leave query_error
+        # unreachable on the leg. The status output below is written
+        # only after the query succeeded, so outcome failure + status
+        # dead is the detected state, outcome failure + no status is
+        # the dead query, and the summary step maps them to failure
+        # and query_error respectively.
         # The liveness leg for the patrol itself (#1536): the patrol is
         # the only detector for the correlated `pull_request_target`
         # `startup_failure` burst class, and every mode it has only runs
@@ -73,9 +83,18 @@ jobs:
           COUNT=$(scripts/startup_failure_patrol.sh patrol-liveness-count)
           COUNT=${COUNT#run_count=}
           echo "Startup-failure patrol runs in the last 24h: $COUNT"
+          # The record leg, written before any alarm branch (#1572):
+          # live pairs with a positive count, dead with the measured
+          # zero (the mode's vocabulary for this leg is the derivation
+          # the summary step performs on it). A dead query exits the
+          # capture line above before any output, so the summary
+          # step's derivation maps outcome failure + no status to
+          # query_error, never to a measured-live window.
           if [ "$COUNT" -gt 0 ]; then
+            echo "status=live" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          echo "status=dead" >> "$GITHUB_OUTPUT"
           # Dedup onto the patrol's own tracker line: the same title the
           # patrol workflow's burst issue uses, so a dead patrol and a
           # detected burst share one open tracker instead of two. The
@@ -346,17 +365,40 @@ jobs:
         # exits 1 after emitting - this step runs if: always() and is
         # the one that can wash a red out, so a dead query on a leg
         # whose detector step somehow stayed green still reds the run.
-        # CANARY_ACTION keys on the notify step's outcome, the minimal
-        # shape for a run whose only filing steps are the alarm
-        # branches above (a detected window filed or commented on a
-        # tracker reads issue; a clean run reads none).
+        # CANARY_ACTION keys on the filing steps' outcomes, not only
+        # the notify step's (#1573's review fix): every alarm branch
+        # above - the patrol-liveness leg's dead-patrol branch, the
+        # stuck-queued leg's stuck branch and the notify leg's failed
+        # and stale branches - files or comments on a tracker, so a
+        # run whose stuck or patrol-liveness alarm fired while the
+        # notify window was clean must still read action "issue". Any
+        # detector step's failure means its alarm branch ran and
+        # filed (each branch is the only failure path its step has
+        # after a successful query); a clean run across every window
+        # reads "none".
         if: always()
         env:
           REPOSITORY: ${{ github.repository }}
-          PATROL_LIVENESS: ${{ steps.patrol-liveness.outcome || 'unknown' }}
+          # PATROL_LIVENESS is derived, not bound from the step
+          # outcome alone (the #1573 review fix): the liveness step
+          # runs its query under set -euo pipefail, so a DEAD query
+          # and a DETECTED dead patrol both red the step and read the
+          # same outcome "failure". Binding the outcome verbatim would
+          # leave query_error unreachable on this leg: no binding
+          # could ever carry it, and the mode's emit-then-exit-1
+          # dead-query net would be dead code as wired. The
+          # derivation reads the step's outcome AND its status output
+          # (written only after the query succeeded): success is a
+          # measured live window, failure+dead the detected dead
+          # patrol (zero runs in 24h - the alarm the step filed
+          # itself), failure with no status a dead query, and
+          # cancelled/skipped pass through as their step outcomes. The
+          # same shape the patrol workflow's own PATROL_STATUS uses
+          # (steps.list.outcome == 'success' && ... || 'query_error').
+          PATROL_LIVENESS: ${{ steps.patrol-liveness.outcome == 'success' && 'success' || (steps.patrol-liveness.outcome == 'failure' && (steps.patrol-liveness.outputs.status == 'dead' && 'failure' || 'query_error') || (steps.patrol-liveness.outcome == 'cancelled' && 'cancelled' || (steps.patrol-liveness.outcome == 'skipped' && 'skipped' || 'unknown'))) }}
           STUCK_STATUS: ${{ steps.stuck.outputs.status || 'unknown' }}
           STUCK_RUN_COUNT: ${{ steps.stuck.outputs.count || 'unknown' }}
           NOTIFY_STATUS: ${{ steps.notify.outputs.status || 'unknown' }}
           NOTIFY_RUN_COUNT: ${{ steps.notify.outputs.count || 'unknown' }}
-          CANARY_ACTION: ${{ steps.notify.outcome == 'failure' && 'issue' || 'none' }}
+          CANARY_ACTION: ${{ (steps.patrol-liveness.outcome == 'failure' || steps.stuck.outcome == 'failure' || steps.notify.outcome == 'failure') && 'issue' || 'none' }}
         run: scripts/startup_failure_patrol.sh canary-summary

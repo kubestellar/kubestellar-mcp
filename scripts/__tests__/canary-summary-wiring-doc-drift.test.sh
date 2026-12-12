@@ -2,14 +2,15 @@
 # scripts/__tests__/canary-summary-wiring-doc-drift.test.sh
 #
 # Drift tests for the wiring state of the `canary-summary` mode
-# (kubestellar-mcp#1572's script half; the workflow half needs a
-# workflows-capable lane, this lane's token cannot push workflow
-# files). The mode emits the alert canary's own outcome record - one
-# leg per detector window a canary run measures (the patrol-liveness
+# (kubestellar-mcp#1572's both halves, landed together: the mode in
+# scripts/startup_failure_patrol.sh and the `Write canary outcome
+# record` step in .github/workflows/alert-canary.yml). The mode emits
+# the alert canary's own outcome record - one leg per detector window
+# a canary run measures (the patrol-liveness
 # window #1536, the stuck-queued window #1551/#1557, the seven-
-# workflow notify-job health window) - and it is CI-tested dead code
-# from the workflow layer's perspective until a workflow step invokes
-# it.
+# workflow notify-job health window) - and the drift contract below
+# holds the workflow layer to the runbook's recorded state so the
+# wiring cannot be dropped by a refactor without a failing check.
 #
 # The runbook's manual safeguard item 13 is the one paragraph that
 # records which of the two states the repository is in: unwired ("No

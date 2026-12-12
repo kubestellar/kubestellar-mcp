@@ -154,22 +154,23 @@
 #     branches file issues and exit 1, but a red job with no record
 #     still leaves nothing grep-able for a log query or a close
 #     audit to consume, and a green run leaves nothing at all. Each
-#     leg is an optional env var bound by the workflow half (see the
-#     runbook's canary section for the exact replacement text; this
-#     lane's token cannot push workflow files), defaulting to the
-#     literal "unknown" - never "success"/"clean"/"pass"/"0" - so an
-#     absent measurement cannot read as a measured-clean window (the
-#     tap #978 / kb #4183 absent-measurement polarity). A detected
-#     window (a failed patrol-liveness step, a stuck run, a failing
-#     or overdue notify job) is the canary DETECTING its class, not a
-#     record error: the record carries it and the mode exits 0,
-#     because the alarm belongs to the step that filed it - the same
-#     polarity patrol-summary's "burst" status carries. A dead query
-#     on any leg (the literal "query_error") exits 1 after emitting,
-#     because the workflow's summary step runs if: always() and is
-#     the step that can wash a red out. An out-of-vocabulary bound
-#     value exits 1 BEFORE any emission (a partial record is worse
-#     than none).
+#     leg is an optional env var bound by the workflow half (the
+#     `Write canary outcome record` step in alert-canary.yml, which
+#     binds every leg from its detector step's outcome or outputs
+#     with the `|| 'unknown'` absent-measurement default), defaulting
+#     to the literal "unknown" - never "success"/"clean"/"pass"/"0" -
+#     so an absent measurement cannot read as a measured-clean
+#     window (the tap #978 / kb #4183 absent-measurement polarity).
+#     A detected window (a failed patrol-liveness step, a stuck run,
+#     a failing or overdue notify job) is the canary DETECTING its
+#     class, not a record error: the record carries it and the mode
+#     exits 0, because the alarm belongs to the step that filed it -
+#     the same polarity patrol-summary's "burst" status carries. A
+#     dead query on any leg (the literal "query_error") exits 1
+#     after emitting, because the workflow's summary step runs if:
+#     always() and is the step that can wash a red out. An
+#     out-of-vocabulary bound value exits 1 BEFORE any emission (a
+#     partial record is worse than none).
 #   startup_failure_patrol.sh audit-tracker-closes
 #     The post-hoc close-event observer for the burst-tracking issue's
 #     close contract (runbooks/mcp-server-operations/ci-incidents-
@@ -267,12 +268,16 @@
 #                       skipped after a query error); defaults to
 #                       "unknown"
 #   PATROL_LIVENESS   - canary-summary only: the canary's
-#                       patrol-liveness step's outcome (its own run
-#                       count of the patrol workflow over a 24h
-#                       window, #1536); vocabulary
+#                       patrol-liveness window (its own run count of
+#                       the patrol workflow over a 24h window,
+#                       #1536), derived by the workflow half from the
+#                       step's outcome plus its status output
+#                       (success a measured live window, failure a
+#                       detected dead patrol, query_error a failed
+#                       query - the derivation the patrol workflow's
+#                       own summary step uses); vocabulary
 #                       unknown|success|failure|cancelled|skipped|
-#                       query_error (the step-outcome set plus the
-#                       dead-query derivation), default "unknown" -
+#                       query_error, default "unknown" -
 #                       never "success", so an absent measurement
 #                       cannot read as a measured-clean window. An
 #                       out-of-vocabulary value exits 1 before any
@@ -301,9 +306,10 @@
 #                       about its windows ("none" when every measured
 #                       window was clean and no tracker was filed,
 #                       "issue" or "comment" when an alarm branch
-#                       filed or commented on a tracker, "skipped"
-#                       when a later step was skipped after a query
-#                       error); defaults to "unknown"
+#                       filed or commented on a tracker - any detector
+#                       step's alarm branch, not only the notify leg's
+#                       - "skipped" when a later step was skipped
+#                       after a query error); defaults to "unknown"
 #
 # list-runs exit status: 0 on a successful query whether or not any runs
 # were found (an empty window is a clean window, not a failure), 1 on a
@@ -765,11 +771,15 @@ EOF2
     # distinguishable only by reading the whole job log. This mode is
     # the script half of the canary's matching record, the same
     # two-half shape the patrol's own patrol-summary mode took; the
-    # workflow half (an `if: always()` final `Write canary outcome
-    # record` step in alert-canary.yml invoking this mode with each
-    # detector window's outcome bound from its step) needs a
-    # workflows-capable lane, and the runbook's canary section records
-    # the exact replacement text.
+    # workflow half landed on the same branch: alert-canary.yml's
+    # `Write canary outcome record` step (an `if: always()` final
+    # step) invokes this mode with each detector window's outcome or
+    # outputs bound from its step, and the runbook's canary section
+    # (manual safeguard item 13) records the landed wiring. The
+    # PATROL_LIVENESS binding derives query_error from the liveness
+    # step's outcome plus its status output (see below), and
+    # CANARY_ACTION keys on every filing step's outcome, not only
+    # the notify step's.
     #
     # The polarity rules (the tap #978 / kb #4183 shape, the same
     # rules patrol-summary carries applied to every leg):
@@ -800,12 +810,15 @@ EOF2
     #     guard carries.
     #
     # The three leg vocabularies are the step-outcome sets their
-    # workflow steps produce: patrol_liveness reads
-    # steps.<patrol-liveness>.outcome (success|failure|cancelled|
-    # skipped are GitHub Actions step outcomes; the workflow half
-    # binds query_error the same way the patrol workflow's summary
-    # step derives it from steps.list.outcome); stuck_status reads
-    # the stuck step's own status output (clean|stuck|query_error);
+    # workflow steps produce: patrol_liveness reads a DERIVATION over
+    # steps.<patrol-liveness>.outcome and its status output
+    # (success|failure|cancelled|skipped are GitHub Actions step
+    # outcomes, and the workflow half derives query_error the same
+    # way the patrol workflow's summary step derives it from
+    # steps.list.outcome - a failed liveness step with no status
+    # output is a dead query, with status dead a detected dead
+    # patrol); stuck_status reads the stuck step's own status output
+    # (clean|stuck|query_error);
     # notify_status reads the notify-job step's derived verdict
     # (pass|failed|stale|query_error). The key order is the stable
     # grep marker. Mirrors the landed sibling implementations

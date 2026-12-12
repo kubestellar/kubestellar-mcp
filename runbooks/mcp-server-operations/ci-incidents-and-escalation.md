@@ -365,15 +365,23 @@ down with no one aware, for an unbounded number of weeks.
    `PATROL_SUMMARY` record took, and **`alert-canary.yml` wires it
    through its `Write canary outcome record` step** (an
    `if: always()` final step): each detector step carries an
-   `id:` (`patrol-liveness`, `stuck`, `notify`), the stuck and
-   notify steps write their verdict and count to `$GITHUB_OUTPUT`
-   before their alarm branches (one-pass capture: capture the
-   mode's output once, strip the `run_count=` prefix, echo both
-   the count and a derived status to `$GITHUB_OUTPUT`), and the
-   final step binds every leg from its step's outcome or outputs,
-   each with the `|| 'unknown'` absent-measurement default. The
-   by-hand record below stays the between-canary-runs backstop
-   for a window the scheduled run has not covered yet:
+   `id:` (`patrol-liveness`, `stuck`, `notify`), the liveness,
+   stuck and notify steps all write their verdict (and count,
+   where the window has one) to `$GITHUB_OUTPUT` before their
+   alarm branches (one-pass capture: capture the mode's output
+   once, strip the `run_count=` prefix, echo both the count and a
+   derived status to `$GITHUB_OUTPUT`; the liveness step writes
+   `live`/`dead` the same way, before its dead-patrol branch, so a
+   dead query that exits before any output stays distinguishable
+   from a detected dead patrol in the final step's derivation),
+   and the final step binds every leg from its step's outcome or
+   outputs, each with the `|| 'unknown'` absent-measurement
+   default (the `PATROL_LIVENESS` binding derives `query_error`
+   from a failed liveness step that wrote no status output, the
+   same derivation the patrol workflow's own summary step
+   performs). The by-hand record below stays the
+   between-canary-runs backstop for a window the scheduled run
+   has not covered yet:
    ```bash
    REPOSITORY=kubestellar/kubestellar-mcp \
      PATROL_LIVENESS=success STUCK_STATUS=clean STUCK_RUN_COUNT=0 \
@@ -381,7 +389,12 @@ down with no one aware, for an unbounded number of weeks.
      scripts/startup_failure_patrol.sh canary-summary
    ```
    (each leg takes its step's own outcome - `PATROL_LIVENESS` the
-   liveness step's outcome, `STUCK_STATUS`/`STUCK_RUN_COUNT` the
+   liveness step's derived window verdict (`success` a measured live
+   window, `failure` a detected dead patrol, `query_error` a failed
+   query - the derivation the workflow's binding performs over the
+   step's outcome plus its `status` output, because a dead query and
+   a detected dead patrol both red the step and read the same step
+   outcome), `STUCK_STATUS`/`STUCK_RUN_COUNT` the
    stuck step's `clean|stuck|query_error` verdict and count,
    `NOTIFY_STATUS`/`NOTIFY_RUN_COUNT` the notify-job step's
    `pass|failed|stale|query_error` verdict and measured total - and
@@ -390,12 +403,18 @@ down with no one aware, for an unbounded number of weeks.
    read as a measured-clean window). The landed wiring, in
    `alert-canary.yml`: the `Write canary outcome record` step runs
    `if: always()` as the job's final step and binds every leg
-   (the `CANARY_ACTION` binding is the minimal shape for a run
-   whose only filing steps are the alarm branches above; extend it
-   the same way the patrol workflow's `PATROL_ACTION` derivation
-   reads its check/comment/issue steps if the other alarm branches
-   should distinguish `comment` from `issue`). The mode's exit
-   contract: a detected window stays exit 0 (the alarm belongs to
+   (`PATROL_LIVENESS` from the liveness step's outcome plus its
+   `status` output (`live`/`dead`, written before its alarm branch,
+   so a dead query that exits before any output maps to
+   `query_error`, never to a detected state); `CANARY_ACTION` from
+   every filing step's outcome - the patrol-liveness, stuck and
+   notify legs each file or comment on a tracker, so a run whose
+   stuck or patrol-liveness alarm fired while the notify window was
+   clean still reads `issue`; extend it the same way the patrol
+   workflow's `PATROL_ACTION` derivation reads its check/comment/
+   issue steps if the alarm branches should distinguish `comment`
+   from `issue`). The mode's exit contract: a detected window
+   stays exit 0 (the alarm belongs to
    the step that filed it), any leg's `query_error` exits 1 after
    emitting (the wiring step runs `if: always()` and is the step
    that can wash a red out), and an out-of-vocabulary or

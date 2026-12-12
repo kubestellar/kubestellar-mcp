@@ -198,8 +198,9 @@
 #        to this mode's capture).
 #   canary-summary (#1572, the homebrew-tap #978 / console-kb #4183
 #   class, this repository's instance - the canary's own outcome
-#   record, the script half; the workflow half needs a
-#   workflows-capable lane and is specced in the runbook):
+#   record; both halves landed, the mode here and the
+#   `Write canary outcome record` step in alert-canary.yml, held to
+#   each other by canary-summary-wiring-doc-drift.test.sh):
 #    57. an all-clean measured window emits the single CANARY_SUMMARY
 #        line with the stable key order (patrol_liveness,
 #        stuck_status, stuck_run_count, notify_status,
