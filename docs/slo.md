@@ -111,7 +111,7 @@ These targets mirror SLO 1/SLO 5 and are the basis for the existing `MCPServerHi
 
 **`kubestellar-deploy`-only** (`kubestellar-ops` never constructs a `multicluster.Executor`; see "Scope note" above).
 
-**SLI:** Proportion of per-cluster multi-cluster fan-out operations (`mcpserver_multicluster_operation_total`, recorded by `pkg/multicluster/executor.go` via `metrics.RecordMulticlusterOperation`) that do not result in `status="error"`.
+**SLI:** Proportion of per-cluster multi-cluster fan-out operations (`mcpserver_multicluster_operation_total`, recorded by `pkg/multicluster/executor.go` via `metrics.RecordMulticlusterOperation`, and since kubestellar-mcp#1577 also by the Executor-backed mutation tools' result loops via `multicluster.RecordInBandMutationFailure` — `kubectl_apply`/`delete_resource`, `add_labels`/`remove_labels`, and `deploy_app` report a per-cluster `"failed"` result entry with a nil error, which the Executor's own nil-error recording otherwise counts as `status="success"`) that do not result in `status="error"`.
 
 **Measurement:** `1 - sum(rate(mcpserver_multicluster_operation_total{status="error"}[<window>])) / sum(rate(mcpserver_multicluster_operation_total[<window>]))`, opt-in via `--metrics-addr` per [Alerting Guidance](#alerting-guidance) below.
 

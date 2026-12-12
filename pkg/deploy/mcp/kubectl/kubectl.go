@@ -17,8 +17,8 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
-	nsval "github.com/kubestellar/kubestellar-mcp/pkg/security/namespace"
 	"github.com/kubestellar/kubestellar-mcp/pkg/multicluster"
+	nsval "github.com/kubestellar/kubestellar-mcp/pkg/security/namespace"
 )
 
 // Deps bundles the narrow set of collaborators the kubectl tools need from
@@ -114,6 +114,10 @@ func HandleDeleteResource(ctx context.Context, d Deps, args json.RawMessage) (in
 	successCount := 0
 	for _, result := range results {
 		if result.Error != "" {
+			// The Executor already recorded this cluster's Go-error
+			// outcome (its GetClient arm or fn's error return); the
+			// in-band recording is only for the nil-error entries below,
+			// so nothing double-counts.
 			deleteResults = append(deleteResults, DeleteResult{
 				Cluster:  result.Cluster,
 				Resource: params.Kind,
@@ -125,6 +129,13 @@ func HandleDeleteResource(ctx context.Context, d Deps, args json.RawMessage) (in
 			deleteResults = append(deleteResults, dr)
 			if dr.Status == "deleted" || dr.Status == "would-delete" {
 				successCount++
+			} else if dr.Status == "failed" {
+				// An in-band per-cluster failure: fn returned nil error,
+				// so the Executor recorded this cluster as
+				// status="success" while the response entry says failed.
+				// One observation per failed result entry, the same
+				// count the response carries (kubestellar-mcp#1577).
+				multicluster.RecordInBandMutationFailure(targetClusters, dr.Cluster)
 			}
 		}
 	}
@@ -181,6 +192,9 @@ func HandleKubectlApply(ctx context.Context, d Deps, args json.RawMessage) (inte
 	successCount := 0
 	for _, result := range results {
 		if result.Error != "" {
+			// The Executor already recorded this cluster's Go-error
+			// outcome; the in-band recording is only for the nil-error
+			// entries below, so nothing double-counts.
 			applyResults = append(applyResults, ApplyResult{
 				Cluster: result.Cluster,
 				Status:  "failed",
@@ -191,6 +205,14 @@ func HandleKubectlApply(ctx context.Context, d Deps, args json.RawMessage) (inte
 			for _, r := range ar {
 				if r.Status == "created" || r.Status == "updated" || r.Status == "would-apply" {
 					successCount++
+				} else if r.Status == "failed" {
+					// An in-band per-resource failure: fn returned nil
+					// error, so the Executor recorded the cluster as
+					// status="success" while the response entry says
+					// failed. One observation per failed result entry,
+					// the same count the response carries
+					// (kubestellar-mcp#1577).
+					multicluster.RecordInBandMutationFailure(targetClusters, r.Cluster)
 				}
 			}
 		}
