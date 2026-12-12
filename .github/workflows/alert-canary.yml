@@ -180,7 +180,13 @@ jobs:
         # (a detected stuck run still reaches the record as a measured
         # stuck, never as an absent window); a dead query exits 1
         # before any output, which leaves both legs at their safe
-        # 'unknown' default in the record (never clean).
+        # 'unknown' default in the record (never clean). The action leg
+        # (#1595) rides the same one-pass shape: stuck_action is
+        # written on every non-error exit path, each write ahead of the
+        # exit it precedes (none before the measured-clean exit 0,
+        # comment/issue before the alarm branch's exit 1), so a filing
+        # run's record names the filing and a dead query still reads
+        # unknown.
         # The run-that-never-starts leg (#1551, workflow half): a run
         # that enters `queued` and never starts has no conclusion, no
         # jobs and no events, so every other detector is blind to it -
@@ -217,6 +223,14 @@ jobs:
             fi
           } >> "$GITHUB_OUTPUT"
           if [ "$COUNT" -eq 0 ]; then
+            # The action leg (#1595, the console #25766 / docs #7932
+            # sibling class): the stuck step's arm names what it did,
+            # not only what it measured. `none` is a MEASURED clean
+            # window that filed nothing - written before the exit 0 it
+            # precedes, the one-pass-capture-before-the-alarm shape
+            # the measurement legs use, so the summary step's
+            # STUCK_ACTION binding reads it.
+            echo "stuck_action=none" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # Dedup onto one stable title so a multi-day zombie comments
@@ -228,8 +242,14 @@ jobs:
           EXISTING="$(bash scripts/startup_failure_patrol.sh select-tracker)"
           BODY="A workflow run has been \`queued\` with zero jobs for longer than the stuck threshold (${COUNT} run(s) currently match). A run that never starts has no conclusion, so no failure-based alert can see it; on a PR-gating workflow this silently blocks the merge. Find and cancel the run(s): \`gh api \"repos/$REPOSITORY/actions/runs?status=queued&created=*..$(date -u -d '6 hours ago' +%Y-%m-%dT%H:%M:%SZ)\" --jq '.workflow_runs[] | [.id, .name, .created_at] | @tsv'\`, then \`gh api -X POST repos/$REPOSITORY/actions/runs/RUN-ID/cancel\` (a maintainer step). See runbooks/mcp-server-operations/ci-incidents-and-escalation.md manual safeguard item 12. Canary run: https://github.com/$REPOSITORY/actions/runs/$GITHUB_RUN_ID."
           if [ -n "$EXISTING" ]; then
+            # The alarm branch's filing is named in the record (#1595):
+            # the write precedes the exit 1 it is written for, the
+            # same one-pass-capture-before-the-alarm shape the
+            # measurement legs use.
+            echo "stuck_action=comment" >> "$GITHUB_OUTPUT"
             gh issue comment "$EXISTING" --repo "$REPOSITORY" --body "$BODY"
           else
+            echo "stuck_action=issue" >> "$GITHUB_OUTPUT"
             gh label create "workflow-failure" --repo "$REPOSITORY" \
               --description "Automated: a workflow-failure class the alert gates cannot see" \
               --color "d93f0b" 2>/dev/null || true
@@ -463,6 +483,13 @@ jobs:
           AUDIT_LIVENESS: ${{ steps.audit-liveness.outcome || 'unknown' }}
           STUCK_STATUS: ${{ steps.stuck.outputs.status || 'unknown' }}
           STUCK_RUN_COUNT: ${{ steps.stuck.outputs.count || 'unknown' }}
+          # The stuck arm's action leg (#1595): what the arm DID about
+          # the window it measured, bound from the stuck step's own
+          # stuck_action output (written on every non-error exit path,
+          # before the exit it precedes). The `|| 'unknown'` default is
+          # the absent-measurement polarity every leg carries: an
+          # unbound or dead-query run reads unknown, never none.
+          STUCK_ACTION: ${{ steps.stuck.outputs.stuck_action || 'unknown' }}
           NOTIFY_STATUS: ${{ steps.notify.outputs.status || 'unknown' }}
           NOTIFY_RUN_COUNT: ${{ steps.notify.outputs.count || 'unknown' }}
           CANARY_ACTION: ${{ (steps.patrol-liveness.outcome == 'failure' || steps.audit-liveness.outcome == 'failure' || steps.stuck.outcome == 'failure' || steps.notify.outcome == 'failure') && 'issue' || 'none' }}

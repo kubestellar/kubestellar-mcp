@@ -407,7 +407,7 @@ down with no one aware, for an unbounded number of weeks.
    ```bash
    REPOSITORY=kubestellar/kubestellar-mcp \
      PATROL_LIVENESS=success AUDIT_LIVENESS=success \
-     STUCK_STATUS=clean STUCK_RUN_COUNT=0 \
+     STUCK_STATUS=clean STUCK_RUN_COUNT=0 STUCK_ACTION=none \
      NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
      scripts/startup_failure_patrol.sh canary-summary
    ```
@@ -422,6 +422,10 @@ down with no one aware, for an unbounded number of weeks.
    dead audit - the step's zero-run alarm branch - or a failed
    query), `STUCK_STATUS`/`STUCK_RUN_COUNT` the
    stuck step's `clean|stuck|query_error` verdict and count,
+   `STUCK_ACTION` the stuck step's `none|issue|comment|cancel_clean`
+   action (what the arm did about the window it measured), an
+   `UNVALIDATED_ACTION` binding the same way when an unvalidated
+   arm lands,
    `NOTIFY_STATUS`/`NOTIFY_RUN_COUNT` the notify-job step's
    `pass|failed|stale|query_error` verdict and measured total - and
    an unbound leg defaults to the literal `unknown`, never
@@ -446,46 +450,46 @@ down with no one aware, for an unbounded number of weeks.
    workflow's `PATROL_ACTION` derivation reads its check/comment/
    issue steps if the alarm branches should distinguish `comment`
    from `issue`).
-   **The action legs (#1595, the console #25766 / docs #7932
-   sibling class, this repository's instance): the record also
-   names what the stuck arm DID, not only what it measured** -
+   **The action legs (the console #25766 / docs #7932 sibling
+   class, this repository's instance): the record also names what
+   the stuck arm DID, not only what it measured** -
    `STUCK_ACTION` (vocabulary `none|issue|comment|cancel_clean|
    unknown`, default `unknown` - never `none`: `none` is a
    MEASURED clean window that filed nothing) and
    `UNVALIDATED_ACTION` (vocabulary `none|issue|comment|unknown`,
-   the same shape without `cancel_clean`, the sweep-only value).
-   The script half landed: the mode reads and validates both legs
-   fail-fast against the shared vocabulary constants and emits
-   them after `notify_run_count`, before the run-wide `action`.
-   **The workflow half is not yet wired: the canary's
-   `Write canary outcome record` step binds no `STUCK_ACTION` or
-   `UNVALIDATED_ACTION` env, so both legs read their `unknown`
-   default on every live record.** The exact additions, all
-   mechanical, for a workflows-capable lane:
-   1. The stuck step writes `stuck_action=none` to
-      `$GITHUB_OUTPUT` on its measured-clean exit (before
-      `exit 0`), `stuck_action=comment` before the alarm branch's
-      comment on the existing tracker, `stuck_action=issue`
-      before its new-issue branch - and, once the #1578 self-heal
-      sweep lands (PR #1591), `stuck_action=cancel_clean` on the
-      sweep's cleared re-read (the green exit), so a run that
-      resolved a stuck window records the resolution instead of
-      reading as a run that did nothing (the reviewer's
-      info-level note on PR #1591: without the leg, a swept-clean
-      run either records a false `stuck` window while green, or,
-      if the outputs are merely re-emitted clean, an invisible
-      sweep).
-   2. The unvalidated step (if and when one lands in this
-      repository; the sibling canaries' merged-without-validation
-      arm) writes `unvalidated_action=none` on its clean exit and
-      `unvalidated_action=comment`/`unvalidated_action=issue` on
-      its alarm branches, the same placement.
-   3. The `Write canary outcome record` step's env map gains
-      `STUCK_ACTION: ${{ steps.stuck.outputs.stuck_action ||
-      'unknown' }}` (and the unvalidated binding beside it when
-      that arm exists).
-   4. The by-hand record above gains the same two bindings so it
-      stays the verbatim backstop.
+   the same shape without `cancel_clean`, the sweep-only value;
+   this repository has no unvalidated arm, so that leg reads its
+   `unknown` default on every record until one lands). The mode
+   reads and validates both legs fail-fast against the shared
+   vocabulary constants and emits them after `notify_run_count`,
+   before the run-wide `action`.
+   **The workflow half is wired: the canary's `Write canary
+   outcome record` step binds the stuck arm's `STUCK_ACTION` from
+   the stuck step's own `stuck_action` output**, with the
+   `|| 'unknown'` absent-measurement default every leg carries
+   (no `UNVALIDATED_ACTION` binding exists because no
+   unvalidated arm does; the leg's vocabulary and polarity stay
+   recorded above for the arm that lands one). The stuck step
+   writes its action output on every non-error exit path, each
+   write ahead of the exit it precedes (the
+   one-pass-capture-before-the-alarm shape the measurement legs
+   use): `stuck_action=none` on the measured-clean exit (before
+   `exit 0`), `stuck_action=comment` before the alarm branch's
+   comment on the existing tracker, `stuck_action=issue` before
+   its new-issue branch - and, once the #1578 self-heal sweep
+   lands (PR #1591), `stuck_action=cancel_clean` on the sweep's
+   cleared re-read (the green exit), so a run that resolved a
+   stuck window records the resolution instead of reading as a
+   run that did nothing (the reviewer's info-level note on PR
+   #1591: without the leg, a swept-clean run either records a
+   false `stuck` window while green, or, if the outputs are
+   merely re-emitted clean, an invisible sweep). An unvalidated
+   step, if and when one lands in this repository (the sibling
+   canaries' merged-without-validation arm), writes
+   `unvalidated_action=none` on its clean exit and
+   `unvalidated_action=comment`/`unvalidated_action=issue` on
+   its alarm branches, the same placement, and the summary step
+   gains the `UNVALIDATED_ACTION` binding beside the stuck one.
    The mode's exit contract: a detected window
    stays exit 0 (the alarm belongs to
    the step that filed it), any leg's `query_error` exits 1 after
