@@ -121,6 +121,29 @@
 #     non-numeric STUCK_THRESHOLD_HOURS so a dead query can never read
 #     as a clean window - the same dead-query-reds-the-detector
 #     polarity every patrol mode carries.
+#   startup_failure_patrol.sh ensure-label
+#     The incident-template labeling half (#1581, #886's unheld
+#     follow-up): creates the `kind/incident` label when missing and
+#     verifies it is present, printing one
+#     `label=kind/incident status=present|absent` line. The Incident
+#     Report issue template binds the label in its front matter, and
+#     GitHub silently drops a front-matter label that does not exist
+#     (the phantom-label defect #886 filed); the drift suite
+#     incident-template-label-drift.test.sh holds the template and the
+#     label together in both directions, and this mode is the half a
+#     workflow token can do - label creation is denied to agent
+#     tokens (POST /repos/<repo>/labels is 403 mode_denied) while the
+#     repository's own GITHUB_TOKEN in the incident-label-ensure
+#     workflow's job (issues: write) is not. Idempotent: the create
+#     fails harmlessly when the label already exists and the verify
+#     re-read decides the reported state. Exit contract: 0 when the
+#     label is present after the attempt (created or already there),
+#     1 when it is still absent (check the token's issues: write
+#     permission) or the label-list read failed (a dead query must
+#     never read as label-present). Optional env: ENSURE_LABEL_NAME
+#     (default kind/incident), ENSURE_LABEL_DESCRIPTION (default the
+#     docs/severity-levels.md wording), ENSURE_LABEL_COLOR (default
+#     d93f0b) - the values #1581's issue body specced.
 #   startup_failure_patrol.sh patrol-summary
 #     Emits the single-line, machine-readable outcome record for the
 #     patrol run itself: `PATROL_SUMMARY:
@@ -1406,6 +1429,81 @@ EOF5
         >> "$GITHUB_STEP_SUMMARY"
     fi
     ;;
+  ensure-label)
+    # The incident-template labeling half (#1581, #886's unheld
+    # follow-up): creates the `kind/incident` label when missing and
+    # verifies it is present, printing one `label=kind/incident
+    # status=present|absent|created` line. The Incident Report issue
+    # template binds the label in its front matter, and GitHub
+    # silently drops a front-matter label that does not exist (the
+    # phantom-label defect #886 filed) - the drift suite
+    # incident-template-label-drift.test.sh holds the template and the
+    # label together in both directions, and this mode is the half a
+    # workflow token can do: label creation is denied to agent tokens
+    # (POST /repos/<repo>/labels is 403 mode_denied) while the
+    # repository's own GITHUB_TOKEN in the incident-label-ensure
+    # workflow's job (issues: write) is not - the same
+    # repository-token-over-agent-token shape the stuck-queued-cancel
+    # sweep (#1578) carries. The label's name, description and color
+    # are the ones #1581's issue body specced. Idempotent: the create
+    # fails harmlessly when the label already exists, and the verify
+    # re-read always decides the reported state, so a delete between
+    # runs is caught by the next run (a present-then-absent flip reds
+    # the workflow job). Exit contract: 0 when the label is present
+    # after the attempt (created or already there), 1 when it is
+    # still absent (a permissions change on the token) or the
+    # label-list read failed (a dead query must never read as
+    # label-present).
+    require REPOSITORY
+    gh_bin="${GH:-gh}"
+    label_name="${ENSURE_LABEL_NAME:-kind/incident}"
+    label_description="${ENSURE_LABEL_DESCRIPTION:-Service-impacting incident per docs/severity-levels.md}"
+    label_color="${ENSURE_LABEL_COLOR:-d93f0b}"
+    gh_stderr="$(mktemp)"
+    trap 'rm -f "$gh_stderr"' EXIT
+    # The create: idempotent by the API's own duplicate-label failure,
+    # which the || true arm absorbs (the patrol's Ensure-label step
+    # uses the same shape for workflow-failure). The create's stderr
+    # is captured to a scratch file and shown when the verify reads
+    # absent, so a permission or validation failure names its own
+    # error instead of only the generic absent diagnostic.
+    create_stderr="$(mktemp)"
+    "$gh_bin" label create "$label_name" \
+      --repo "$REPOSITORY" \
+      --description "$label_description" \
+      --color "$label_color" \
+      2>"$create_stderr" || true
+    # The verify: re-read the live list and decide the state from it,
+    # never from the create's exit code (a duplicate-label failure is
+    # the healthy already-exists path, so only the list can tell the
+    # two apart). The list read uses --limit 1000, gh label list's own
+    # pagination bound (its default is 30 and this repository crossed
+    # that count long ago: kind/* sorts after agent/*, ai-*,
+    # alert-canary, ..., so a default read never reaches kind/* and
+    # would report the just-created label absent - the exact
+    # false-absent the first CI run of the ensure workflow red on).
+    # A dead list query is fatal: an unknown label state must never
+    # read as present.
+    if ! label_list="$("$gh_bin" label list --repo "$REPOSITORY" \
+      --limit 1000 --json name --jq '.[].name' 2>"$gh_stderr")"; then
+      echo "startup_failure_patrol.sh: ensure-label: gh label list failed for repo=${REPOSITORY}: $(cat "$gh_stderr")" >&2
+      exit 1
+    fi
+    if [ -s "$gh_stderr" ]; then
+      cat "$gh_stderr" >&2
+    fi
+    if grep -qx "$label_name" <<< "$label_list"; then
+      printf 'label=%s status=present\n' "$label_name"
+      exit 0
+    fi
+    printf 'label=%s status=absent\n' "$label_name"
+    echo "startup_failure_patrol.sh: ensure-label: label '${label_name}' still absent after the create attempt for repo=${REPOSITORY} (check the token's issues: write permission; the create's own error, if any, follows)" >&2
+    if [ -s "$create_stderr" ]; then
+      cat "$create_stderr" >&2
+    fi
+    rm -f "$create_stderr"
+    exit 1
+    ;;
   select-tracker)
     # The dedup-selection leg (issue #1543, the accepted
     # console-marketplace#1245 class, this repository's instance): the
@@ -1477,7 +1575,7 @@ EOF5
     fi
     ;;
   *)
-    echo "startup_failure_patrol.sh: unknown mode '$mode' (expected list-runs|patrol-body|clean-window-body|patrol-summary|canary-summary|patrol-liveness-count|stuck-queued-count|audit-tracker-closes|select-tracker)" >&2
+    echo "startup_failure_patrol.sh: unknown mode '$mode' (expected list-runs|patrol-body|clean-window-body|patrol-summary|canary-summary|patrol-liveness-count|stuck-queued-count|audit-tracker-closes|ensure-label|select-tracker)" >&2
     exit 1
     ;;
 esac

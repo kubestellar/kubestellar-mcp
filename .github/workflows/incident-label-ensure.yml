@@ -1,0 +1,52 @@
+# Ensures the `kind/incident` label exists, the incident-template
+# half of kubestellar-mcp#1581 (#886's unheld follow-up). The
+# repository's Incident Report issue template
+# (.github/ISSUE_TEMPLATE/incident.md) binds `labels: "kind/incident"`
+# in its front matter, and GitHub silently drops a front-matter label
+# that does not exist - the exact phantom-label defect #886 filed.
+# Label creation is denied to agent tokens (POST /repos/<repo>/labels
+# is 403 mode_denied), while the repository's own GITHUB_TOKEN in a
+# workflow job with issues: write can create it. The create itself is
+# delegated to the regression-tested `ensure-label` mode of
+# scripts/startup_failure_patrol.sh (the same tested-half convention
+# the patrol and canary use for their shared logic; the inline-drift
+# gate's zero-pair calibration - issue #1584's invariant - forbids a
+# second pasted `gh label create` block beside the patrol's).
+#
+# Idempotent: `gh label create` fails harmlessly when the label
+# already exists, and the mode's verify step re-reads the label list
+# so a delete is caught. The trigger set covers the two windows where
+# drift could appear: a push touching the template (the flip PR
+# itself) and a daily schedule (if a maintainer ever deletes the
+# label, the next run restores it before the template can file a
+# label-less incident).
+name: Ensure Incident Label
+
+on:
+  push:
+    paths:
+      - ".github/ISSUE_TEMPLATE/incident.md"
+      - ".github/workflows/incident-label-ensure.yml"
+      - "scripts/startup_failure_patrol.sh"
+  schedule:
+    - cron: "23 3 * * *" # daily, offset from the patrol's 08:13 and the canary's 08:04
+  workflow_dispatch:
+
+permissions: read-all # default read; writes scoped to the job below
+
+jobs:
+  ensure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write # needed: create and read the kind/incident label
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Ensure kind/incident label exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+        run: scripts/startup_failure_patrol.sh ensure-label

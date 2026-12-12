@@ -143,7 +143,11 @@ read_label_state() {
 # the live API, so CI needs no token and the scenarios are
 # deterministic (the make_stub_gh convention the patrol suite
 # established; export GH so the read resolves to the stub binary).
-make_label_gh "$SUITE_DIR" kind/bug kind/cleanup kind/feature kind/flake kind/regression bug documentation enhancement
+# The scenario list serves the WIRED state (#1581's flip landed): the
+# label exists (created by the incident-label-ensure workflow's
+# GITHUB_TOKEN, the same "Ensure label exists" convention the patrol
+# uses for workflow-failure) and the front matter binds it.
+make_label_gh "$SUITE_DIR" kind/bug kind/cleanup kind/feature kind/flake kind/regression kind/incident bug documentation enhancement
 export GH="$SUITE_DIR/gh"
 export PATH="$SUITE_DIR:$PATH"
 

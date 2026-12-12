@@ -2,24 +2,9 @@
 name: Incident Report
 about: Report a service-impacting incident
 title: "[incident] <short description>"
+labels: "kind/incident"
 assignees: ""
 ---
-
-<!--
-  Note: this template previously listed `labels: "kind/incident"` in its
-  front matter, but that label does not exist in this repository. GitHub
-  silently drops unknown labels named in issue-template front matter at
-  creation time, so every incident filed via this template was created
-  with zero labels applied. The front matter label was removed here to
-  stop implying a label is applied that isn't. See
-  kubestellar-mcp#1581 (the live tracker for this gap; #886 filed it
-  and closed on the front-matter removal): once a maintainer creates
-  the `kind/incident` label, restore
-  `labels: "kind/incident"` above in the same window. The
-  incident-template-label-drift suite holds the two halves together:
-  it fails while this note cites a closed tracker, and it fails in
-  either direction once the label and the front matter disagree.
--->
 
 ## Incident Summary
 
