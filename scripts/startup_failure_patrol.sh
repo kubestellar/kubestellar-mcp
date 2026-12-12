@@ -1463,12 +1463,16 @@ EOF5
     trap 'rm -f "$gh_stderr"' EXIT
     # The create: idempotent by the API's own duplicate-label failure,
     # which the || true arm absorbs (the patrol's Ensure-label step
-    # uses the same shape for workflow-failure).
+    # uses the same shape for workflow-failure). The create's stderr
+    # is captured to a scratch file and shown when the verify reads
+    # absent, so a permission or validation failure names its own
+    # error instead of only the generic absent diagnostic.
+    create_stderr="$(mktemp)"
     "$gh_bin" label create "$label_name" \
       --repo "$REPOSITORY" \
       --description "$label_description" \
       --color "$label_color" \
-      2>/dev/null || true
+      2>"$create_stderr" || true
     # The verify: re-read the live list and decide the state from it,
     # never from the create's exit code (a duplicate-label failure is
     # the healthy already-exists path, so only the list can tell the
@@ -1487,7 +1491,11 @@ EOF5
       exit 0
     fi
     printf 'label=%s status=absent\n' "$label_name"
-    echo "startup_failure_patrol.sh: ensure-label: label '${label_name}' still absent after the create attempt for repo=${REPOSITORY} (check the token's issues: write permission)" >&2
+    echo "startup_failure_patrol.sh: ensure-label: label '${label_name}' still absent after the create attempt for repo=${REPOSITORY} (check the token's issues: write permission; the create's own error, if any, follows)" >&2
+    if [ -s "$create_stderr" ]; then
+      cat "$create_stderr" >&2
+    fi
+    rm -f "$create_stderr"
     exit 1
     ;;
   select-tracker)
