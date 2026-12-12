@@ -178,6 +178,49 @@ func TestHandleDeployApp_DryRunAcrossClustersAndFailedSummary(t *testing.T) {
 	assert.True(t, ok, "expected a would-apply DeployResult for alpha")
 }
 
+// TestHandleDeployApp_SuccessCountCountsResultEntriesNotClusters pins the
+// per-result-entry successCount contract deploy_app shares with its sibling
+// deploy-domain fan-out tools (kubectl_apply, delete_resource,
+// add_labels/remove_labels, helm_*, kustomize_*): one per DeployResult entry
+// whose Status is in deployAppSuccessStatuses, never one per cluster. The
+// old per-cluster counter read 1 for this shape - one cluster returning one
+// failed and one skipped entry with zero successes - and read 3 for a
+// cluster with three failed entries (kubestellar-mcp#1583).
+func TestHandleDeployApp_SuccessCountCountsResultEntriesNotClusters(t *testing.T) {
+	fd := newFakeDeps()
+	fd.executeSel = func(ctx context.Context, clusterNames []string, fn multicluster.ExecuteFunc) ([]multicluster.ClusterResult, error) {
+		return []multicluster.ClusterResult{
+			// alpha returned two entries, neither in the success set: a
+			// failed apply and an explicitly skipped kind. Under the old
+			// per-cluster counter this cluster alone bumped successCount.
+			{Cluster: "alpha", Result: []DeployResult{
+				{Cluster: "alpha", Resource: "demo-config", Status: "failed", Message: "apply refused"},
+				{Cluster: "alpha", Resource: "demo-secret", Status: "skipped", Message: "kind excluded"},
+			}},
+			// beta returned one failed and one unchanged entry: only the
+			// unchanged idempotent-success counts.
+			{Cluster: "beta", Result: []DeployResult{
+				{Cluster: "beta", Resource: "demo-config", Status: "unchanged"},
+				{Cluster: "beta", Resource: "demo-service", Status: "failed", Message: "apply refused"},
+			}},
+		}, nil
+	}
+
+	got, err := HandleDeployApp(context.Background(), fd.deps(), mustMarshalJSON(t, map[string]interface{}{
+		"manifest": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: demo\n",
+		"clusters": []string{"alpha", "beta"},
+	}))
+	require.NoError(t, err)
+	result := got.(map[string]interface{})
+	assert.Equal(t, 2, result["totalClusters"])
+	// 4 result entries, exactly 1 in the success set (beta's unchanged).
+	// The per-cluster counter read 2 for this shape.
+	assert.Equal(t, 1, result["successCount"])
+
+	deployResults := result["results"].([]DeployResult)
+	require.Len(t, deployResults, 4)
+}
+
 func TestHandleScaleApp_InvalidArgs(t *testing.T) {
 	fd := newFakeDeps()
 	_, err := HandleScaleApp(context.Background(), fd.deps(), []byte(`{invalid`))

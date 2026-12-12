@@ -146,7 +146,9 @@ metadata:
 
 	result := got.(map[string]interface{})
 	assert.Equal(t, []string{"alpha", "beta"}, result["targetClusters"])
-	assert.Equal(t, 2, result["successCount"])
+	// successCount counts per-resource entries in the success set, not
+	// clusters: 2 clusters x 2 would-apply docs = 4 (kubestellar-mcp#1583).
+	assert.Equal(t, 4, result["successCount"])
 	assert.Equal(t, 2, result["totalClusters"])
 	assert.True(t, result["dryRun"].(bool))
 

@@ -34,6 +34,20 @@ type DeployResult struct {
 	Message  string `json:"message,omitempty"`
 }
 
+// deployAppSuccessStatuses is deploy_app's success set: one per DeployResult
+// entry whose Status is in the set, the same per-result-entry unit every
+// other deploy-domain fan-out tool (kubectl_apply/delete_resource,
+// add_labels/remove_labels, helm_*, kustomize_*) counts. `unchanged` is an
+// idempotent success (the resource is already in the desired state);
+// `skipped` is an explicit non-application (kind excluded) and `failed` a
+// failure, so neither counts (kubestellar-mcp#1583).
+var deployAppSuccessStatuses = map[string]bool{
+	"created":     true,
+	"updated":     true,
+	"unchanged":   true,
+	"would-apply": true,
+}
+
 // executorAdapter satisfies app.Executor by delegating to a Deps.Execute
 // func field, so HandleScaleApp can reuse app.GetAppInstances for its
 // "discover clusters where the app runs" fallback without the deploy
@@ -189,8 +203,10 @@ func HandleDeployApp(ctx context.Context, d Deps, args json.RawMessage) (interfa
 					// (kubestellar-mcp#1577).
 					multicluster.RecordInBandMutationFailure(targetClusters, r.Cluster)
 				}
+				if deployAppSuccessStatuses[r.Status] {
+					successCount++
+				}
 			}
-			successCount++
 		}
 	}
 
