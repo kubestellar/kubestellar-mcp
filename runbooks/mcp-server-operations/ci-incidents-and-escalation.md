@@ -445,7 +445,48 @@ down with no one aware, for an unbounded number of weeks.
    the patrol
    workflow's `PATROL_ACTION` derivation reads its check/comment/
    issue steps if the alarm branches should distinguish `comment`
-   from `issue`). The mode's exit contract: a detected window
+   from `issue`).
+   **The action legs (#1595, the console #25766 / docs #7932
+   sibling class, this repository's instance): the record also
+   names what the stuck arm DID, not only what it measured** -
+   `STUCK_ACTION` (vocabulary `none|issue|comment|cancel_clean|
+   unknown`, default `unknown` - never `none`: `none` is a
+   MEASURED clean window that filed nothing) and
+   `UNVALIDATED_ACTION` (vocabulary `none|issue|comment|unknown`,
+   the same shape without `cancel_clean`, the sweep-only value).
+   The script half landed: the mode reads and validates both legs
+   fail-fast against the shared vocabulary constants and emits
+   them after `notify_run_count`, before the run-wide `action`.
+   **The workflow half is not yet wired: the canary's
+   `Write canary outcome record` step binds no `STUCK_ACTION` or
+   `UNVALIDATED_ACTION` env, so both legs read their `unknown`
+   default on every live record.** The exact additions, all
+   mechanical, for a workflows-capable lane:
+   1. The stuck step writes `stuck_action=none` to
+      `$GITHUB_OUTPUT` on its measured-clean exit (before
+      `exit 0`), `stuck_action=comment` before the alarm branch's
+      comment on the existing tracker, `stuck_action=issue`
+      before its new-issue branch - and, once the #1578 self-heal
+      sweep lands (PR #1591), `stuck_action=cancel_clean` on the
+      sweep's cleared re-read (the green exit), so a run that
+      resolved a stuck window records the resolution instead of
+      reading as a run that did nothing (the reviewer's
+      info-level note on PR #1591: without the leg, a swept-clean
+      run either records a false `stuck` window while green, or,
+      if the outputs are merely re-emitted clean, an invisible
+      sweep).
+   2. The unvalidated step (if and when one lands in this
+      repository; the sibling canaries' merged-without-validation
+      arm) writes `unvalidated_action=none` on its clean exit and
+      `unvalidated_action=comment`/`unvalidated_action=issue` on
+      its alarm branches, the same placement.
+   3. The `Write canary outcome record` step's env map gains
+      `STUCK_ACTION: ${{ steps.stuck.outputs.stuck_action ||
+      'unknown' }}` (and the unvalidated binding beside it when
+      that arm exists).
+   4. The by-hand record above gains the same two bindings so it
+      stays the verbatim backstop.
+   The mode's exit contract: a detected window
    stays exit 0 (the alarm belongs to
    the step that filed it), any leg's `query_error` exits 1 after
    emitting (the wiring step runs `if: always()` and is the step
