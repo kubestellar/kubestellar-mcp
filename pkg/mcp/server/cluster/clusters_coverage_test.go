@@ -55,7 +55,7 @@ func (m *mockDiscoverer) CheckHealthByContext(contextName string) (*cluster.Heal
 func TestToolListClusters_Empty(t *testing.T) {
 	d := depsWith(&mockDiscoverer{clusters: nil})
 
-	result, isErr := ListClusters(context.Background(), d, map[string]interface{}{})
+	result, isErr, _ := ListClusters(context.Background(), d, map[string]interface{}{})
 	if isErr {
 		t.Fatalf("unexpected error: %s", result)
 	}
@@ -67,7 +67,7 @@ func TestToolListClusters_Empty(t *testing.T) {
 func TestToolListClusters_DiscoveryError(t *testing.T) {
 	d := depsWith(&mockDiscoverer{err: errors.New("kubeconfig not found")})
 
-	result, isErr := ListClusters(context.Background(), d, map[string]interface{}{})
+	result, isErr, _ := ListClusters(context.Background(), d, map[string]interface{}{})
 	if !isErr {
 		t.Fatal("expected isErr=true for discovery failure")
 	}
@@ -84,7 +84,7 @@ func TestToolListClusters_MultipleClusters(t *testing.T) {
 		},
 	})
 
-	result, isErr := ListClusters(context.Background(), d, map[string]interface{}{})
+	result, isErr, _ := ListClusters(context.Background(), d, map[string]interface{}{})
 	if isErr {
 		t.Fatalf("unexpected error: %s", result)
 	}
@@ -111,7 +111,7 @@ func TestToolListClusters_SourceFilter(t *testing.T) {
 		},
 	})
 
-	result, isErr := ListClusters(context.Background(), d, map[string]interface{}{"source": "kubestellar"})
+	result, isErr, _ := ListClusters(context.Background(), d, map[string]interface{}{"source": "kubestellar"})
 	if isErr {
 		t.Fatalf("unexpected error: %s", result)
 	}
@@ -134,7 +134,7 @@ func TestToolGetClusterHealth_CurrentCluster(t *testing.T) {
 		},
 	})
 
-	result, isErr := GetClusterHealth(context.Background(), d, map[string]interface{}{})
+	result, isErr, _ := GetClusterHealth(context.Background(), d, map[string]interface{}{})
 	if isErr {
 		t.Fatalf("unexpected error: %s", result)
 	}
@@ -161,7 +161,7 @@ func TestToolGetClusterHealth_ByName(t *testing.T) {
 		},
 	})
 
-	result, isErr := GetClusterHealth(context.Background(), d, map[string]interface{}{"cluster": "staging"})
+	result, isErr, _ := GetClusterHealth(context.Background(), d, map[string]interface{}{"cluster": "staging"})
 	if isErr {
 		t.Fatalf("unexpected error: %s", result)
 	}
@@ -184,7 +184,7 @@ func TestToolGetClusterHealth_ClusterNotFound(t *testing.T) {
 		},
 	})
 
-	result, isErr := GetClusterHealth(context.Background(), d, map[string]interface{}{"cluster": "nonexistent"})
+	result, isErr, _ := GetClusterHealth(context.Background(), d, map[string]interface{}{"cluster": "nonexistent"})
 	if !isErr {
 		t.Fatal("expected isErr=true for missing cluster")
 	}
@@ -200,7 +200,7 @@ func TestToolGetClusterHealth_NoCurrentContext(t *testing.T) {
 		},
 	})
 
-	result, isErr := GetClusterHealth(context.Background(), d, map[string]interface{}{})
+	result, isErr, _ := GetClusterHealth(context.Background(), d, map[string]interface{}{})
 	if !isErr {
 		t.Fatal("expected isErr=true when no current context")
 	}
@@ -212,7 +212,7 @@ func TestToolGetClusterHealth_NoCurrentContext(t *testing.T) {
 func TestToolGetClusterHealth_DiscoveryError(t *testing.T) {
 	d := depsWith(&mockDiscoverer{err: errors.New("connection refused")})
 
-	result, isErr := GetClusterHealth(context.Background(), d, map[string]interface{}{})
+	result, isErr, _ := GetClusterHealth(context.Background(), d, map[string]interface{}{})
 	if !isErr {
 		t.Fatal("expected isErr=true for discovery error")
 	}
@@ -234,7 +234,7 @@ func TestToolGetClusterHealth_ByContext(t *testing.T) {
 	})
 
 	// GetClusterHealth matches by Name OR Context
-	result, isErr := GetClusterHealth(context.Background(), d, map[string]interface{}{"cluster": "prod-ctx"})
+	result, isErr, _ := GetClusterHealth(context.Background(), d, map[string]interface{}{"cluster": "prod-ctx"})
 	if isErr {
 		t.Fatalf("unexpected error: %s", result)
 	}

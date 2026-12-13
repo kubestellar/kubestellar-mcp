@@ -30,7 +30,7 @@ func callTool(t *testing.T, d *handlers.Deps, tool string, args map[string]inter
 		return protocol.CallToolResult{}, &protocol.Error{Code: -32602, Message: "Unknown tool: " + tool}
 	}
 
-	text, isError := handler(context.Background(), d, args)
+	text, isError, _ := handler(context.Background(), d, args)
 	return protocol.CallToolResult{
 		Content: []protocol.ContentBlock{{Type: "text", Text: text}},
 		IsError: isError,

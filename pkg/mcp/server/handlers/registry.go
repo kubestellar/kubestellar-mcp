@@ -4,11 +4,23 @@ import (
 	"context"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/protocol"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 )
 
 // ToolHandler executes a tool against the injected Deps and returns
-// (result, isError).
-type ToolHandler func(ctx context.Context, deps *Deps, args map[string]interface{}) (string, bool)
+// (result, isError, errKind).
+//
+// errKind is the handler's classification of its own failure into the closed
+// metrics.ErrorKind enum (issue #1609, the ops half of the #748/#859
+// lineage): it must be "" for successful calls and may stay "" for a failed
+// call whose cause the handler cannot classify, in which case the dispatch
+// site's own context-based classification (timeout) and, failing that, the
+// "unknown" normalization in metrics.RecordToolCall apply. A handler that
+// holds a typed error at its failure point should classify it with
+// metrics.ClassifyError rather than hand-picking a kind, so the mapping stays
+// in one place; hand-set kinds are for arms where the classification is the
+// point (e.g. the forbidden/unauthorized arms in the RBAC tools).
+type ToolHandler func(ctx context.Context, deps *Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind)
 
 // ToolDef co-locates a tool's schema with its handler implementation.
 type ToolDef struct {

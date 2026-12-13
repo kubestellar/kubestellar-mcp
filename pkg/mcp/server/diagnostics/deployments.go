@@ -6,15 +6,16 @@ import (
 	"strings"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/server/handlers"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-func toolFindDeploymentIssues(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
-	client, _, namespace, errMsg, isErr := d.ResolveClusterClient(args)
+func toolFindDeploymentIssues(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
+	client, _, namespace, errMsg, isErr, errKind := d.ResolveClusterClient(args)
 	if isErr {
-		return errMsg, true
+		return errMsg, true, errKind
 	}
 
 	var deployments *appsv1.DeploymentList
@@ -26,7 +27,7 @@ func toolFindDeploymentIssues(ctx context.Context, d *handlers.Deps, args map[st
 	}
 
 	if err != nil {
-		return fmt.Sprintf("Failed to list deployments: %v", err), true
+		return fmt.Sprintf("Failed to list deployments: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	// Also get ReplicaSets to find hidden issues
@@ -101,18 +102,18 @@ func toolFindDeploymentIssues(ctx context.Context, d *handlers.Deps, args map[st
 	}
 
 	if issueCount == 0 {
-		return "✅ No deployment issues found", false
+		return "✅ No deployment issues found", false, ""
 	}
 
 	header := fmt.Sprintf("Found %d deployments with issues:\n", issueCount)
-	return header + sb.String(), false
+	return header + sb.String(), false, ""
 }
 
-func toolCheckResourceLimits(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolCheckResourceLimits(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 
-	pods, errMsg, isErr := listPodsForClusterArgs(ctx, d, args)
+	pods, errMsg, isErr, errKind := listPodsForClusterArgs(ctx, d, args)
 	if isErr {
-		return errMsg, true
+		return errMsg, true, errKind
 	}
 
 	var sb strings.Builder
@@ -158,9 +159,9 @@ func toolCheckResourceLimits(ctx context.Context, d *handlers.Deps, args map[str
 	}
 
 	if issueCount == 0 {
-		return "✅ All pods have resource limits configured", false
+		return "✅ All pods have resource limits configured", false, ""
 	}
 
 	header := fmt.Sprintf("Found %d pods without proper resource limits:\n", issueCount)
-	return header + sb.String(), false
+	return header + sb.String(), false, ""
 }

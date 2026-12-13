@@ -6,22 +6,23 @@ import (
 	"strings"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/server/handlers"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // toolFindResourceOwners implements the "find_resource_owners" MCP tool. It
 // scans Pods, Deployments, and Services in a namespace and reports the
 // manager, owner reference, and ownership labels/annotations found on each.
-func toolFindResourceOwners(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolFindResourceOwners(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	cluster, _ := args["cluster"].(string)
 	namespace, err := handlers.ExtractAndValidateNamespace(args)
 	if err != nil {
-		return fmt.Sprintf("error: %v", err), true
+		return fmt.Sprintf("error: %v", err), true, ""
 	}
 	resourceType, _ := args["resource_type"].(string)
 
 	if namespace == "" {
-		return "namespace is required", true
+		return "namespace is required", true, ""
 	}
 
 	if resourceType == "" {
@@ -30,7 +31,7 @@ func toolFindResourceOwners(ctx context.Context, d *handlers.Deps, args map[stri
 
 	client, err := d.GetClientForCluster(cluster)
 	if err != nil {
-		return fmt.Sprintf("Failed to create client: %v", err), true
+		return fmt.Sprintf("Failed to create client: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	type resourceOwner struct {
@@ -105,7 +106,7 @@ func toolFindResourceOwners(ctx context.Context, d *handlers.Deps, args map[stri
 	if resourceType == "all" || resourceType == "pods" {
 		pods, err := client.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{})
 		if err != nil {
-			return fmt.Sprintf("Failed to list pods: %v", err), true
+			return fmt.Sprintf("Failed to list pods: %v", err), true, metrics.ClassifyError(err)
 		}
 		for _, pod := range pods.Items {
 			ro := extractOwnerInfo("Pod", pod.Name, pod.Namespace, pod.Labels, pod.Annotations, pod.ManagedFields)
@@ -122,7 +123,7 @@ func toolFindResourceOwners(ctx context.Context, d *handlers.Deps, args map[stri
 	if resourceType == "all" || resourceType == "deployments" {
 		deployments, err := client.AppsV1().Deployments(namespace).List(ctx, metav1.ListOptions{})
 		if err != nil {
-			return fmt.Sprintf("Failed to list deployments: %v", err), true
+			return fmt.Sprintf("Failed to list deployments: %v", err), true, metrics.ClassifyError(err)
 		}
 		for _, dep := range deployments.Items {
 			ro := extractOwnerInfo("Deployment", dep.Name, dep.Namespace, dep.Labels, dep.Annotations, dep.ManagedFields)
@@ -138,7 +139,7 @@ func toolFindResourceOwners(ctx context.Context, d *handlers.Deps, args map[stri
 	if resourceType == "all" || resourceType == "services" {
 		services, err := client.CoreV1().Services(namespace).List(ctx, metav1.ListOptions{})
 		if err != nil {
-			return fmt.Sprintf("Failed to list services: %v", err), true
+			return fmt.Sprintf("Failed to list services: %v", err), true, metrics.ClassifyError(err)
 		}
 		for _, svc := range services.Items {
 			ro := extractOwnerInfo("Service", svc.Name, svc.Namespace, svc.Labels, svc.Annotations, svc.ManagedFields)
@@ -151,7 +152,7 @@ func toolFindResourceOwners(ctx context.Context, d *handlers.Deps, args map[stri
 	}
 
 	if len(owners) == 0 {
-		return "No resources found in namespace " + namespace, false
+		return "No resources found in namespace " + namespace, false, ""
 	}
 
 	// Build output
@@ -220,5 +221,5 @@ func toolFindResourceOwners(ctx context.Context, d *handlers.Deps, args map[stri
 			ro.Kind, ro.Name, manager, owner, managedBy, team, lastUpdate)
 	}
 
-	return sb.String(), false
+	return sb.String(), false, ""
 }

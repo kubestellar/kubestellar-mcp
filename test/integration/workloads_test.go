@@ -71,7 +71,7 @@ func TestWorkloadsGetPods(t *testing.T) {
 		},
 	}
 
-	output, isError := handler(ctx, deps, map[string]interface{}{
+	output, isError, _ := handler(ctx, deps, map[string]interface{}{
 		"namespace": namespace,
 	})
 	if isError {
@@ -222,7 +222,7 @@ func TestWorkloadsRemainingTools(t *testing.T) {
 		if handler == nil {
 			t.Fatal("get_deployments tool not found in registry after workloads.Register")
 		}
-		output, isError := handler(ctx, deps, map[string]interface{}{
+		output, isError, _ := handler(ctx, deps, map[string]interface{}{
 			"namespace": namespace,
 		})
 		if isError {
@@ -238,7 +238,7 @@ func TestWorkloadsRemainingTools(t *testing.T) {
 		if handler == nil {
 			t.Fatal("get_services tool not found in registry after workloads.Register")
 		}
-		output, isError := handler(ctx, deps, map[string]interface{}{
+		output, isError, _ := handler(ctx, deps, map[string]interface{}{
 			"namespace": namespace,
 		})
 		if isError {
@@ -280,7 +280,7 @@ func TestWorkloadsRemainingTools(t *testing.T) {
 		if handler == nil {
 			t.Fatal("get_nodes tool not found in registry after workloads.Register")
 		}
-		output, isError := handler(ctx, deps, map[string]interface{}{})
+		output, isError, _ := handler(ctx, deps, map[string]interface{}{})
 		if isError {
 			t.Fatalf("get_nodes returned an error result: %s", output)
 		}
@@ -303,7 +303,7 @@ func TestWorkloadsRemainingTools(t *testing.T) {
 		if handler == nil {
 			t.Fatal("get_events tool not found in registry after workloads.Register")
 		}
-		output, isError := handler(ctx, deps, map[string]interface{}{
+		output, isError, _ := handler(ctx, deps, map[string]interface{}{
 			"namespace": namespace,
 		})
 		if isError {
@@ -325,7 +325,7 @@ func TestWorkloadsRemainingTools(t *testing.T) {
 		if handler == nil {
 			t.Fatal("describe_pod tool not found in registry after workloads.Register")
 		}
-		output, isError := handler(ctx, deps, map[string]interface{}{
+		output, isError, _ := handler(ctx, deps, map[string]interface{}{
 			"namespace": namespace,
 			"name":      podName,
 		})
@@ -355,7 +355,7 @@ func TestWorkloadsRemainingTools(t *testing.T) {
 		// for real and surface the apiserver's not-found error, not panic
 		// or return an empty success (kubestellar-mcp#1470's
 		// namespace-defaulting arm).
-		output, isError := handler(ctx, deps, map[string]interface{}{
+		output, isError, _ := handler(ctx, deps, map[string]interface{}{
 			"name": "no-such-pod-anywhere",
 		})
 		if !isError {
@@ -382,7 +382,7 @@ func TestWorkloadsRemainingTools(t *testing.T) {
 		// change makes the request fail server-side, the error contract
 		// (output carries "Failed to get logs") is asserted by
 		// TestToolGetPodLogs_DoRawError against the fake clientset.
-		output, isError := handler(ctx, deps, map[string]interface{}{
+		output, isError, _ := handler(ctx, deps, map[string]interface{}{
 			"namespace": namespace,
 			"name":      podName,
 		})

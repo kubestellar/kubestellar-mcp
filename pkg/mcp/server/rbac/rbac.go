@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/server/handlers"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -41,10 +42,10 @@ func rbacDeniedHint(err error) string {
 	return ""
 }
 
-func toolGetRoles(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
-	client, _, namespace, errMsg, isErr := d.ResolveClusterClient(args)
+func toolGetRoles(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
+	client, _, namespace, errMsg, isErr, errKind := d.ResolveClusterClient(args)
 	if isErr {
-		return errMsg, true
+		return errMsg, true, errKind
 	}
 
 	var err error
@@ -56,11 +57,11 @@ func toolGetRoles(ctx context.Context, d *handlers.Deps, args map[string]interfa
 	}
 
 	if err != nil {
-		return fmt.Sprintf("Failed to list roles: %v", err), true
+		return fmt.Sprintf("Failed to list roles: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	if len(roles.Items) == 0 {
-		return "No roles found", false
+		return "No roles found", false, ""
 	}
 
 	var sb strings.Builder
@@ -73,21 +74,21 @@ func toolGetRoles(ctx context.Context, d *handlers.Deps, args map[string]interfa
 			len(role.Rules))
 	}
 
-	return sb.String(), false
+	return sb.String(), false, ""
 }
 
-func toolGetClusterRoles(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolGetClusterRoles(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	cluster, _ := args["cluster"].(string)
 	includeSystem := args["include_system"] == "true"
 
 	client, err := d.GetClientForCluster(cluster)
 	if err != nil {
-		return fmt.Sprintf("Failed to create client: %v", err), true
+		return fmt.Sprintf("Failed to create client: %v", err), true, ""
 	}
 
 	clusterRoles, err := client.RbacV1().ClusterRoles().List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return fmt.Sprintf("Failed to list cluster roles: %v", err), true
+		return fmt.Sprintf("Failed to list cluster roles: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	var sb strings.Builder
@@ -107,17 +108,17 @@ func toolGetClusterRoles(ctx context.Context, d *handlers.Deps, args map[string]
 	}
 
 	if count == 0 {
-		return "No cluster roles found", false
+		return "No cluster roles found", false, ""
 	}
 
 	header := fmt.Sprintf("Found %d cluster roles:\n\n", count)
-	return header + sb.String(), false
+	return header + sb.String(), false, ""
 }
 
-func toolGetRoleBindings(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
-	client, _, namespace, errMsg, isErr := d.ResolveClusterClient(args)
+func toolGetRoleBindings(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
+	client, _, namespace, errMsg, isErr, errKind := d.ResolveClusterClient(args)
 	if isErr {
-		return errMsg, true
+		return errMsg, true, errKind
 	}
 
 	var err error
@@ -129,11 +130,11 @@ func toolGetRoleBindings(ctx context.Context, d *handlers.Deps, args map[string]
 	}
 
 	if err != nil {
-		return fmt.Sprintf("Failed to list role bindings: %v", err), true
+		return fmt.Sprintf("Failed to list role bindings: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	if len(bindings.Items) == 0 {
-		return "No role bindings found", false
+		return "No role bindings found", false, ""
 	}
 
 	var sb strings.Builder
@@ -148,21 +149,21 @@ func toolGetRoleBindings(ctx context.Context, d *handlers.Deps, args map[string]
 		_, _ = fmt.Fprintf(&sb, "  Subjects: %s\n\n", subjects)
 	}
 
-	return sb.String(), false
+	return sb.String(), false, ""
 }
 
-func toolGetClusterRoleBindings(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolGetClusterRoleBindings(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	cluster, _ := args["cluster"].(string)
 	includeSystem := args["include_system"] == "true"
 
 	client, err := d.GetClientForCluster(cluster)
 	if err != nil {
-		return fmt.Sprintf("Failed to create client: %v", err), true
+		return fmt.Sprintf("Failed to create client: %v", err), true, ""
 	}
 
 	bindings, err := client.RbacV1().ClusterRoleBindings().List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return fmt.Sprintf("Failed to list cluster role bindings: %v", err), true
+		return fmt.Sprintf("Failed to list cluster role bindings: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	var sb strings.Builder
@@ -180,11 +181,11 @@ func toolGetClusterRoleBindings(ctx context.Context, d *handlers.Deps, args map[
 	}
 
 	if count == 0 {
-		return "No cluster role bindings found", false
+		return "No cluster role bindings found", false, ""
 	}
 
 	header := fmt.Sprintf("Found %d cluster role bindings:\n\n", count)
-	return header + sb.String(), false
+	return header + sb.String(), false, ""
 }
 
 func formatSubjects(subjects []rbacv1.Subject) string {
@@ -205,24 +206,24 @@ func formatSubjects(subjects []rbacv1.Subject) string {
 	return strings.Join(parts, ", ")
 }
 
-func toolCanI(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolCanI(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	cluster, _ := args["cluster"].(string)
 	verb, _ := args["verb"].(string)
 	resource, _ := args["resource"].(string)
 	namespace, err := handlers.ExtractAndValidateNamespace(args)
 	if err != nil {
-		return fmt.Sprintf("error: %v", err), true
+		return fmt.Sprintf("error: %v", err), true, ""
 	}
 	subresource, _ := args["subresource"].(string)
 	name, _ := args["name"].(string)
 
 	if verb == "" || resource == "" {
-		return "verb and resource are required", true
+		return "verb and resource are required", true, ""
 	}
 
 	client, err := d.GetClientForCluster(cluster)
 	if err != nil {
-		return fmt.Sprintf("Failed to create client: %v", err), true
+		return fmt.Sprintf("Failed to create client: %v", err), true, ""
 	}
 
 	sar := &authorizationv1.SelfSubjectAccessReview{
@@ -247,6 +248,12 @@ func toolCanI(ctx context.Context, d *handlers.Deps, args map[string]interface{}
 		// message says so and names the next diagnostic instead of reading
 		// as a tool defect (#1570).
 		if apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err) {
+			// auth_forbidden, not ClassifyError's own mapping: the error is
+			// in scope here and the classification IS the point of this arm
+			// (issue #1609) - before it, this tool's signature locked-down
+			// cluster failure recorded error_kind="unknown" while the
+			// runbook's #1570 ladder told operators to look for
+			// auth_forbidden on exactly this shape.
 			return fmt.Sprintf("Failed to check access: %v\n\n"+
 				"The API server rejected the access check itself (a SelfSubjectAccessReview "+
 				"answers what this identity may do, and is allowed on nearly every cluster, "+
@@ -254,9 +261,9 @@ func toolCanI(ctx context.Context, d *handlers.Deps, args map[string]interface{}
 				"may do). This is an authorization finding, not a tool failure: check this "+
 				"kubeconfig's user against the API server's authorization mode (RBAC, ABAC, "+
 				"or a webhook) - e.g. `kubectl auth can-i --list` with the same kubeconfig - "+
-				"before retrying the analysis.", err), true
+				"before retrying the analysis.", err), true, metrics.ErrorKindAuthForbidden
 		}
-		return fmt.Sprintf("Failed to check access: %v", err), true
+		return fmt.Sprintf("Failed to check access: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	var sb strings.Builder
@@ -281,25 +288,25 @@ func toolCanI(ctx context.Context, d *handlers.Deps, args map[string]interface{}
 		}
 	}
 
-	return sb.String(), false
+	return sb.String(), false, ""
 }
 
-func toolAnalyzeSubjectPermissions(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolAnalyzeSubjectPermissions(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	cluster, _ := args["cluster"].(string)
 	subjectKind, _ := args["subject_kind"].(string)
 	subjectName, _ := args["subject_name"].(string)
 	subjectNamespace, err := handlers.ExtractAndValidateNamespace(args)
 	if err != nil {
-		return fmt.Sprintf("error: %v", err), true
+		return fmt.Sprintf("error: %v", err), true, ""
 	}
 
 	if subjectKind == "" || subjectName == "" {
-		return "subject_kind and subject_name are required", true
+		return "subject_kind and subject_name are required", true, ""
 	}
 
 	client, err := d.GetClientForCluster(cluster)
 	if err != nil {
-		return fmt.Sprintf("Failed to create client: %v", err), true
+		return fmt.Sprintf("Failed to create client: %v", err), true, ""
 	}
 
 	var sb strings.Builder
@@ -322,7 +329,7 @@ func toolAnalyzeSubjectPermissions(ctx context.Context, d *handlers.Deps, args m
 	crbs, err := client.RbacV1().ClusterRoleBindings().List(ctx, metav1.ListOptions{})
 	if err != nil {
 		if !apierrors.IsForbidden(err) && !apierrors.IsUnauthorized(err) {
-			return fmt.Sprintf("Failed to list cluster role bindings: %v", err), true
+			return fmt.Sprintf("Failed to list cluster role bindings: %v", err), true, metrics.ClassifyError(err)
 		}
 		crbListErr = err
 		crbs = &rbacv1.ClusterRoleBindingList{}
@@ -361,7 +368,7 @@ func toolAnalyzeSubjectPermissions(ctx context.Context, d *handlers.Deps, args m
 	rbs, err := client.RbacV1().RoleBindings("").List(ctx, metav1.ListOptions{})
 	if err != nil {
 		if !apierrors.IsForbidden(err) && !apierrors.IsUnauthorized(err) {
-			return fmt.Sprintf("Failed to list role bindings: %v", err), true
+			return fmt.Sprintf("Failed to list role bindings: %v", err), true, metrics.ClassifyError(err)
 		}
 		rbListErr = err
 		rbs = &rbacv1.RoleBindingList{}
@@ -398,7 +405,7 @@ func toolAnalyzeSubjectPermissions(ctx context.Context, d *handlers.Deps, args m
 			rbListErr, rbacDeniedHint(rbListErr))
 	}
 
-	return sb.String(), false
+	return sb.String(), false, ""
 }
 
 func subjectMatches(subjects []rbacv1.Subject, kind, name, namespace string) bool {
@@ -415,21 +422,21 @@ func subjectMatches(subjects []rbacv1.Subject, kind, name, namespace string) boo
 	return false
 }
 
-func toolDescribeRole(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolDescribeRole(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	cluster, _ := args["cluster"].(string)
 	name, _ := args["name"].(string)
 	namespace, err := handlers.ExtractAndValidateNamespace(args)
 	if err != nil {
-		return fmt.Sprintf("error: %v", err), true
+		return fmt.Sprintf("error: %v", err), true, ""
 	}
 
 	if name == "" {
-		return "name is required", true
+		return "name is required", true, ""
 	}
 
 	client, err := d.GetClientForCluster(cluster)
 	if err != nil {
-		return fmt.Sprintf("Failed to create client: %v", err), true
+		return fmt.Sprintf("Failed to create client: %v", err), true, ""
 	}
 
 	var sb strings.Builder
@@ -438,7 +445,7 @@ func toolDescribeRole(ctx context.Context, d *handlers.Deps, args map[string]int
 		// Get Role
 		role, err := client.RbacV1().Roles(namespace).Get(ctx, name, metav1.GetOptions{})
 		if err != nil {
-			return fmt.Sprintf("Failed to get role: %v.%s", err, rbacDeniedHint(err)), true
+			return fmt.Sprintf("Failed to get role: %v.%s", err, rbacDeniedHint(err)), true, metrics.ClassifyError(err)
 		}
 
 		_, _ = fmt.Fprintf(&sb, "Role: %s/%s\n", role.Namespace, role.Name)
@@ -461,7 +468,7 @@ func toolDescribeRole(ctx context.Context, d *handlers.Deps, args map[string]int
 		// Get ClusterRole
 		cr, err := client.RbacV1().ClusterRoles().Get(ctx, name, metav1.GetOptions{})
 		if err != nil {
-			return fmt.Sprintf("Failed to get cluster role: %v.%s", err, rbacDeniedHint(err)), true
+			return fmt.Sprintf("Failed to get cluster role: %v.%s", err, rbacDeniedHint(err)), true, metrics.ClassifyError(err)
 		}
 
 		_, _ = fmt.Fprintf(&sb, "ClusterRole: %s\n", cr.Name)
@@ -496,5 +503,5 @@ func toolDescribeRole(ctx context.Context, d *handlers.Deps, args map[string]int
 		}
 	}
 
-	return sb.String(), false
+	return sb.String(), false, ""
 }

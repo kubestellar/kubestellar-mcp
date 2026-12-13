@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/protocol"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 )
 
 func TestRegistry_RegisterFindTools(t *testing.T) {
@@ -17,12 +18,12 @@ func TestRegistry_RegisterFindTools(t *testing.T) {
 	}
 
 	var called *Deps
-	r.Register(protocol.Tool{Name: "alpha"}, func(_ context.Context, d *Deps, _ map[string]interface{}) (string, bool) {
+	r.Register(protocol.Tool{Name: "alpha"}, func(_ context.Context, d *Deps, _ map[string]interface{}) (string, bool, metrics.ErrorKind) {
 		called = d
-		return "a", false
+		return "a", false, ""
 	})
-	r.Register(protocol.Tool{Name: "beta"}, func(context.Context, *Deps, map[string]interface{}) (string, bool) {
-		return "b", true
+	r.Register(protocol.Tool{Name: "beta"}, func(context.Context, *Deps, map[string]interface{}) (string, bool, metrics.ErrorKind) {
+		return "b", true, metrics.ErrorKindK8sAPI
 	})
 
 	tools := r.Tools()
@@ -35,14 +36,14 @@ func TestRegistry_RegisterFindTools(t *testing.T) {
 	if h == nil {
 		t.Fatal("Find(alpha) returned nil")
 	}
-	if res, isErr := h(context.Background(), deps, nil); res != "a" || isErr {
-		t.Fatalf("alpha handler = (%q, %v), want (a, false)", res, isErr)
+	if res, isErr, kind := h(context.Background(), deps, nil); res != "a" || isErr || kind != "" {
+		t.Fatalf("alpha handler = (%q, %v, %q), want (a, false, \"\")", res, isErr, kind)
 	}
 	if called != deps {
 		t.Fatal("handler did not receive the Deps passed to it")
 	}
-	if res, isErr := r.Find("beta")(context.Background(), deps, nil); res != "b" || !isErr {
-		t.Fatalf("beta handler = (%q, %v), want (b, true)", res, isErr)
+	if res, isErr, kind := r.Find("beta")(context.Background(), deps, nil); res != "b" || !isErr || kind != metrics.ErrorKindK8sAPI {
+		t.Fatalf("beta handler = (%q, %v, %q), want (b, true, k8s_api)", res, isErr, kind)
 	}
 	if r.Find("gamma") != nil {
 		t.Fatal("Find(gamma) should return nil")
@@ -71,9 +72,9 @@ func TestRegistry_DefsReturnsCopy(t *testing.T) {
 func TestRegistry_RegisterDeprecatedAlias(t *testing.T) {
 	r := NewRegistry()
 	var calls int
-	r.Register(protocol.Tool{Name: "get_roles"}, func(context.Context, *Deps, map[string]interface{}) (string, bool) {
+	r.Register(protocol.Tool{Name: "get_roles"}, func(context.Context, *Deps, map[string]interface{}) (string, bool, metrics.ErrorKind) {
 		calls++
-		return "roles", false
+		return "roles", false, ""
 	})
 
 	if _, ok := r.Alias("get_role"); ok {
@@ -81,7 +82,7 @@ func TestRegistry_RegisterDeprecatedAlias(t *testing.T) {
 	}
 
 	r.RegisterDeprecated("get_role", "get_roles", "v0.9.27", "v0.11.0",
-		func(ctx context.Context, d *Deps, args map[string]interface{}) (string, bool) {
+		func(ctx context.Context, d *Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 			return r.Find("get_roles")(ctx, d, args)
 		})
 
@@ -89,8 +90,8 @@ func TestRegistry_RegisterDeprecatedAlias(t *testing.T) {
 	if h == nil {
 		t.Fatal("Find(get_role) returned nil after alias registration")
 	}
-	if res, isErr := h(context.Background(), &Deps{}, nil); res != "roles" || isErr || calls != 1 {
-		t.Fatalf("alias handler = (%q, %v), underlying calls = %d; want (roles, false, 1)", res, isErr, calls)
+	if res, isErr, kind := h(context.Background(), &Deps{}, nil); res != "roles" || isErr || kind != "" || calls != 1 {
+		t.Fatalf("alias handler = (%q, %v, %q), underlying calls = %d; want (roles, false, \"\", 1)", res, isErr, kind, calls)
 	}
 
 	alias, ok := r.Alias("get_role")

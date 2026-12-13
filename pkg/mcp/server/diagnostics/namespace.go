@@ -6,23 +6,24 @@ import (
 	"strings"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/server/handlers"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-func toolAnalyzeNamespace(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolAnalyzeNamespace(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	cluster, _ := args["cluster"].(string)
 	namespace, err := handlers.ExtractAndValidateNamespace(args)
 	if err != nil {
-		return fmt.Sprintf("error: %v", err), true
+		return fmt.Sprintf("error: %v", err), true, metrics.ClassifyError(err)
 	}
 	if namespace == "" {
-		return "namespace is required", true
+		return "namespace is required", true, ""
 	}
 
 	client, err := d.GetClientForCluster(cluster)
 	if err != nil {
-		return fmt.Sprintf("Failed to create client: %v", err), true
+		return fmt.Sprintf("Failed to create client: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	var sb strings.Builder
@@ -31,7 +32,7 @@ func toolAnalyzeNamespace(ctx context.Context, d *handlers.Deps, args map[string
 	// Get namespace
 	ns, err := client.CoreV1().Namespaces().Get(ctx, namespace, metav1.GetOptions{})
 	if err != nil {
-		return fmt.Sprintf("Failed to get namespace: %v", err), true
+		return fmt.Sprintf("Failed to get namespace: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	_, _ = fmt.Fprintf(&sb, "Status: %s\n", ns.Status.Phase)
@@ -145,5 +146,5 @@ func toolAnalyzeNamespace(ctx context.Context, d *handlers.Deps, args map[string
 		_, _ = fmt.Fprintf(&sb, "\n⚠️  Recent Warnings: %d events\n", len(events.Items))
 	}
 
-	return sb.String(), false
+	return sb.String(), false, ""
 }

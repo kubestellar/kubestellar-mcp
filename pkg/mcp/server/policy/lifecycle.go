@@ -7,12 +7,13 @@ import (
 	"time"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/server/handlers"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
-func toolInstallOwnershipPolicy(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolInstallOwnershipPolicy(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	cluster, _ := args["cluster"].(string)
 
 	// Parse parameters
@@ -35,7 +36,7 @@ func toolInstallOwnershipPolicy(ctx context.Context, d *handlers.Deps, args map[
 	// Add openshift namespaces if on OpenShift
 	client, err := d.GetClientForCluster(cluster)
 	if err != nil {
-		return fmt.Sprintf("Failed to create client: %v", err), true
+		return fmt.Sprintf("Failed to create client: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	// Check if this is OpenShift
@@ -65,7 +66,7 @@ func toolInstallOwnershipPolicy(ctx context.Context, d *handlers.Deps, args map[
 
 	dynClient, err := d.GetDynamicClientForCluster(cluster)
 	if err != nil {
-		return fmt.Sprintf("Failed to create dynamic client: %v", err), true
+		return fmt.Sprintf("Failed to create dynamic client: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	var sb strings.Builder
@@ -134,16 +135,16 @@ violation[{"msg": msg, "details": {"missing_labels": missing}}] {
 			sb.WriteString("**ConstraintTemplate:** Already exists (updating...)\n")
 			existingCT, getErr := dynClient.Resource(ctGVR).Get(ctx, ownershipTemplateName, metav1.GetOptions{})
 			if getErr != nil {
-				return fmt.Sprintf("Failed to get existing ConstraintTemplate: %v", getErr), true
+				return fmt.Sprintf("Failed to get existing ConstraintTemplate: %v", getErr), true, metrics.ClassifyError(getErr)
 			}
 			constraintTemplate.SetResourceVersion(existingCT.GetResourceVersion())
 			_, err = dynClient.Resource(ctGVR).Update(ctx, constraintTemplate, metav1.UpdateOptions{})
 			if err != nil {
-				return fmt.Sprintf("Failed to update ConstraintTemplate: %v", err), true
+				return fmt.Sprintf("Failed to update ConstraintTemplate: %v", err), true, metrics.ClassifyError(err)
 			}
 			sb.WriteString("**ConstraintTemplate:** Updated ✓\n")
 		} else {
-			return fmt.Sprintf("Failed to create ConstraintTemplate: %v", err), true
+			return fmt.Sprintf("Failed to create ConstraintTemplate: %v", err), true, metrics.ClassifyError(err)
 		}
 	} else {
 		sb.WriteString("**ConstraintTemplate:** Created ✓\n")
@@ -215,16 +216,16 @@ violation[{"msg": msg, "details": {"missing_labels": missing}}] {
 			// Get existing to preserve resource version
 			existing, getErr := dynClient.Resource(constraintGVR).Get(ctx, ownershipConstraintName, metav1.GetOptions{})
 			if getErr != nil {
-				return fmt.Sprintf("Failed to get existing constraint: %v", getErr), true
+				return fmt.Sprintf("Failed to get existing constraint: %v", getErr), true, metrics.ClassifyError(getErr)
 			}
 			constraint.SetResourceVersion(existing.GetResourceVersion())
 			_, err = dynClient.Resource(constraintGVR).Update(ctx, constraint, metav1.UpdateOptions{})
 			if err != nil {
-				return fmt.Sprintf("Failed to update Constraint: %v", err), true
+				return fmt.Sprintf("Failed to update Constraint: %v", err), true, metrics.ClassifyError(err)
 			}
 			sb.WriteString("**Constraint:** Updated ✓\n")
 		} else {
-			return fmt.Sprintf("Failed to create Constraint: %v", err), true
+			return fmt.Sprintf("Failed to create Constraint: %v", err), true, metrics.ClassifyError(err)
 		}
 	} else {
 		sb.WriteString("**Constraint:** Created ✓\n")
@@ -253,24 +254,24 @@ violation[{"msg": msg, "details": {"missing_labels": missing}}] {
 		}
 	}
 
-	return sb.String(), false
+	return sb.String(), false, ""
 }
 
-func toolSetOwnershipPolicyMode(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolSetOwnershipPolicyMode(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	cluster, _ := args["cluster"].(string)
 	mode, _ := args["mode"].(string)
 
 	if mode == "" {
-		return "mode is required (dryrun, warn, or enforce)", true
+		return "mode is required (dryrun, warn, or enforce)", true, ""
 	}
 
 	if mode != "dryrun" && mode != "warn" && mode != "enforce" {
-		return "mode must be one of: dryrun, warn, enforce", true
+		return "mode must be one of: dryrun, warn, enforce", true, ""
 	}
 
 	dynClient, err := d.GetDynamicClientForCluster(cluster)
 	if err != nil {
-		return fmt.Sprintf("Failed to create client: %v", err), true
+		return fmt.Sprintf("Failed to create client: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	constraintGVR := schema.GroupVersionResource{
@@ -282,7 +283,7 @@ func toolSetOwnershipPolicyMode(ctx context.Context, d *handlers.Deps, args map[
 	// Get existing constraint
 	constraint, err := dynClient.Resource(constraintGVR).Get(ctx, ownershipConstraintName, metav1.GetOptions{})
 	if err != nil {
-		return "Ownership policy not installed. Use `install_ownership_policy` first.", false
+		return "Ownership policy not installed. Use `install_ownership_policy` first.", false, ""
 	}
 
 	// Get current mode
@@ -292,18 +293,18 @@ func toolSetOwnershipPolicyMode(ctx context.Context, d *handlers.Deps, args map[
 	}
 
 	if currentMode == mode {
-		return fmt.Sprintf("Policy is already in `%s` mode.", mode), false
+		return fmt.Sprintf("Policy is already in `%s` mode.", mode), false, ""
 	}
 
 	// Update mode
 	err = unstructured.SetNestedField(constraint.Object, mode, "spec", "enforcementAction")
 	if err != nil {
-		return fmt.Sprintf("Failed to set mode: %v", err), true
+		return fmt.Sprintf("Failed to set mode: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	_, err = dynClient.Resource(constraintGVR).Update(ctx, constraint, metav1.UpdateOptions{})
 	if err != nil {
-		return fmt.Sprintf("Failed to update constraint: %v", err), true
+		return fmt.Sprintf("Failed to update constraint: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	var sb strings.Builder
@@ -320,15 +321,15 @@ func toolSetOwnershipPolicyMode(ctx context.Context, d *handlers.Deps, args map[
 		sb.WriteString("⚠️ Resources without required labels will now be **BLOCKED**.\n")
 	}
 
-	return sb.String(), false
+	return sb.String(), false, ""
 }
 
-func toolUninstallOwnershipPolicy(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolUninstallOwnershipPolicy(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	cluster, _ := args["cluster"].(string)
 
 	dynClient, err := d.GetDynamicClientForCluster(cluster)
 	if err != nil {
-		return fmt.Sprintf("Failed to create client: %v", err), true
+		return fmt.Sprintf("Failed to create client: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	var sb strings.Builder
@@ -346,7 +347,7 @@ func toolUninstallOwnershipPolicy(ctx context.Context, d *handlers.Deps, args ma
 		if strings.Contains(err.Error(), "not found") {
 			sb.WriteString("**Constraint:** Not found (already deleted)\n")
 		} else {
-			return fmt.Sprintf("Failed to delete constraint: %v", err), true
+			return fmt.Sprintf("Failed to delete constraint: %v", err), true, metrics.ClassifyError(err)
 		}
 	} else {
 		sb.WriteString("**Constraint:** Deleted ✓\n")
@@ -364,7 +365,7 @@ func toolUninstallOwnershipPolicy(ctx context.Context, d *handlers.Deps, args ma
 		if strings.Contains(err.Error(), "not found") {
 			sb.WriteString("**ConstraintTemplate:** Not found (already deleted)\n")
 		} else {
-			return fmt.Sprintf("Failed to delete ConstraintTemplate: %v", err), true
+			return fmt.Sprintf("Failed to delete ConstraintTemplate: %v", err), true, metrics.ClassifyError(err)
 		}
 	} else {
 		sb.WriteString("**ConstraintTemplate:** Deleted ✓\n")
@@ -372,5 +373,5 @@ func toolUninstallOwnershipPolicy(ctx context.Context, d *handlers.Deps, args ma
 
 	sb.WriteString("\nOwnership policy has been removed. Resources will no longer be checked for ownership labels.\n")
 
-	return sb.String(), false
+	return sb.String(), false, ""
 }

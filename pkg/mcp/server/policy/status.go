@@ -6,17 +6,18 @@ import (
 	"strings"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/server/handlers"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
-func toolGetOwnershipPolicyStatus(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolGetOwnershipPolicyStatus(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	cluster, _ := args["cluster"].(string)
 
 	dynClient, err := d.GetDynamicClientForCluster(cluster)
 	if err != nil {
-		return fmt.Sprintf("Failed to create client: %v", err), true
+		return fmt.Sprintf("Failed to create client: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	var sb strings.Builder
@@ -34,7 +35,7 @@ func toolGetOwnershipPolicyStatus(ctx context.Context, d *handlers.Deps, args ma
 		sb.WriteString("**Template:** Not installed\n")
 		sb.WriteString("\nThe ownership labels policy is not installed.\n")
 		sb.WriteString("Use `install_ownership_policy` to set it up.\n")
-		return sb.String(), false
+		return sb.String(), false, ""
 	}
 
 	// Get template status
@@ -53,7 +54,7 @@ func toolGetOwnershipPolicyStatus(ctx context.Context, d *handlers.Deps, args ma
 	if err != nil {
 		sb.WriteString("**Constraint:** Not created\n")
 		sb.WriteString("\nTemplate exists but no constraint is active.\n")
-		return sb.String(), false
+		return sb.String(), false, ""
 	}
 
 	// Get constraint spec
@@ -87,14 +88,14 @@ func toolGetOwnershipPolicyStatus(ctx context.Context, d *handlers.Deps, args ma
 		_, _ = fmt.Fprintf(&sb, "\n**Total Violations:** %d\n", totalViolations)
 	}
 
-	return sb.String(), false
+	return sb.String(), false, ""
 }
 
-func toolListOwnershipViolations(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolListOwnershipViolations(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	cluster, _ := args["cluster"].(string)
 	namespaceFilter, err := handlers.ExtractAndValidateNamespace(args)
 	if err != nil {
-		return fmt.Sprintf("error: %v", err), true
+		return fmt.Sprintf("error: %v", err), true, metrics.ClassifyError(err)
 	}
 	limit := int64(50)
 	if v, ok := args["limit"].(float64); ok {
@@ -103,7 +104,7 @@ func toolListOwnershipViolations(ctx context.Context, d *handlers.Deps, args map
 
 	dynClient, err := d.GetDynamicClientForCluster(cluster)
 	if err != nil {
-		return fmt.Sprintf("Failed to create client: %v", err), true
+		return fmt.Sprintf("Failed to create client: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	// Get Constraint
@@ -115,7 +116,7 @@ func toolListOwnershipViolations(ctx context.Context, d *handlers.Deps, args map
 
 	constraint, err := dynClient.Resource(constraintGVR).Get(ctx, ownershipConstraintName, metav1.GetOptions{})
 	if err != nil {
-		return "Ownership policy not installed. Use `install_ownership_policy` to set it up.", false
+		return "Ownership policy not installed. Use `install_ownership_policy` to set it up.", false, ""
 	}
 
 	var sb strings.Builder
@@ -135,7 +136,7 @@ func toolListOwnershipViolations(ctx context.Context, d *handlers.Deps, args map
 
 	if len(violations) == 0 {
 		sb.WriteString("\n**No violations found!** All resources have required ownership labels.\n")
-		return sb.String(), false
+		return sb.String(), false, ""
 	}
 
 	totalViolations, _, _ := unstructured.NestedInt64(status, "totalViolations")
@@ -177,7 +178,7 @@ func toolListOwnershipViolations(ctx context.Context, d *handlers.Deps, args map
 
 	if len(violationList) == 0 {
 		_, _ = fmt.Fprintf(&sb, "\nNo violations in namespace `%s`.\n", namespaceFilter)
-		return sb.String(), false
+		return sb.String(), false, ""
 	}
 
 	// Show summary by namespace
@@ -209,5 +210,5 @@ func toolListOwnershipViolations(ctx context.Context, d *handlers.Deps, args map
 		_, _ = fmt.Fprintf(&sb, "\n*Showing %d of %d violations. Use `limit` parameter to see more.*\n", limit, len(violationList))
 	}
 
-	return sb.String(), false
+	return sb.String(), false, ""
 }

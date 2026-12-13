@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/server/handlers"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -29,12 +30,12 @@ const (
 	constraintAPIVersion         = "constraints.gatekeeper.sh/v1beta1"
 )
 
-func toolCheckGatekeeper(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolCheckGatekeeper(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	cluster, _ := args["cluster"].(string)
 
 	client, err := d.GetClientForCluster(cluster)
 	if err != nil {
-		return fmt.Sprintf("Failed to create client: %v", err), true
+		return fmt.Sprintf("Failed to create client: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	var sb strings.Builder
@@ -51,13 +52,13 @@ func toolCheckGatekeeper(ctx context.Context, d *handlers.Deps, args map[string]
 		sb.WriteString("kubectl apply -f https://raw.githubusercontent.com/open-policy-agent/gatekeeper/master/deploy/gatekeeper.yaml\n")
 		sb.WriteString("```\n\n")
 		sb.WriteString("Or on OpenShift, install the Gatekeeper Operator from OperatorHub.\n")
-		return sb.String(), false
+		return sb.String(), false, ""
 	}
 
 	// Check pods in gatekeeper-system
 	pods, err := client.CoreV1().Pods(gatekeeperNamespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return fmt.Sprintf("Failed to list Gatekeeper pods: %v", err), true
+		return fmt.Sprintf("Failed to list Gatekeeper pods: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	runningPods := 0
@@ -96,7 +97,7 @@ func toolCheckGatekeeper(ctx context.Context, d *handlers.Deps, args map[string]
 	dynClient, err := d.GetDynamicClientForCluster(cluster)
 	if err != nil {
 		sb.WriteString("\nFailed to check ConstraintTemplates\n")
-		return sb.String(), false
+		return sb.String(), false, ""
 	}
 
 	ctGVR := schema.GroupVersionResource{
@@ -126,5 +127,5 @@ func toolCheckGatekeeper(ctx context.Context, d *handlers.Deps, args map[string]
 		sb.WriteString("Use `install_ownership_policy` to set up ownership label enforcement.\n")
 	}
 
-	return sb.String(), false
+	return sb.String(), false, ""
 }

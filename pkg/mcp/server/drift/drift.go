@@ -14,9 +14,10 @@ import (
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/gitops"
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/server/handlers"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 )
 
-func toolDetectDrift(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolDetectDrift(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	repoURL, _ := args["repo_url"].(string)
 	path, _ := args["path"].(string)
 	branch, _ := args["branch"].(string)
@@ -24,17 +25,17 @@ func toolDetectDrift(ctx context.Context, d *handlers.Deps, args map[string]inte
 
 	namespace, err := handlers.ExtractAndValidateNamespace(args)
 	if err != nil {
-		return fmt.Sprintf("Invalid namespace: %v", err), true
+		return fmt.Sprintf("Invalid namespace: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	if repoURL == "" {
-		return "repo_url is required", true
+		return "repo_url is required", true, ""
 	}
 
 	// Get REST config for the cluster
 	restConfig, err := d.GetRESTConfigForCluster(cluster)
 	if err != nil {
-		return fmt.Sprintf("Failed to create client config: %v", err), true
+		return fmt.Sprintf("Failed to create client config: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	// Determine cluster name for output
@@ -55,17 +56,17 @@ func toolDetectDrift(ctx context.Context, d *handlers.Deps, args map[string]inte
 
 	manifests, err := reader.ReadFromGit(ctx, source)
 	if err != nil {
-		return fmt.Sprintf("Failed to read manifests from git: %v", err), true
+		return fmt.Sprintf("Failed to read manifests from git: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	if len(manifests) == 0 {
-		return fmt.Sprintf("No manifests found in %s (path: %s)", repoURL, path), false
+		return fmt.Sprintf("No manifests found in %s (path: %s)", repoURL, path), false, ""
 	}
 
 	// Create drift detector
 	detector, err := d.NewDriftDetector(restConfig)
 	if err != nil {
-		return fmt.Sprintf("Failed to create drift detector: %v", err), true
+		return fmt.Sprintf("Failed to create drift detector: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	// Filter manifests by namespace if specified
@@ -82,7 +83,7 @@ func toolDetectDrift(ctx context.Context, d *handlers.Deps, args map[string]inte
 	// Detect drift
 	drifts, err := detector.DetectDrift(ctx, manifests, clusterName)
 	if err != nil {
-		return fmt.Sprintf("Failed to detect drift: %v", err), true
+		return fmt.Sprintf("Failed to detect drift: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	// Build response
@@ -119,7 +120,7 @@ func toolDetectDrift(ctx context.Context, d *handlers.Deps, args map[string]inte
 		sb.WriteString(string(jsonBytes))
 		sb.WriteString("\n```\n")
 
-		return sb.String(), false
+		return sb.String(), false, ""
 	}
 
 	// Count by drift type. error counts resources whose check could not be
@@ -214,5 +215,5 @@ func toolDetectDrift(ctx context.Context, d *handlers.Deps, args map[string]inte
 	sb.WriteString(string(jsonBytes))
 	sb.WriteString("\n```\n")
 
-	return sb.String(), false
+	return sb.String(), false, ""
 }

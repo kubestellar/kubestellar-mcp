@@ -7,7 +7,10 @@
 [`docs/alerts/mcpserver-rules.yaml`](../../docs/alerts/mcpserver-rules.yaml)
 has fired. At least one tool call was rejected by
 `pkg/security/netguard` because a Helm chart/repo or GitOps repo URL
-resolved to a private/internal address.
+resolved to a private/internal address. Both binaries produce this series:
+`kubestellar-deploy`'s helm/GitOps tools and `kubestellar-ops`' `detect_drift`
+(which clones a client-supplied repo URL through the same `netguard`
+validation), classified as `error_kind="blocked_ip"` since kubestellar-mcp#1609.
 
 ### Steps
 

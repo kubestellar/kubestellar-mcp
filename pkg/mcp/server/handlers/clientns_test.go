@@ -4,9 +4,10 @@ import (
 	"errors"
 	"testing"
 
+	"k8s.io/client-go/kubernetes"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 
-	"k8s.io/client-go/kubernetes"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 )
 
 func TestResolveClusterClient_NamespaceError(t *testing.T) {
@@ -15,7 +16,7 @@ func TestResolveClusterClient_NamespaceError(t *testing.T) {
 		return nil, nil
 	}}
 
-	client, cluster, namespace, errMsg, isErr := d.ResolveClusterClient(map[string]interface{}{
+	client, cluster, namespace, errMsg, isErr, errKind := d.ResolveClusterClient(map[string]interface{}{
 		"cluster":   "any",
 		"namespace": 42,
 	})
@@ -34,13 +35,16 @@ func TestResolveClusterClient_NamespaceError(t *testing.T) {
 	if errMsg == "" {
 		t.Fatal("expected a non-empty errMsg")
 	}
+	if errKind == "" {
+		t.Fatal("expected a classified errKind on the namespace-validation failure (issue #1609)")
+	}
 }
 
 func TestResolveClusterClient_ClientError(t *testing.T) {
 	sentinel := errors.New("client boom")
 	d := &Deps{ClientFactory: func(string) (kubernetes.Interface, error) { return nil, sentinel }}
 
-	client, _, _, errMsg, isErr := d.ResolveClusterClient(map[string]interface{}{"cluster": "any"})
+	client, _, _, errMsg, isErr, errKind := d.ResolveClusterClient(map[string]interface{}{"cluster": "any"})
 	if !isErr {
 		t.Fatal("expected isErr = true")
 	}
@@ -50,13 +54,18 @@ func TestResolveClusterClient_ClientError(t *testing.T) {
 	if errMsg != "Failed to create client: client boom" {
 		t.Fatalf("unexpected errMsg: %q", errMsg)
 	}
+	// An untyped client-construction error classifies to unknown, not "": the
+	// widened contract keeps "" for success only (issue #1609).
+	if errKind != metrics.ErrorKindUnknown {
+		t.Fatalf("expected errKind unknown for an untyped client error, got %q", errKind)
+	}
 }
 
 func TestResolveClusterClient_Success(t *testing.T) {
 	fakeClient := k8sfake.NewSimpleClientset()
 	d := &Deps{ClientFactory: func(string) (kubernetes.Interface, error) { return fakeClient, nil }}
 
-	client, cluster, namespace, errMsg, isErr := d.ResolveClusterClient(map[string]interface{}{
+	client, cluster, namespace, errMsg, isErr, errKind := d.ResolveClusterClient(map[string]interface{}{
 		"cluster":   "my-cluster",
 		"namespace": "team-a",
 	})
@@ -74,5 +83,8 @@ func TestResolveClusterClient_Success(t *testing.T) {
 	}
 	if errMsg != "" {
 		t.Fatalf("expected empty errMsg, got %q", errMsg)
+	}
+	if errKind != "" {
+		t.Fatalf("expected empty errKind on success, got %q", errKind)
 	}
 }

@@ -19,21 +19,22 @@ import (
 	"strings"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/server/handlers"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-func toolGetPods(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolGetPods(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	cluster, _ := args["cluster"].(string)
 	namespace, err := handlers.ExtractAndValidateNamespace(args)
 	if err != nil {
-		return fmt.Sprintf("error: %v", err), true
+		return fmt.Sprintf("error: %v", err), true, metrics.ClassifyError(err)
 	}
 	labelSelector, _ := args["label_selector"].(string)
 
 	client, err := d.GetClientForCluster(cluster)
 	if err != nil {
-		return fmt.Sprintf("Failed to create client: %v", err), true
+		return fmt.Sprintf("Failed to create client: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	listOpts := metav1.ListOptions{}
@@ -49,11 +50,11 @@ func toolGetPods(ctx context.Context, d *handlers.Deps, args map[string]interfac
 	}
 
 	if err != nil {
-		return fmt.Sprintf("Failed to list pods: %v", err), true
+		return fmt.Sprintf("Failed to list pods: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	if len(pods.Items) == 0 {
-		return "No pods found", false
+		return "No pods found", false, ""
 	}
 
 	var sb strings.Builder
@@ -81,13 +82,13 @@ func toolGetPods(ctx context.Context, d *handlers.Deps, args map[string]interfac
 			startTime)
 	}
 
-	return sb.String(), false
+	return sb.String(), false, ""
 }
 
-func toolGetDeployments(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
-	client, _, namespace, errMsg, isErr := d.ResolveClusterClient(args)
+func toolGetDeployments(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
+	client, _, namespace, errMsg, isErr, errKind := d.ResolveClusterClient(args)
 	if isErr {
-		return errMsg, true
+		return errMsg, true, errKind
 	}
 
 	var err error
@@ -99,17 +100,17 @@ func toolGetDeployments(ctx context.Context, d *handlers.Deps, args map[string]i
 	}
 
 	if err != nil {
-		return fmt.Sprintf("Failed to list deployments: %v", err), true
+		return fmt.Sprintf("Failed to list deployments: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	data, _ := json.MarshalIndent(deployments, "", "  ")
-	return string(data), false
+	return string(data), false, ""
 }
 
-func toolGetServices(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
-	client, _, namespace, errMsg, isErr := d.ResolveClusterClient(args)
+func toolGetServices(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
+	client, _, namespace, errMsg, isErr, errKind := d.ResolveClusterClient(args)
 	if isErr {
-		return errMsg, true
+		return errMsg, true, errKind
 	}
 
 	var err error
@@ -121,11 +122,11 @@ func toolGetServices(ctx context.Context, d *handlers.Deps, args map[string]inte
 	}
 
 	if err != nil {
-		return fmt.Sprintf("Failed to list services: %v", err), true
+		return fmt.Sprintf("Failed to list services: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	if len(services.Items) == 0 {
-		return "No services found", false
+		return "No services found", false, ""
 	}
 
 	var sb strings.Builder
@@ -139,7 +140,7 @@ func toolGetServices(ctx context.Context, d *handlers.Deps, args map[string]inte
 			formatPorts(svc.Spec.Ports))
 	}
 
-	return sb.String(), false
+	return sb.String(), false, ""
 }
 
 func formatPorts(ports []corev1.ServicePort) string {
@@ -154,21 +155,21 @@ func formatPorts(ports []corev1.ServicePort) string {
 	return strings.Join(parts, ",")
 }
 
-func toolGetNodes(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolGetNodes(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	cluster, _ := args["cluster"].(string)
 
 	client, err := d.GetClientForCluster(cluster)
 	if err != nil {
-		return fmt.Sprintf("Failed to create client: %v", err), true
+		return fmt.Sprintf("Failed to create client: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	nodes, err := client.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return fmt.Sprintf("Failed to list nodes: %v", err), true
+		return fmt.Sprintf("Failed to list nodes: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	if len(nodes.Items) == 0 {
-		return "No nodes found", false
+		return "No nodes found", false, ""
 	}
 
 	var sb strings.Builder
@@ -204,14 +205,14 @@ func toolGetNodes(ctx context.Context, d *handlers.Deps, args map[string]interfa
 			node.Status.NodeInfo.KubeletVersion)
 	}
 
-	return sb.String(), false
+	return sb.String(), false, ""
 }
 
-func toolGetEvents(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolGetEvents(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	cluster, _ := args["cluster"].(string)
 	namespace, err := handlers.ExtractAndValidateNamespace(args)
 	if err != nil {
-		return fmt.Sprintf("error: %v", err), true
+		return fmt.Sprintf("error: %v", err), true, metrics.ClassifyError(err)
 	}
 	limit := int64(50)
 	if v, ok := args["limit"].(float64); ok {
@@ -222,13 +223,13 @@ func toolGetEvents(ctx context.Context, d *handlers.Deps, args map[string]interf
 		Limit: limit,
 	}
 
-	events, errMsg, isErr := d.ListEventsForCluster(ctx, cluster, namespace, listOpts)
+	events, errMsg, isErr, errKind := d.ListEventsForCluster(ctx, cluster, namespace, listOpts)
 	if isErr {
-		return errMsg, true
+		return errMsg, true, errKind
 	}
 
 	if len(events.Items) == 0 {
-		return "No events found", false
+		return "No events found", false, ""
 	}
 
 	var sb strings.Builder
@@ -242,18 +243,18 @@ func toolGetEvents(ctx context.Context, d *handlers.Deps, args map[string]interf
 			event.Message)
 	}
 
-	return sb.String(), false
+	return sb.String(), false, ""
 }
 
-func toolDescribePod(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolDescribePod(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	cluster, _ := args["cluster"].(string)
 	namespace, err := handlers.ExtractAndValidateNamespace(args)
 	if err != nil {
-		return fmt.Sprintf("error: %v", err), true
+		return fmt.Sprintf("error: %v", err), true, metrics.ClassifyError(err)
 	}
 	name, ok := args["name"].(string)
 	if !ok || name == "" {
-		return "Pod name is required", true
+		return "Pod name is required", true, ""
 	}
 
 	if namespace == "" {
@@ -262,12 +263,12 @@ func toolDescribePod(ctx context.Context, d *handlers.Deps, args map[string]inte
 
 	client, err := d.GetClientForCluster(cluster)
 	if err != nil {
-		return fmt.Sprintf("Failed to create client: %v", err), true
+		return fmt.Sprintf("Failed to create client: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	pod, err := client.CoreV1().Pods(namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
-		return fmt.Sprintf("Failed to get pod: %v", err), true
+		return fmt.Sprintf("Failed to get pod: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	var sb strings.Builder
@@ -300,18 +301,18 @@ func toolDescribePod(ctx context.Context, d *handlers.Deps, args map[string]inte
 		_, _ = fmt.Fprintf(&sb, "  - %s: %s\n", cond.Type, cond.Status)
 	}
 
-	return sb.String(), false
+	return sb.String(), false, ""
 }
 
-func toolGetPodLogs(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolGetPodLogs(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	cluster, _ := args["cluster"].(string)
 	namespace, err := handlers.ExtractAndValidateNamespace(args)
 	if err != nil {
-		return fmt.Sprintf("error: %v", err), true
+		return fmt.Sprintf("error: %v", err), true, metrics.ClassifyError(err)
 	}
 	name, ok := args["name"].(string)
 	if !ok || name == "" {
-		return "Pod name is required", true
+		return "Pod name is required", true, ""
 	}
 	container, _ := args["container"].(string)
 	tailLines := int64(100)
@@ -325,7 +326,7 @@ func toolGetPodLogs(ctx context.Context, d *handlers.Deps, args map[string]inter
 
 	client, err := d.GetClientForCluster(cluster)
 	if err != nil {
-		return fmt.Sprintf("Failed to create client: %v", err), true
+		return fmt.Sprintf("Failed to create client: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	opts := &corev1.PodLogOptions{
@@ -338,10 +339,10 @@ func toolGetPodLogs(ctx context.Context, d *handlers.Deps, args map[string]inter
 	req := client.CoreV1().Pods(namespace).GetLogs(name, opts)
 	logs, err := req.DoRaw(ctx)
 	if err != nil {
-		return fmt.Sprintf("Failed to get logs: %v", err), true
+		return fmt.Sprintf("Failed to get logs: %v", err), true, metrics.ClassifyError(err)
 	}
 
-	return string(logs), false
+	return string(logs), false, ""
 }
 
 // RBAC Tools

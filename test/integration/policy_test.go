@@ -98,7 +98,8 @@ func TestPolicyOwnershipLifecycle(t *testing.T) {
 		t.Helper()
 		handler := reg.Find(tool)
 		require.NotNilf(t, handler, "%s tool not found in registry after policy.Register", tool)
-		return handler(ctx, deps, args)
+		output, isErr, _ := handler(ctx, deps, args)
+		return output, isErr
 	}
 
 	t.Run("check_gatekeeper reports not installed when the namespace is absent", func(t *testing.T) {
