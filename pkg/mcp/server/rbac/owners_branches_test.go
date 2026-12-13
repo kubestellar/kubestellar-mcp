@@ -176,3 +176,36 @@ func TestToolFindResourceOwnersDeploymentAndServiceOwnerRefs(t *testing.T) {
 		t.Fatalf("expected service owner reference, got: %s", text)
 	}
 }
+
+// TestToolFindResourceOwnersListPodsError covers the "Failed to list
+// pods" arm — the one reactor arm the sibling deployments/services
+// branches tests leave unexercised (codecov: 1 line missing at 87.50%).
+// The tool must surface the pods list failure with IsError=true rather
+// than continuing to deployments and services.
+func TestToolFindResourceOwnersListPodsError(t *testing.T) {
+	server := &testServer{
+		discoverer: stubDiscoverer{},
+		clientFactory: func(clusterName string) (kubernetes.Interface, error) {
+			client := k8sfake.NewSimpleClientset()
+			client.PrependReactor("list", "pods",
+				func(_ k8stesting.Action) (bool, runtime.Object, error) {
+					return true, nil, errors.New("pods list denied")
+				})
+			return client, nil
+		},
+	}
+
+	result, rpcErr := callTool(t, server, "find_resource_owners", map[string]interface{}{
+		"namespace": "apps",
+	})
+	if rpcErr != nil {
+		t.Fatalf("unexpected RPC error: %v", rpcErr)
+	}
+	if !result.IsError {
+		t.Fatalf("expected IsError=true for pods list failure, got: %s", result.Content[0].Text)
+	}
+	text := result.Content[0].Text
+	if !strings.Contains(text, "Failed to list pods") || !strings.Contains(text, "pods list denied") {
+		t.Fatalf("expected 'Failed to list pods: pods list denied', got: %s", text)
+	}
+}
