@@ -254,6 +254,39 @@ else
     "item 12 documents it as the sweep's refusal vocabulary; a removed leg is a runbook/script split in the same change (issue #1599)"
 fi
 
+# Case 6: the canary's stuck step carries the workflow half of the
+# #1599 correction - the REFUSED capture beside the CANCELLED one, and
+# a tracker body that reports refusals as terminal residue instead of
+# folding them into the cancelled count with the falsified
+# permissions guess. The script half (case 5) made refused_count
+# readable; this pin holds the workflow actually reading it, so a
+# refactor of the stuck step cannot drop the capture line and leave
+# the body interpolating an empty ${REFUSED:-unknown} - the same
+# both-direction rule the wiring cases above carry for the mode
+# invocation.
+if grep -qF 's/^refused_count=//p' "$CANARY"; then
+  pass "the canary's stuck step captures the sweep's refused_count leg"
+else
+  fail "the canary's stuck step no longer captures refused_count" \
+    "the tracker body interpolates \${REFUSED:-unknown}, which reads 'unknown' forever without the capture line; restore the sed capture beside the CANCELLED one (issue #1599)"
+fi
+
+if grep -qF 'terminal residue, issue #1599' "$CANARY" && \
+   grep -qF 'the endpoint refused' "$CANARY" && \
+   grep -qF 'A refused run cannot be cancelled by hand either' "$CANARY"; then
+  pass "the canary's tracker body reports 409 refusals as terminal residue, not a permissions guess"
+else
+  fail "the canary's tracker body lost the 409-refusal reading" \
+    "without the terminal-residue wording a responder hand-cancels refused residue the endpoint will not move and re-files the contradictory body (issue #1599)"
+fi
+
+if grep -qF 'most likely a permissions change on the GITHUB_TOKEN' "$CANARY"; then
+  fail "the falsified permissions guess is back in the canary's tracker body" \
+    "the first record-bearing sweep's refusals were 409s (a permission change shows as 403s in the sweep output); the guess sent responders hunting a non-existent token change (issue #1599)"
+else
+  pass "the falsified permissions guess stays out of the canary's tracker body"
+fi
+
 echo ""
 if [ "$TESTS_FAILED" -ne 0 ]; then
   echo "✗ $TESTS_FAILED of $TESTS_RUN drift checks failed"
