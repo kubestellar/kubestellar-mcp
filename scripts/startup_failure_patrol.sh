@@ -121,6 +121,35 @@
 #     non-numeric STUCK_THRESHOLD_HOURS so a dead query can never read
 #     as a clean window - the same dead-query-reds-the-detector
 #     polarity every patrol mode carries.
+#   startup_failure_patrol.sh stuck-queued-cancel
+#     The remediation half of the run-that-never-starts class (#1578,
+#     the owner-approved self-heal): lists the repository's runs still
+#     `queued` older than STUCK_THRESHOLD_HOURS over the SAME
+#     server-side created=*..<before> window stuck-queued-count reads
+#     (so the detector and the remedy can never disagree about which
+#     runs are stuck) and cancels each through the Actions cancel
+#     endpoint, printing one `cancelled=<run-id>` line per run and a
+#     final `cancelled_count=<N>` line. A run still `queued` past the
+#     threshold has zero jobs and no conclusion by definition, so
+#     cancelling it clears long-dead residue and loses nothing; the
+#     mode exists because the cancel endpoint is denied to agent
+#     tokens (HTTP 403 mode_denied, re-verified on #1578) while the
+#     repository's own GITHUB_TOKEN in the scheduled canary job
+#     carries actions:write - the automation that detects the zombie
+#     is the one identity that can also clear it, which is what the
+#     owner's approved direction on #1578 asked for. Idempotent: a
+#     run already cancelled (409) or gone (404) counts as done, so a
+#     re-run after a partial sweep converges instead of re-reding.
+#     Exit contract: 0 on a clean sweep whether or not anything was
+#     cancelled (a non-zero cancelled_count is the self-heal working,
+#     not a failure), 1 on a failed list query (a dead query must
+#     never read as a clean queue), a non-numeric
+#     STUCK_THRESHOLD_HOURS or STUCK_CANCEL_MAX_PAGES, or any cancel
+#     that failed outright - the canary run stays red until every
+#     zombie is gone. The page walk is bounded by
+#     STUCK_CANCEL_MAX_PAGES (default 10 pages, 100 runs per page);
+#     a count beyond the walk is cancelled by later runs, so a
+#     partial sweep converges.
 #   startup_failure_patrol.sh ensure-label
 #     The incident-template labeling half (#1581, #886's unheld
 #     follow-up): creates the `kind/incident` label when missing and
@@ -261,14 +290,21 @@
 #                       bare `.yml` file name (a path or a non-.yml
 #                       name is refused loudly, so a typo'd override
 #                       cannot silently count some other workflow).
-#   STUCK_THRESHOLD_HOURS - stuck-queued-count only: how old a run
-#                       still in `queued` must be before it counts as
-#                       stuck (default 6; this repository's queue
-#                       latency is ~0s, so 6h is far above any
-#                       legitimate delay while still catching a
-#                       same-day zombie). A non-numeric value fails
-#                       loudly exactly like LOOKBACK_HOURS, for the
-#                       same false-all-clear reason.
+#   STUCK_THRESHOLD_HOURS - stuck-queued-count and stuck-queued-cancel:
+#                       how old a run still in `queued` must be before
+#                       it counts as stuck (default 6; this
+#                       repository's queue latency is ~0s, so 6h is
+#                       far above any legitimate delay while still
+#                       catching a same-day zombie). A non-numeric
+#                       value fails loudly exactly like LOOKBACK_HOURS,
+#                       for the same false-all-clear reason.
+#   STUCK_CANCEL_MAX_PAGES - stuck-queued-cancel only: the page-walk
+#                       bound on the cancel sweep's run listing
+#                       (default 10 pages at per_page=100, 1000 runs;
+#                       a count beyond the walk is cancelled by later
+#                       canary runs, so a partial sweep converges).
+#                       A non-numeric value fails loudly exactly like
+#                       LOOKBACK_HOURS.
 #   POLICY_CUTOFF     - list-runs only: ISO-8601 instant used as the
 #                       burst cutoff when the repository Actions policy
 #                       lookup gives none (the "configurable date"
@@ -1258,6 +1294,134 @@ EOF2
     esac
     printf 'run_count=%s\n' "$stuck_runs"
     ;;
+  stuck-queued-cancel)
+    # The remediation half of the run-that-never-starts class (#1578,
+    # the owner-approved self-heal): lists the repository's runs still
+    # `queued` older than STUCK_THRESHOLD_HOURS (the same
+    # server-side window stuck-queued-count reads, so the two modes
+    # can never disagree about which runs are stuck) and cancels each
+    # one through the Actions cancel endpoint, printing one
+    # `cancelled=<run-id>` line per run plus a final
+    # `cancelled_count=<N>` line. A run that is still `queued` past
+    # the threshold has zero jobs and no conclusion by definition
+    # (#1551's census verified this live on every cohort: 0 jobs,
+    # no events, never started), so cancelling it loses nothing - it
+    # is long-dead residue, not work in flight. The mode exists
+    # because the cancel endpoint is denied to agent tokens
+    # (HTTP 403 mode_denied, re-verified on #1578) while the
+    # repository's own GITHUB_TOKEN in the scheduled canary job
+    # carries actions:write - the automation that detects the zombie
+    # is the one identity that can also clear it, which is what the
+    # owner's approved direction on #1578 asked for: the queue heals
+    # itself instead of waiting for a maintainer's manual sweep.
+    # Safety rails, all borrowed from the count mode's contract:
+    #   - the run list comes from the SAME server-side
+    #     created=*..<before> window (a young, legitimately-queued
+    #     run is excluded by the API, never by a client-side filter);
+    #   - pagination is per_page=100 with a page walk bounded by
+    #     MAX_CANCEL_PAGES (a count beyond the walk is cancelled in
+    #     later canary runs; the window is the same each day, so a
+    #     partial sweep converges);
+    #   - a failed LIST query exits 1 before any cancel (a dead
+    #     query must never read as a clean queue);
+    #   - a failed CANCEL of one run is reported on stderr and
+    #     counted in failed_count, but does not abort the sweep (the
+    #     remaining zombies still get their cancel), and any
+    #     failed_count > 0 exits 1 so the canary run stays red until
+    #     every zombie is gone;
+    #   - the mode is idempotent: a run already cancelled (or gone)
+    #     answers 409/404, which the mode treats as already-done
+    #     (counted under cancelled_count, a warning on stderr), not
+    #     a failure - a re-run after a partial sweep must converge,
+    #     not re-red.
+    require REPOSITORY
+    stuck_threshold_hours="${STUCK_THRESHOLD_HOURS:-6}"
+    case "$stuck_threshold_hours" in
+      ''|*[!0-9]*)
+        echo "startup_failure_patrol.sh: stuck-queued-cancel: STUCK_THRESHOLD_HOURS must be a positive integer (got '${stuck_threshold_hours}')" >&2
+        exit 1
+        ;;
+    esac
+    gh_bin="${GH:-gh}"
+    cancel_before="$(date -u -d "${stuck_threshold_hours} hours ago" '+%Y-%m-%dT%H:%M:%SZ')"
+    gh_stderr="$(mktemp)"
+    trap 'rm -f "$gh_stderr"' EXIT
+    max_cancel_pages="${STUCK_CANCEL_MAX_PAGES:-10}"
+    case "$max_cancel_pages" in
+      ''|*[!0-9]*)
+        echo "startup_failure_patrol.sh: stuck-queued-cancel: STUCK_CANCEL_MAX_PAGES must be a positive integer (got '${max_cancel_pages}')" >&2
+        exit 1
+        ;;
+    esac
+    # The run list: same window as stuck-queued-count, but the ids are
+    # needed (not the total), so per_page=100 and a bounded page walk.
+    # A dead list query is fatal before any cancel attempt.
+    cancel_ids=""
+    cancel_page=1
+    while [ "$cancel_page" -le "$max_cancel_pages" ]; do
+      if ! cancel_page_runs="$("$gh_bin" api \
+        "repos/${REPOSITORY}/actions/runs?status=queued&created=*..${cancel_before}&per_page=100&page=${cancel_page}" \
+        --jq '.workflow_runs[].id' 2>"$gh_stderr")"; then
+        echo "startup_failure_patrol.sh: stuck-queued-cancel: gh api failed for repo=${REPOSITORY} status=queued window=*..${cancel_before}: $(cat "$gh_stderr")" >&2
+        exit 1
+      fi
+      if [ -s "$gh_stderr" ]; then
+        cat "$gh_stderr" >&2
+      fi
+      # An unparsable page (an id that is not a number) must not
+      # silently truncate the sweep: fail loudly instead.
+      case "$cancel_page_runs" in
+        *[!0-9[:space:]]*)
+          echo "startup_failure_patrol.sh: stuck-queued-cancel: unparsable run id page for repo=${REPOSITORY} status=queued (got '${cancel_page_runs}')" >&2
+          exit 1
+          ;;
+      esac
+      if [ -z "$cancel_page_runs" ]; then
+        break
+      fi
+      cancel_ids="${cancel_ids}${cancel_page_runs}"$'\n'
+      cancel_page_count="$(printf '%s\n' "$cancel_page_runs" | grep -c . || true)"
+      if [ "$cancel_page_count" -lt 100 ]; then
+        break
+      fi
+      cancel_page=$((cancel_page + 1))
+    done
+    # Cancel each stuck run. A 409/404 answer is already-done (the
+    # idempotence rail above); any other failure counts to
+    # failed_count and reds the canary run after the sweep.
+    cancelled_count=0
+    failed_count=0
+    while IFS= read -r cancel_run_id; do
+      [ -z "$cancel_run_id" ] && continue
+      if "$gh_bin" api -X POST "repos/${REPOSITORY}/actions/runs/${cancel_run_id}/cancel" >/dev/null 2>"$gh_stderr"; then
+        cancelled_count=$((cancelled_count + 1))
+        printf 'cancelled=%s\n' "$cancel_run_id"
+      else
+        cancel_err="$(cat "$gh_stderr")"
+        case "$cancel_err" in
+          *"409"*|*"Conflict"*|*"already"*)
+            cancelled_count=$((cancelled_count + 1))
+            printf 'cancelled=%s\n' "$cancel_run_id"
+            echo "startup_failure_patrol.sh: stuck-queued-cancel: run ${cancel_run_id} already cancelled (409), counted as done" >&2
+            ;;
+          *"404"*|*"Not Found"*)
+            cancelled_count=$((cancelled_count + 1))
+            printf 'cancelled=%s\n' "$cancel_run_id"
+            echo "startup_failure_patrol.sh: stuck-queued-cancel: run ${cancel_run_id} gone (404), counted as done" >&2
+            ;;
+          *)
+            failed_count=$((failed_count + 1))
+            echo "startup_failure_patrol.sh: stuck-queued-cancel: cancel failed for run ${cancel_run_id}: ${cancel_err}" >&2
+            ;;
+        esac
+      fi
+    done <<< "$cancel_ids"
+    printf 'cancelled_count=%s\n' "$cancelled_count"
+    if [ "$failed_count" -gt 0 ]; then
+      echo "startup_failure_patrol.sh: stuck-queued-cancel: ${failed_count} cancel(s) failed for repo=${REPOSITORY} window=*..${cancel_before}" >&2
+      exit 1
+    fi
+    ;;
   audit-tracker-closes)
     # The post-hoc close-event observer for the tracker-state contract
     # (the console-kb spec 9 port, #1502's reopen ask): a closed
@@ -1681,7 +1845,7 @@ EOF5
     fi
     ;;
   *)
-    echo "startup_failure_patrol.sh: unknown mode '$mode' (expected list-runs|patrol-body|clean-window-body|patrol-summary|canary-summary|patrol-liveness-count|stuck-queued-count|audit-tracker-closes|ensure-label|select-tracker)" >&2
+    echo "startup_failure_patrol.sh: unknown mode '$mode' (expected list-runs|patrol-body|clean-window-body|patrol-summary|canary-summary|patrol-liveness-count|stuck-queued-count|stuck-queued-cancel|audit-tracker-closes|ensure-label|select-tracker)" >&2
     exit 1
     ;;
 esac

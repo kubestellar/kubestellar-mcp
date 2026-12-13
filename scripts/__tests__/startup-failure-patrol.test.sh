@@ -898,7 +898,7 @@ code=$?
 assert_exit_code "unknown mode exit" 1 "$code"
 assert_contains "unknown mode message" "$output" "unknown mode 'bogus-mode'"
 assert_contains "unknown mode names all modes" "$output" \
-  'expected list-runs|patrol-body|clean-window-body|patrol-summary|canary-summary|patrol-liveness-count|stuck-queued-count|audit-tracker-closes|ensure-label|select-tracker'
+  'expected list-runs|patrol-body|clean-window-body|patrol-summary|canary-summary|patrol-liveness-count|stuck-queued-count|stuck-queued-cancel|audit-tracker-closes|ensure-label|select-tracker'
 
 output=$("$SCRIPT" 2>&1)
 code=$?
@@ -2102,7 +2102,216 @@ else
     "expected 'run_count=2' on stdout alone, got '$stdout_only'"
 fi
 
-# --- 57. canary-summary: an all-clean measured window emits the record ---
+# --- 57-66. stuck-queued-cancel (#1578, the owner-approved self-heal
+# half of the run-that-never-starts class). The stub serves the run-id
+# list the --jq projection extracts for the LIST call and records each
+# cancel POST's argv, so the sweep's query shape, its cancel shape and
+# its exit polarity are all pinned. ---
+# --- 57. the base sweep: list shape, cancel shape, per-run lines ---
+stub_cancel="$work_dir/stub_cancel"
+mkdir -p "$stub_cancel"
+cat > "$stub_cancel/gh" <<STUB
+#!/bin/bash
+printf '%s\n' "\$*" >> "$stub_cancel/gh.allargv"
+if [ "\$1" = "api" ] && [ "\$3" = "--jq" ]; then
+  printf '%s\n' "\$*" > "$stub_cancel/gh.argv"
+  case "\$2" in
+    repos/kubestellar/kubestellar-mcp/actions/runs?status=queued*)
+      printf '%s\n' "47900771092"
+      printf '%s\n' "47900771093"
+      exit 0
+      ;;
+  esac
+fi
+if [ "\$1" = "api" ] && [ "\$2" = "-X" ] && [ "\$3" = "POST" ]; then
+  printf '%s\n' "\$*" >> "$stub_cancel/cancel.argv"
+  exit 0
+fi
+echo "unexpected gh invocation: \$*" >&2
+exit 99
+STUB
+chmod +x "$stub_cancel/gh"
+output=$(GH="$stub_cancel/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" stuck-queued-cancel 2>&1)
+code=$?
+assert_exit_code "stuck-queued-cancel base exit" 0 "$code"
+assert_contains "stuck-queued-cancel prints the first per-run line" "$output" "cancelled=47900771092"
+assert_contains "stuck-queued-cancel prints the second per-run line" "$output" "cancelled=47900771093"
+assert_contains "stuck-queued-cancel prints the summary count line" "$output" "cancelled_count=2"
+list_argv="$(cat "$stub_cancel/gh.argv" 2>/dev/null || true)"
+assert_contains "stuck-queued-cancel list argv targets the repo-wide runs endpoint" "$list_argv" \
+  "repos/kubestellar/kubestellar-mcp/actions/runs?"
+assert_contains "stuck-queued-cancel list argv filters on queued status" "$list_argv" "status=queued"
+assert_contains "stuck-queued-cancel list argv server-side closed window" "$list_argv" "created=*.."
+assert_contains "stuck-queued-cancel list argv page size" "$list_argv" "per_page=100"
+cancel_argv="$(cat "$stub_cancel/cancel.argv" 2>/dev/null || true)"
+assert_contains "stuck-queued-cancel posts the cancel endpoint for the first run" "$cancel_argv" \
+  "repos/kubestellar/kubestellar-mcp/actions/runs/47900771092/cancel"
+assert_contains "stuck-queued-cancel posts the cancel endpoint for the second run" "$cancel_argv" \
+  "repos/kubestellar/kubestellar-mcp/actions/runs/47900771093/cancel"
+
+# --- 58. an empty window cancels nothing and exits 0 (the clean
+# queue: the sweep is a no-op, never a failure) ---
+stub_cancel_clean="$work_dir/stub_cancel_clean"
+mkdir -p "$stub_cancel_clean"
+cat > "$stub_cancel_clean/gh" <<STUB
+#!/bin/bash
+printf '%s\n' "\$*" > "$stub_cancel_clean/gh.argv"
+if [ "\$1" != "api" ]; then
+  echo "unexpected gh invocation: \$*" >&2
+  exit 99
+fi
+case "\$2" in
+  repos/kubestellar/kubestellar-mcp/actions/runs?status=queued*) exit 0 ;;
+esac
+echo "unexpected gh invocation: \$*" >&2
+exit 99
+STUB
+chmod +x "$stub_cancel_clean/gh"
+output=$(GH="$stub_cancel_clean/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" stuck-queued-cancel 2>&1)
+code=$?
+assert_exit_code "stuck-queued-cancel clean-window exit" 0 "$code"
+assert_contains "stuck-queued-cancel clean-window count line" "$output" "cancelled_count=0"
+assert_not_contains "stuck-queued-cancel clean-window posts no cancel" "$output" "cancelled=1"
+
+# --- 59. a failed LIST query is fatal before any cancel attempt ---
+stub_cancel_dead="$work_dir/stub_cancel_dead"
+make_stub_gh "$stub_cancel_dead" "gh: authentication failed" 1
+output=$(GH="$stub_cancel_dead/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" stuck-queued-cancel 2>&1)
+code=$?
+assert_exit_code "stuck-queued-cancel failed-list exit" 1 "$code"
+assert_contains "stuck-queued-cancel failed-list diagnostic names the mode" "$output" \
+  "stuck-queued-cancel: gh api failed"
+assert_not_contains "stuck-queued-cancel failed-list prints no count line" "$output" "cancelled_count="
+
+# --- 60. a cancel that answers 409 Conflict counts as done
+# (idempotence: a re-run after a partial sweep converges) ---
+stub_cancel_409="$work_dir/stub_cancel_409"
+mkdir -p "$stub_cancel_409"
+cat > "$stub_cancel_409/gh" <<STUB
+#!/bin/bash
+if [ "\$1" = "api" ] && [ "\$3" = "--jq" ]; then
+  case "\$2" in
+    repos/kubestellar/kubestellar-mcp/actions/runs?status=queued*)
+      printf '%s\n' "47900771092"
+      exit 0
+      ;;
+  esac
+fi
+if [ "\$1" = "api" ] && [ "\$2" = "-X" ] && [ "\$3" = "POST" ]; then
+  echo "gh: Conflict (HTTP 409)" >&2
+  exit 1
+fi
+echo "unexpected gh invocation: \$*" >&2
+exit 99
+STUB
+chmod +x "$stub_cancel_409/gh"
+output=$(GH="$stub_cancel_409/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" stuck-queued-cancel 2>&1)
+code=$?
+assert_exit_code "stuck-queued-cancel 409-already-done exit" 0 "$code"
+assert_contains "stuck-queued-cancel 409 counts as cancelled" "$output" "cancelled_count=1"
+assert_contains "stuck-queued-cancel 409 notes already-cancelled on stderr" "$output" "already cancelled"
+
+# --- 61. a cancel that answers 404 Not Found counts as done (the
+# run vanished between list and cancel; the sweep converges) ---
+stub_cancel_404="$work_dir/stub_cancel_404"
+mkdir -p "$stub_cancel_404"
+cat > "$stub_cancel_404/gh" <<STUB
+#!/bin/bash
+if [ "\$1" = "api" ] && [ "\$3" = "--jq" ]; then
+  case "\$2" in
+    repos/kubestellar/kubestellar-mcp/actions/runs?status=queued*)
+      printf '%s\n' "47900771092"
+      exit 0
+      ;;
+  esac
+fi
+if [ "\$1" = "api" ] && [ "\$2" = "-X" ] && [ "\$3" = "POST" ]; then
+  echo "gh: Not Found (HTTP 404)" >&2
+  exit 1
+fi
+echo "unexpected gh invocation: \$*" >&2
+exit 99
+STUB
+chmod +x "$stub_cancel_404/gh"
+output=$(GH="$stub_cancel_404/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" stuck-queued-cancel 2>&1)
+code=$?
+assert_exit_code "stuck-queued-cancel 404-gone exit" 0 "$code"
+assert_contains "stuck-queued-cancel 404 counts as cancelled" "$output" "cancelled_count=1"
+assert_contains "stuck-queued-cancel 404 notes gone on stderr" "$output" "gone (404)"
+
+# --- 62. a cancel that fails outright reds the sweep AFTER it ran
+# (the remaining zombies still got their cancel attempt) ---
+stub_cancel_fail="$work_dir/stub_cancel_fail"
+mkdir -p "$stub_cancel_fail"
+cat > "$stub_cancel_fail/gh" <<STUB
+#!/bin/bash
+if [ "\$1" = "api" ] && [ "\$3" = "--jq" ]; then
+  case "\$2" in
+    repos/kubestellar/kubestellar-mcp/actions/runs?status=queued*)
+      printf '%s\n' "47900771092"
+      printf '%s\n' "47900771093"
+      exit 0
+      ;;
+  esac
+fi
+if [ "\$1" = "api" ] && [ "\$2" = "-X" ] && [ "\$3" = "POST" ]; then
+  echo "gh: Forbidden (HTTP 403)" >&2
+  exit 1
+fi
+echo "unexpected gh invocation: \$*" >&2
+exit 99
+STUB
+chmod +x "$stub_cancel_fail/gh"
+output=$(GH="$stub_cancel_fail/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" stuck-queued-cancel 2>&1)
+code=$?
+assert_exit_code "stuck-queued-cancel failed-cancel exit" 1 "$code"
+assert_contains "stuck-queued-cancel failed-cancel diagnostic names the run" "$output" \
+  "cancel failed for run 47900771092"
+assert_contains "stuck-queued-cancel failed-cancel diagnostic names the run count" "$output" \
+  "2 cancel(s) failed"
+
+# --- 63. a non-numeric STUCK_THRESHOLD_HOURS fails loudly (the
+# count mode's refusal shape, applied to the sweep) ---
+output=$(GH="$stub_cancel/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  STUCK_THRESHOLD_HOURS="six" "$SCRIPT" stuck-queued-cancel 2>&1)
+code=$?
+assert_exit_code "stuck-queued-cancel non-numeric-threshold exit" 1 "$code"
+assert_contains "stuck-queued-cancel non-numeric-threshold message" "$output" \
+  "STUCK_THRESHOLD_HOURS must be a positive integer"
+assert_not_contains "stuck-queued-cancel non-numeric-threshold prints no count line" "$output" "cancelled_count="
+
+# --- 64. a non-numeric STUCK_CANCEL_MAX_PAGES fails loudly ---
+output=$(GH="$stub_cancel/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  STUCK_CANCEL_MAX_PAGES="ten" "$SCRIPT" stuck-queued-cancel 2>&1)
+code=$?
+assert_exit_code "stuck-queued-cancel non-numeric-max-pages exit" 1 "$code"
+assert_contains "stuck-queued-cancel non-numeric-max-pages message" "$output" \
+  "STUCK_CANCEL_MAX_PAGES must be a positive integer"
+
+# --- 65. missing REPOSITORY is the required-env-var refusal ---
+output=$(GH="$stub_cancel/gh" "$SCRIPT" stuck-queued-cancel 2>&1)
+code=$?
+assert_exit_code "stuck-queued-cancel missing-env exit" 1 "$code"
+assert_contains "stuck-queued-cancel missing-env message" "$output" \
+  "missing required env var REPOSITORY"
+
+# --- 66. the threshold override reaches the sweep's list query ---
+stub_cancel_win="$work_dir/stub_cancel_win"
+make_stub_gh "$stub_cancel_win" "" 0
+output=$(GH="$stub_cancel_win/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  STUCK_THRESHOLD_HOURS=48 "$SCRIPT" stuck-queued-cancel 2>&1)
+code=$?
+assert_exit_code "stuck-queued-cancel threshold-override exit" 0 "$code"
+assert_contains "stuck-queued-cancel threshold override reaches the query" \
+  "$(cat "$stub_cancel_win/gh.argv")" "created=*.."
+
+# --- 67. canary-summary: an all-clean measured window emits the record ---
 # (#1572, the tap #978 / kb #4183 class, this repository's instance.)
 output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
   PATROL_LIVENESS=success AUDIT_LIVENESS=success \

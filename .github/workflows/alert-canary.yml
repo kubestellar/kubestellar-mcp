@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      actions: read
+      actions: write  # needed: the stuck-queued self-heal sweep (#1578) cancels stuck-queued zombie runs
       issues: write
       contents: read  # checkout for scripts/startup_failure_patrol.sh
     steps:
@@ -74,6 +74,16 @@ jobs:
         # exit 1. Zero runs is the detected state: the alarm branch
         # below files a frozen issue and exits 1, so a dead patrol reds
         # this canary run, not just files an issue.
+        # Guard (issue #1590): this step's alarm branch exits 1 by
+        # design, and under GitHub Actions' default step behavior a
+        # failed step skips every later unguarded step - so a detected
+        # window here would have blinded the canary to the audit,
+        # stuck and notify windows below. `if: always()` keeps each
+        # detector's measurement independent of the earlier
+        # detectors' verdicts (the property the outcome-record step
+        # below already carries); the step's own exit contract is
+        # unchanged, so a detected window still reds the job.
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -141,6 +151,11 @@ jobs:
         # detected state: the alarm branch below files a frozen issue
         # and exits 1, so a dead audit reds this canary run, not just
         # files an issue.
+        # Guard (issue #1590): same independence property as the
+        # patrol-liveness step above - a detected window here must not
+        # skip the stuck and notify measurements below. The step's own
+        # exit contract is unchanged.
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -201,6 +216,13 @@ jobs:
         # alarm branch belongs to this step), 1 on a failed or
         # unparsable query, which under set -euo pipefail reds the
         # canary job instead of reading as a clean window.
+        # Guard (issue #1590): this step's detected-window alarm
+        # exits 1 by design, and without `if: always()` it skipped
+        # the notify measurement below on every run a zombie stood -
+        # the live suppression this issue filed (run 48950284323:
+        # stuck => failure, notify => skipped). The step's own exit
+        # contract is unchanged.
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -233,6 +255,37 @@ jobs:
             echo "stuck_action=none" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          # The self-heal half (#1578, the owner-approved direction):
+          # cancel every run the count just measured before filing
+          # anything. The stuck-queued-cancel mode reads the SAME
+          # server-side created=*.. window the count read, and the
+          # repository's own GITHUB_TOKEN carries actions:write (the
+          # job permission below), which agent tokens are denied - the
+          # automation that detects the zombie is the one identity
+          # that can clear it. Idempotent per run (409/404 count as
+          # done) and bounded per sweep (STUCK_CANCEL_MAX_PAGES),
+          # so a partial sweep converges on later canary runs. The
+          # mode exits 1 only when a cancel failed outright, which
+          # under set -euo pipefail reds this step AFTER the sweep
+          # ran - every zombie still got its cancel attempt.
+          CANCEL_OUT="$(scripts/startup_failure_patrol.sh stuck-queued-cancel)"
+          echo "$CANCEL_OUT"
+          CANCELLED="$(printf '%s\n' "$CANCEL_OUT" | sed -n 's/^cancelled_count=//p')"
+          echo "Cancelled stuck-queued runs this sweep: ${CANCELLED:-unknown}"
+          # Re-measure after the sweep: a sweep that cleared every
+          # zombie leaves the window clean, so the tracker comment
+          # below reports the resolved state (cancelled_count and a
+          # clean re-read) instead of the pre-sweep detection, and
+          # the next canary run goes green on its own count. A
+          # non-zero re-read (a cancel that has not landed yet, or a
+          # page-walk bound hit) still files the tracker and reds
+          # the run, so the alarm contract is unchanged for anything
+          # the sweep could not clear.
+          COUNT_AFTER=$(scripts/startup_failure_patrol.sh stuck-queued-count)
+          COUNT_AFTER=${COUNT_AFTER#run_count=}
+          if [ "$COUNT_AFTER" -eq 0 ]; then
+            exit 0
+          fi
           # Dedup onto one stable title so a multi-day zombie comments
           # one issue instead of filing one per day. The selection uses
           # the select-tracker mode's default workflow-failure label,
@@ -240,7 +293,7 @@ jobs:
           TITLE="Workflow failure: run stuck in queued and never started"
           export SEARCH_TITLE="$TITLE"
           EXISTING="$(bash scripts/startup_failure_patrol.sh select-tracker)"
-          BODY="A workflow run has been \`queued\` with zero jobs for longer than the stuck threshold (${COUNT} run(s) currently match). A run that never starts has no conclusion, so no failure-based alert can see it; on a PR-gating workflow this silently blocks the merge. Find and cancel the run(s): \`gh api \"repos/$REPOSITORY/actions/runs?status=queued&created=*..$(date -u -d '6 hours ago' +%Y-%m-%dT%H:%M:%SZ)\" --jq '.workflow_runs[] | [.id, .name, .created_at] | @tsv'\`, then \`gh api -X POST repos/$REPOSITORY/actions/runs/RUN-ID/cancel\` (a maintainer step). See runbooks/mcp-server-operations/ci-incidents-and-escalation.md manual safeguard item 12. Canary run: https://github.com/$REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+          BODY="A workflow run has been \`queued\` with zero jobs for longer than the stuck threshold (${COUNT} run(s) matched; this canary's self-heal sweep cancelled ${CANCELLED:-unknown} of them and ${COUNT_AFTER} remain queued). A run that never starts has no conclusion, so no failure-based alert can see it; on a PR-gating workflow this silently blocks the merge. The remaining run(s) need a manual cancel: \`gh api \"repos/$REPOSITORY/actions/runs?status=queued&created=*..$(date -u -d '6 hours ago' +%Y-%m-%dT%H:%M:%SZ)\" --jq '.workflow_runs[] | [.id, .name, .created_at] | @tsv'\`, then \`gh api -X POST repos/$REPOSITORY/actions/runs/RUN-ID/cancel\` (a maintainer step; the self-heal sweep could not clear them, most likely a permissions change on the GITHUB_TOKEN). See runbooks/mcp-server-operations/ci-incidents-and-escalation.md manual safeguard item 12. Canary run: https://github.com/$REPOSITORY/actions/runs/$GITHUB_RUN_ID."
           if [ -n "$EXISTING" ]; then
             # The alarm branch's filing is named in the record (#1595):
             # the write precedes the exit 1 it is written for, the
@@ -268,6 +321,11 @@ jobs:
         # above are fatal under set -euo pipefail) exits before any
         # output, which leaves both legs at their safe 'unknown'
         # default in the record (never pass).
+        # Guard (issue #1590): same independence property as the
+        # three detector steps above - a detected notify-job window
+        # must not skip any future step appended after this one. The
+        # step's own exit contract is unchanged.
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
