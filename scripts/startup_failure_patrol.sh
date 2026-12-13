@@ -1484,8 +1484,10 @@ EOF2
       fi
       cancel_page=$((cancel_page + 1))
     done
-    # Cancel each stuck run. A 409/404 answer is already-done (the
-    # idempotence rail above); any other failure counts to
+    # Cancel each stuck run. Only a 404 answer is already-done (the
+    # idempotence rail above); a 409 answer is a refusal the server
+    # still lists queued (terminal residue, counted on its own
+    # refused_count leg, #1599), and any other failure counts to
     # failed_count and reds the canary run after the sweep.
     # The zero-jobs guard (#1598, the console #25788/#25790 port):
     # age alone does not define this class - the runbook's burst
