@@ -206,7 +206,7 @@ func TestDiagnosticsTools(t *testing.T) {
 			handler := reg.Find(tt.tool)
 			require.NotNilf(t, handler, "%s tool not found in registry after diagnostics.Register", tt.tool)
 
-			output, isError := handler(ctx, deps, tt.args)
+			output, isError, _ := handler(ctx, deps, tt.args)
 			require.Falsef(t, isError, "%s returned an error result: %s", tt.tool, output)
 			assertDiagnosticsOutputSane(t, tt.tool, output)
 
@@ -223,7 +223,7 @@ func TestDiagnosticsTools(t *testing.T) {
 		handler := reg.Find("analyze_namespace")
 		require.NotNil(t, handler, "analyze_namespace tool not found in registry")
 
-		output, isError := handler(ctx, deps, map[string]interface{}{})
+		output, isError, _ := handler(ctx, deps, map[string]interface{}{})
 		require.True(t, isError, "analyze_namespace without a namespace should be an error result")
 		require.Contains(t, output, "namespace is required")
 	})
@@ -232,7 +232,7 @@ func TestDiagnosticsTools(t *testing.T) {
 		handler := reg.Find("analyze_namespace")
 		require.NotNil(t, handler, "analyze_namespace tool not found in registry")
 
-		output, isError := handler(ctx, deps, map[string]interface{}{
+		output, isError, _ := handler(ctx, deps, map[string]interface{}{
 			"namespace": "mcp-integration-diagnostics-absent",
 		})
 		require.True(t, isError, "analyze_namespace on a missing namespace should be an error result")

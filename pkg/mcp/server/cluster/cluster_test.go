@@ -43,7 +43,7 @@ func TestListClusters(t *testing.T) {
 				return []cluster.ClusterInfo{}, nil
 			},
 		})
-		text, isErr := ListClusters(context.Background(), d, map[string]interface{}{})
+		text, isErr, _ := ListClusters(context.Background(), d, map[string]interface{}{})
 		if isErr {
 			t.Fatalf("expected success, got error: %s", text)
 		}
@@ -60,7 +60,7 @@ func TestListClusters(t *testing.T) {
 				return nil, nil
 			},
 		})
-		_, _ = ListClusters(context.Background(), d, map[string]interface{}{"source": "kubeconfig"})
+		_, _, _ = ListClusters(context.Background(), d, map[string]interface{}{"source": "kubeconfig"})
 		if seen != "kubeconfig" {
 			t.Fatalf("source = %q, want kubeconfig", seen)
 		}
@@ -75,7 +75,7 @@ func TestListClusters(t *testing.T) {
 				}, nil
 			},
 		})
-		text, isErr := ListClusters(context.Background(), d, map[string]interface{}{})
+		text, isErr, _ := ListClusters(context.Background(), d, map[string]interface{}{})
 		if isErr {
 			t.Fatalf("expected success, got error: %s", text)
 		}
@@ -92,7 +92,7 @@ func TestListClusters(t *testing.T) {
 				return nil, errors.New("boom")
 			},
 		})
-		text, isErr := ListClusters(context.Background(), d, map[string]interface{}{})
+		text, isErr, _ := ListClusters(context.Background(), d, map[string]interface{}{})
 		if !isErr {
 			t.Fatalf("expected error, got: %s", text)
 		}
@@ -118,7 +118,7 @@ func TestGetClusterHealth(t *testing.T) {
 				return &cluster.HealthInfo{Status: "Healthy", APIServerStatus: "OK", NodesReady: "3/3"}, nil
 			},
 		})
-		text, isErr := GetClusterHealth(context.Background(), d, map[string]interface{}{})
+		text, isErr, _ := GetClusterHealth(context.Background(), d, map[string]interface{}{})
 		if isErr {
 			t.Fatalf("expected success, got: %s", text)
 		}
@@ -138,7 +138,7 @@ func TestGetClusterHealth(t *testing.T) {
 				return &cluster.HealthInfo{Status: "Degraded", APIServerStatus: "Slow", NodesReady: "2/3", Error: "warn"}, nil
 			},
 		})
-		text, isErr := GetClusterHealth(context.Background(), d, map[string]interface{}{"cluster": "alpha-ctx"})
+		text, isErr, _ := GetClusterHealth(context.Background(), d, map[string]interface{}{"cluster": "alpha-ctx"})
 		if isErr {
 			t.Fatalf("expected success, got: %s", text)
 		}
@@ -155,7 +155,7 @@ func TestGetClusterHealth(t *testing.T) {
 				return []cluster.ClusterInfo{{Name: "alpha", Context: "alpha-ctx"}}, nil
 			},
 		})
-		text, isErr := GetClusterHealth(context.Background(), d, map[string]interface{}{})
+		text, isErr, _ := GetClusterHealth(context.Background(), d, map[string]interface{}{})
 		if !isErr {
 			t.Fatalf("expected error, got: %s", text)
 		}
@@ -170,7 +170,7 @@ func TestGetClusterHealth(t *testing.T) {
 				return []cluster.ClusterInfo{{Name: "alpha", Context: "alpha-ctx", Current: true}}, nil
 			},
 		})
-		text, isErr := GetClusterHealth(context.Background(), d, map[string]interface{}{"cluster": "missing"})
+		text, isErr, _ := GetClusterHealth(context.Background(), d, map[string]interface{}{"cluster": "missing"})
 		if !isErr {
 			t.Fatal("expected error for missing cluster")
 		}
@@ -185,7 +185,7 @@ func TestGetClusterHealth(t *testing.T) {
 				return nil, errors.New("boom")
 			},
 		})
-		text, isErr := GetClusterHealth(context.Background(), d, map[string]interface{}{})
+		text, isErr, _ := GetClusterHealth(context.Background(), d, map[string]interface{}{})
 		if !isErr {
 			t.Fatalf("expected error, got: %s", text)
 		}
@@ -203,7 +203,7 @@ func TestGetClusterHealth(t *testing.T) {
 				return nil, errors.New("api down")
 			},
 		})
-		text, isErr := GetClusterHealth(context.Background(), d, map[string]interface{}{})
+		text, isErr, _ := GetClusterHealth(context.Background(), d, map[string]interface{}{})
 		if !isErr {
 			t.Fatalf("expected error, got: %s", text)
 		}

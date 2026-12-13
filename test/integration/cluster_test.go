@@ -162,7 +162,7 @@ func TestClusterTools(t *testing.T) {
 			handler := reg.Find(tt.tool)
 			require.NotNilf(t, handler, "%s tool not found in registry", tt.tool)
 
-			output, isError := handler(ctx, deps, tt.args)
+			output, isError, _ := handler(ctx, deps, tt.args)
 			require.Equalf(t, tt.wantError, isError, "%s isError mismatch, output: %s", tt.tool, output)
 
 			for _, want := range tt.wantContains {

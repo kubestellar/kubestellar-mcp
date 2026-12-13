@@ -18,6 +18,7 @@ import (
 	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp/kustomize"
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/protocol"
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/server/handlers"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 	"github.com/kubestellar/kubestellar-mcp/pkg/multicluster"
 )
 
@@ -36,22 +37,22 @@ func newKustomizeRegistry(t *testing.T, deps kustomize.Deps) *handlers.Registry 
 			InputSchema: protocol.InputSchema{
 				Type: "object",
 			},
-		}, func(ctx context.Context, _ *handlers.Deps, args map[string]interface{}) (string, bool) {
+		}, func(ctx context.Context, _ *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 			rawArgs, err := json.Marshal(args)
 			if err != nil {
-				return err.Error(), true
+				return err.Error(), true, ""
 			}
 
 			result, err := def.Handler(ctx, rawArgs)
 			if err != nil {
-				return err.Error(), true
+				return err.Error(), true, metrics.ClassifyError(err)
 			}
 
 			data, err := json.Marshal(result)
 			if err != nil {
-				return err.Error(), true
+				return err.Error(), true, metrics.ClassifyError(err)
 			}
-			return string(data), false
+			return string(data), false, ""
 		})
 	}
 	return reg
@@ -169,7 +170,7 @@ func TestKustomizeApplyDeleteRoundTrip(t *testing.T) {
 			handler := reg.Find(tt.tool)
 			require.NotNilf(t, handler, "%s tool not found in registry", tt.tool)
 
-			output, isError := handler(ctx, nil, args)
+			output, isError, _ := handler(ctx, nil, args)
 			require.Falsef(t, isError, "%s returned error output: %s", tt.tool, output)
 
 			results := kustomizeHandlerResult(t, output)

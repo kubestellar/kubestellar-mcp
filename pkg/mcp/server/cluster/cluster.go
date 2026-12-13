@@ -13,12 +13,13 @@ import (
 	"strings"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/server/handlers"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 )
 
 // ListClusters implements the "list_clusters" MCP tool. It reports every
 // cluster the injected Discoverer knows about, tagged with its source and
 // current-context marker.
-func ListClusters(_ context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func ListClusters(_ context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	source := "all"
 	if v, ok := args["source"].(string); ok {
 		source = v
@@ -26,11 +27,11 @@ func ListClusters(_ context.Context, d *handlers.Deps, args map[string]interface
 
 	clusters, err := d.Discoverer.DiscoverClusters(source)
 	if err != nil {
-		return fmt.Sprintf("Failed to discover clusters: %v", err), true
+		return fmt.Sprintf("Failed to discover clusters: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	if len(clusters) == 0 {
-		return "No clusters found", false
+		return "No clusters found", false, ""
 	}
 
 	var sb strings.Builder
@@ -50,18 +51,18 @@ func ListClusters(_ context.Context, d *handlers.Deps, args map[string]interface
 		sb.WriteString("\n")
 	}
 
-	return sb.String(), false
+	return sb.String(), false, ""
 }
 
 // GetClusterHealth implements the "get_cluster_health" MCP tool. When the
 // caller omits "cluster", it reports on the current-context cluster; when
 // they name one, that name is matched against both Name and Context.
-func GetClusterHealth(_ context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func GetClusterHealth(_ context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	clusterName, _ := args["cluster"].(string)
 
 	clusters, err := d.Discoverer.DiscoverClusters("all")
 	if err != nil {
-		return fmt.Sprintf("Failed to discover clusters: %v", err), true
+		return fmt.Sprintf("Failed to discover clusters: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	var targetCluster *struct {
@@ -94,14 +95,14 @@ func GetClusterHealth(_ context.Context, d *handlers.Deps, args map[string]inter
 
 	if targetCluster == nil {
 		if clusterName == "" {
-			return "No current cluster context set", true
+			return "No current cluster context set", true, ""
 		}
-		return fmt.Sprintf("Cluster %q not found", clusterName), true
+		return fmt.Sprintf("Cluster %q not found", clusterName), true, ""
 	}
 
 	health, err := d.Discoverer.CheckHealthByContext(targetCluster.Context)
 	if err != nil {
-		return fmt.Sprintf("Failed to check health: %v", err), true
+		return fmt.Sprintf("Failed to check health: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	var sb strings.Builder
@@ -113,5 +114,5 @@ func GetClusterHealth(_ context.Context, d *handlers.Deps, args map[string]inter
 		_, _ = fmt.Fprintf(&sb, "Error: %s\n", health.Error)
 	}
 
-	return sb.String(), false
+	return sb.String(), false, ""
 }

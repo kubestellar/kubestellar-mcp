@@ -204,7 +204,7 @@ func TestDriftDetectDrift(t *testing.T) {
 			reader := &stubManifestReader{manifests: tt.manifests}
 			deps := newDriftDeps(reader)
 
-			output, isError := handler(ctx, deps, tt.args)
+			output, isError, _ := handler(ctx, deps, tt.args)
 			require.Equalf(t, tt.wantError, isError, "detect_drift isError mismatch, output: %s", output)
 
 			for _, want := range tt.wantContains {
@@ -220,7 +220,7 @@ func TestDriftDetectDrift(t *testing.T) {
 		reader := &stubManifestReader{manifests: []gitops.Manifest{syncedManifest}}
 		deps := newDriftDeps(reader)
 
-		_, isError := handler(ctx, deps, map[string]interface{}{"repo_url": repoURL})
+		_, isError, _ := handler(ctx, deps, map[string]interface{}{"repo_url": repoURL})
 		require.False(t, isError, "detect_drift should succeed for an in-sync manifest set")
 		require.True(t, reader.cleanedUp, "detect_drift must call ManifestReader.Cleanup")
 	})

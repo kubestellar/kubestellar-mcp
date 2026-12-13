@@ -5,6 +5,7 @@ import (
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/server/handlers"
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/tools/upgrades"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 )
 
 // *handlers.Deps satisfies upgrades.ClusterAccess directly, so no adapter
@@ -22,8 +23,9 @@ func init() {
 	for _, td := range upgrades.Tools() {
 		td := td // capture loop variable
 		RegisterTool(td.Schema,
-			func(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
-				return td.Handler(ctx, d, args)
+			func(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
+				text, isErr := td.Handler(ctx, d, args)
+				return text, isErr, ""
 			},
 		)
 	}

@@ -6,14 +6,15 @@ import (
 	"strings"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/server/handlers"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 	corev1 "k8s.io/api/core/v1"
 )
 
-func toolCheckSecurityIssues(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolCheckSecurityIssues(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 
-	pods, errMsg, isErr := listPodsForClusterArgs(ctx, d, args)
+	pods, errMsg, isErr, errKind := listPodsForClusterArgs(ctx, d, args)
 	if isErr {
-		return errMsg, true
+		return errMsg, true, errKind
 	}
 
 	var sb strings.Builder
@@ -81,9 +82,9 @@ func toolCheckSecurityIssues(ctx context.Context, d *handlers.Deps, args map[str
 	}
 
 	if issueCount == 0 {
-		return "✅ No obvious security issues found", false
+		return "✅ No obvious security issues found", false, ""
 	}
 
 	header := fmt.Sprintf("Found %d pods with security concerns:\n🔴 Critical | 🟠 High | 🟡 Medium\n", issueCount)
-	return header + sb.String(), false
+	return header + sb.String(), false, ""
 }

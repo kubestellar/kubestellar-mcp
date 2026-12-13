@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/server/handlers"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -30,10 +31,10 @@ import (
 // if namespace is non-empty, otherwise cluster-wide), and formats a single
 // "error: true" tuple shared by every diagnostics tool that starts by
 // listing pods. Callers that get a non-empty errMsg should return it as-is.
-func listPodsForCluster(ctx context.Context, d *handlers.Deps, cluster, namespace string) (pods *corev1.PodList, errMsg string, isErr bool) {
+func listPodsForCluster(ctx context.Context, d *handlers.Deps, cluster, namespace string) (pods *corev1.PodList, errMsg string, isErr bool, errKind metrics.ErrorKind) {
 	client, err := d.GetClientForCluster(cluster)
 	if err != nil {
-		return nil, fmt.Sprintf("Failed to create client: %v", err), true
+		return nil, fmt.Sprintf("Failed to create client: %v", err), true, metrics.ClassifyError(err)
 	}
 
 	if namespace == "" {
@@ -42,29 +43,29 @@ func listPodsForCluster(ctx context.Context, d *handlers.Deps, cluster, namespac
 		pods, err = client.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{})
 	}
 	if err != nil {
-		return nil, fmt.Sprintf("Failed to list pods: %v", err), true
+		return nil, fmt.Sprintf("Failed to list pods: %v", err), true, metrics.ClassifyError(err)
 	}
 
-	return pods, "", false
+	return pods, "", false, ""
 }
 
 // listPodsForClusterArgs extracts and validates cluster/namespace from raw tool
 // args, then delegates to listPodsForCluster. Validation failures use the same
 // "error: ..." format as the inline handlers did.
-func listPodsForClusterArgs(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (pods *corev1.PodList, errMsg string, isErr bool) {
+func listPodsForClusterArgs(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (pods *corev1.PodList, errMsg string, isErr bool, errKind metrics.ErrorKind) {
 	cluster, _ := args["cluster"].(string)
 	namespace, err := handlers.ExtractAndValidateNamespace(args)
 	if err != nil {
-		return nil, fmt.Sprintf("error: %v", err), true
+		return nil, fmt.Sprintf("error: %v", err), true, metrics.ClassifyError(err)
 	}
 	return listPodsForCluster(ctx, d, cluster, namespace)
 }
 
-func toolGetWarningEvents(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolGetWarningEvents(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	cluster, _ := args["cluster"].(string)
 	namespace, err := handlers.ExtractAndValidateNamespace(args)
 	if err != nil {
-		return fmt.Sprintf("error: %v", err), true
+		return fmt.Sprintf("error: %v", err), true, metrics.ClassifyError(err)
 	}
 	involvedObject, _ := args["involved_object"].(string)
 	limit := int64(50)
@@ -77,9 +78,9 @@ func toolGetWarningEvents(ctx context.Context, d *handlers.Deps, args map[string
 		Limit:         limit,
 	}
 
-	events, errMsg, isErr := d.ListEventsForCluster(ctx, cluster, namespace, listOpts)
+	events, errMsg, isErr, errKind := d.ListEventsForCluster(ctx, cluster, namespace, listOpts)
 	if isErr {
-		return errMsg, true
+		return errMsg, true, errKind
 	}
 
 	var sb strings.Builder
@@ -108,11 +109,11 @@ func toolGetWarningEvents(ctx context.Context, d *handlers.Deps, args map[string
 	}
 
 	if count == 0 {
-		return "✅ No warning events found", false
+		return "✅ No warning events found", false, ""
 	}
 
 	header := fmt.Sprintf("Found %d warning events:\n\n", count)
-	return header + sb.String(), false
+	return header + sb.String(), false, ""
 }
 
 func formatAge(t time.Time) string {

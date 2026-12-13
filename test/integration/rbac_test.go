@@ -141,7 +141,7 @@ func TestRBACRolesAndBindings(t *testing.T) {
 		if handler == nil {
 			t.Fatal("get_roles tool not found in registry after rbac.Register")
 		}
-		output, isError := handler(ctx, deps, map[string]interface{}{
+		output, isError, _ := handler(ctx, deps, map[string]interface{}{
 			"namespace": namespace,
 		})
 		if isError {
@@ -162,7 +162,7 @@ func TestRBACRolesAndBindings(t *testing.T) {
 		}
 		// include_system defaults to false; our clusterrole name has no
 		// system:/kubeadm: prefix so it must be listed.
-		output, isError := handler(ctx, deps, map[string]interface{}{})
+		output, isError, _ := handler(ctx, deps, map[string]interface{}{})
 		if isError {
 			t.Fatalf("get_cluster_roles returned an error result: %s", output)
 		}
@@ -183,7 +183,7 @@ func TestRBACRolesAndBindings(t *testing.T) {
 		if handler == nil {
 			t.Fatal("get_role_bindings tool not found in registry after rbac.Register")
 		}
-		output, isError := handler(ctx, deps, map[string]interface{}{
+		output, isError, _ := handler(ctx, deps, map[string]interface{}{
 			"namespace": namespace,
 		})
 		if isError {
@@ -199,7 +199,7 @@ func TestRBACRolesAndBindings(t *testing.T) {
 		if handler == nil {
 			t.Fatal("get_cluster_role_bindings tool not found in registry after rbac.Register")
 		}
-		output, isError := handler(ctx, deps, map[string]interface{}{})
+		output, isError, _ := handler(ctx, deps, map[string]interface{}{})
 		if isError {
 			t.Fatalf("get_cluster_role_bindings returned an error result: %s", output)
 		}
@@ -213,7 +213,7 @@ func TestRBACRolesAndBindings(t *testing.T) {
 		if handler == nil {
 			t.Fatal("analyze_subject_permissions tool not found in registry after rbac.Register")
 		}
-		output, isError := handler(ctx, deps, map[string]interface{}{
+		output, isError, _ := handler(ctx, deps, map[string]interface{}{
 			"subject_kind":      "ServiceAccount",
 			"subject_name":      subjectName,
 			"subject_namespace": namespace,
@@ -237,7 +237,7 @@ func TestRBACRolesAndBindings(t *testing.T) {
 		if handler == nil {
 			t.Fatal("analyze_subject_permissions tool not found in registry after rbac.Register")
 		}
-		output, isError := handler(ctx, deps, map[string]interface{}{
+		output, isError, _ := handler(ctx, deps, map[string]interface{}{
 			"subject_kind": "ServiceAccount",
 			"subject_name": "mcp-integration-sa-does-not-exist",
 		})
@@ -254,7 +254,7 @@ func TestRBACRolesAndBindings(t *testing.T) {
 		if handler == nil {
 			t.Fatal("describe_role tool not found in registry after rbac.Register")
 		}
-		output, isError := handler(ctx, deps, map[string]interface{}{
+		output, isError, _ := handler(ctx, deps, map[string]interface{}{
 			"name":      roleName,
 			"namespace": namespace,
 		})
@@ -274,7 +274,7 @@ func TestRBACRolesAndBindings(t *testing.T) {
 		if handler == nil {
 			t.Fatal("describe_role tool not found in registry after rbac.Register")
 		}
-		output, isError := handler(ctx, deps, map[string]interface{}{
+		output, isError, _ := handler(ctx, deps, map[string]interface{}{
 			"name": clusterRoleName,
 		})
 		if isError {

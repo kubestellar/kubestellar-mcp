@@ -40,7 +40,7 @@ func TestRBACAuditKubeconfig(t *testing.T) {
 		t.Fatal("audit_kubeconfig tool not found in registry after rbac.Register")
 	}
 
-	output, isError := handler(ctx, deps, map[string]interface{}{})
+	output, isError, _ := handler(ctx, deps, map[string]interface{}{})
 	if isError {
 		t.Fatalf("audit_kubeconfig returned an error result: %s", output)
 	}
@@ -133,7 +133,7 @@ func TestRBACFindResourceOwners(t *testing.T) {
 		t.Fatal("find_resource_owners tool not found in registry after rbac.Register")
 	}
 
-	output, isError := handler(ctx, deps, map[string]interface{}{
+	output, isError, _ := handler(ctx, deps, map[string]interface{}{
 		"namespace":     namespace,
 		"resource_type": "pods",
 	})

@@ -79,7 +79,7 @@ func TestRegister_HandlerIsToolDetectDrift(t *testing.T) {
 	handler := reg.Find("detect_drift")
 	require.NotNil(t, handler, "detect_drift handler should be registered")
 
-	result, isError := handler(context.Background(), &handlers.Deps{}, map[string]interface{}{})
+	result, isError, _ := handler(context.Background(), &handlers.Deps{}, map[string]interface{}{})
 	assert.True(t, isError)
 	assert.Equal(t, "repo_url is required", result)
 }

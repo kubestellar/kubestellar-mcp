@@ -111,7 +111,7 @@ in `docs/alerts/README.md` for a copy-pasteable `scrape_configs` snippet.
 ### What to look for
 
 - `mcpserver_tool_calls_total{tool,cluster,status}` — call volume and success/error split per tool and cluster.
-- `mcpserver_tool_errors_total{tool,cluster,error_kind}` — error volume by tool, cluster, and a closed `error_kind` enum.
+- `mcpserver_tool_errors_total{tool,cluster,error_kind}` — error volume by tool, cluster, and a closed `error_kind` enum. Both dispatch loops classify (`kubestellar-deploy` since #881 via `metrics.ClassifyError`; `kubestellar-ops` since kubestellar-mcp#1609 via the handler-reported kind — `metrics.ClassifyError` at each handler's typed failure points plus the hand-set `auth_forbidden` on the RBAC tools' authorization-rejection arms), with the dispatch site's context signal as the `timeout` fallback.
 - `mcpserver_tool_duration_seconds{tool,cluster}` — latency histogram; compare against [SLO 1/2](../../docs/slo.md) targets.
 - `mcpserver_discovery_latency_seconds` — the [SLO 2](../../docs/slo.md) SLI measured directly: time from `initialize` request receipt to the first `tools/list` response, recorded once per connection by `pkg/mcp/rpcloop.DiscoveryTimer` (unlike `mcpserver_tool_duration_seconds` above, which aggregates every tool call and only approximates SLO 2); watch alongside `MCPServerHighDiscoveryLatencyP95` in [`docs/alerts/mcpserver-rules.yaml`](../../docs/alerts/mcpserver-rules.yaml) — see [Diagnosing High Tool Error Rate or Latency](#diagnosing-high-tool-error-rate-or-latency) when it fires.
 - `mcpserver_active_clusters` — reachable cluster count from the most recent discovery; a sudden drop indicates connectivity loss (see [Multi-Cluster Connectivity Loss](README.md#multi-cluster-connectivity-loss)). **`kubestellar-deploy`-only:** this gauge is set by `multicluster.Executor`'s entry points (`pkg/multicluster/executor.go`) from the result of cluster discovery — the all-clusters fan-out (`executeAll`), the explicit-cluster fan-out (`ExecuteOnSelected`), and the single-cluster leg (`executeSingle`) all publish the discovered count, so explicit-cluster-only sessions keep it current (issue #1422). Only `kubestellar-deploy` constructs an Executor. `kubestellar-ops` never calls `metrics.SetActiveClusters`, so on a `kubestellar-ops` target it never leaves 0 — do not use it or `MCPServerActiveClustersDroppedToZero` to monitor a `kubestellar-ops` deployment (see [`docs/slo.md`](../../docs/slo.md)).
@@ -306,7 +306,7 @@ has fired (see [SLO 1/2](../../docs/slo.md)).
 5. If `error_kind` shows a concentration of `timeout`: confirm the target
    cluster is reachable at all per
    [Multi-Cluster Connectivity Loss](README.md#multi-cluster-connectivity-loss).
-6. If `error_kind` shows a concentration of `auth_forbidden` (kubestellar-mcp#1570):
+6. If `error_kind` shows a concentration of `auth_forbidden` (kubestellar-mcp#1570, classified on this binary since kubestellar-mcp#1609):
    the API server is rejecting the reads the tools themselves need - a
    locked-down kubeconfig (restricted-view, CI identity, read-only
    operator) or an authorization mode that does not admit this identity,
@@ -314,6 +314,12 @@ has fired (see [SLO 1/2](../../docs/slo.md)).
    remediation hint (check the kubeconfig's user with
    `kubectl auth can-i --list` and the server's authorization mode);
    re-run the tool and read the hint before investigating the MCP server.
+   On `kubestellar-ops` the producers are the RBAC tools' forbidden/unauthorized
+   arms (`can_i`'s SelfSubjectAccessReview rejection, the role/binding list
+   and get denials in `get_roles`/`get_cluster_roles`/`get_role_bindings`/
+   `get_cluster_role_bindings`/`analyze_subject_permissions`/`describe_role`);
+   on `kubestellar-deploy` the same kind appears on any tool whose cluster
+   API call is rejected, via `metrics.ClassifyError`.
 
 ---
 

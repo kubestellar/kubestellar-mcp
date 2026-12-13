@@ -11,13 +11,15 @@ import (
 	"k8s.io/client-go/kubernetes"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 )
 
 func TestListEventsForCluster_ClientError(t *testing.T) {
 	sentinel := errors.New("client boom")
 	d := &Deps{ClientFactory: func(string) (kubernetes.Interface, error) { return nil, sentinel }}
 
-	events, errMsg, isErr := d.ListEventsForCluster(context.Background(), "any", "", metav1.ListOptions{})
+	events, errMsg, isErr, errKind := d.ListEventsForCluster(context.Background(), "any", "", metav1.ListOptions{})
 	if !isErr {
 		t.Fatal("expected isErr = true")
 	}
@@ -26,6 +28,9 @@ func TestListEventsForCluster_ClientError(t *testing.T) {
 	}
 	if errMsg != "Failed to create client: client boom" {
 		t.Fatalf("unexpected errMsg: %q", errMsg)
+	}
+	if errKind != metrics.ErrorKindUnknown {
+		t.Fatalf("expected errKind unknown for an untyped client error, got %q", errKind)
 	}
 }
 
@@ -36,7 +41,7 @@ func TestListEventsForCluster_ListError(t *testing.T) {
 	})
 	d := &Deps{ClientFactory: func(string) (kubernetes.Interface, error) { return client, nil }}
 
-	events, errMsg, isErr := d.ListEventsForCluster(context.Background(), "any", "", metav1.ListOptions{})
+	events, errMsg, isErr, errKind := d.ListEventsForCluster(context.Background(), "any", "", metav1.ListOptions{})
 	if !isErr {
 		t.Fatal("expected isErr = true")
 	}
@@ -45,6 +50,9 @@ func TestListEventsForCluster_ListError(t *testing.T) {
 	}
 	if errMsg != "Failed to list events: list boom" {
 		t.Fatalf("unexpected errMsg: %q", errMsg)
+	}
+	if errKind != metrics.ErrorKindUnknown {
+		t.Fatalf("expected errKind unknown for an untyped list error, got %q", errKind)
 	}
 }
 
@@ -56,7 +64,10 @@ func TestListEventsForCluster_ClusterWide(t *testing.T) {
 	client := k8sfake.NewSimpleClientset(existing)
 	d := &Deps{ClientFactory: func(string) (kubernetes.Interface, error) { return client, nil }}
 
-	events, errMsg, isErr := d.ListEventsForCluster(context.Background(), "any", "", metav1.ListOptions{})
+	events, errMsg, isErr, errKind := d.ListEventsForCluster(context.Background(), "any", "", metav1.ListOptions{})
+	if errKind != "" {
+		t.Fatalf("expected empty errKind on success, got %q", errKind)
+	}
 	if isErr {
 		t.Fatalf("unexpected error: %s", errMsg)
 	}
@@ -71,7 +82,10 @@ func TestListEventsForCluster_NamespaceScoped(t *testing.T) {
 	client := k8sfake.NewSimpleClientset(inNS, otherNS)
 	d := &Deps{ClientFactory: func(string) (kubernetes.Interface, error) { return client, nil }}
 
-	events, errMsg, isErr := d.ListEventsForCluster(context.Background(), "any", "team-a", metav1.ListOptions{})
+	events, errMsg, isErr, errKind := d.ListEventsForCluster(context.Background(), "any", "team-a", metav1.ListOptions{})
+	if errKind != "" {
+		t.Fatalf("expected empty errKind on success, got %q", errKind)
+	}
 	if isErr {
 		t.Fatalf("unexpected error: %s", errMsg)
 	}

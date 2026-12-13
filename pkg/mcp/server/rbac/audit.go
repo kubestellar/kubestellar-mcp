@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/server/handlers"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
 )
@@ -17,7 +18,7 @@ import (
 // every context in the active kubeconfig, probes reachability with a
 // lightweight discovery call, and reports accessible/inaccessible clusters
 // plus consolidation and cleanup suggestions for duplicates and orphans.
-func toolAuditKubeconfig(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolAuditKubeconfig(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	timeoutSeconds := 5
 	if v, ok := args["timeout_seconds"].(float64); ok {
 		timeoutSeconds = int(v)
@@ -31,11 +32,11 @@ func toolAuditKubeconfig(ctx context.Context, d *handlers.Deps, args map[string]
 
 	config, err := loadingRules.Load()
 	if err != nil {
-		return fmt.Sprintf("Failed to load kubeconfig: %v", err), true
+		return fmt.Sprintf("Failed to load kubeconfig: %v", err), true, ""
 	}
 
 	if len(config.Contexts) == 0 {
-		return "No contexts found in kubeconfig", false
+		return "No contexts found in kubeconfig", false, ""
 	}
 
 	type clusterResult struct {
@@ -275,5 +276,5 @@ func toolAuditKubeconfig(ctx context.Context, d *handlers.Deps, args map[string]
 		sb.WriteString("All clusters are accessible and no duplicates found.\n")
 	}
 
-	return sb.String(), false
+	return sb.String(), false, ""
 }

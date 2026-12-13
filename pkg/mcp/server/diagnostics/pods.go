@@ -6,15 +6,16 @@ import (
 	"strings"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/server/handlers"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 	corev1 "k8s.io/api/core/v1"
 )
 
-func toolFindPodIssues(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool) {
+func toolFindPodIssues(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	includeCompleted := args["include_completed"] == "true"
 
-	pods, errMsg, isErr := listPodsForClusterArgs(ctx, d, args)
+	pods, errMsg, isErr, errKind := listPodsForClusterArgs(ctx, d, args)
 	if isErr {
-		return errMsg, true
+		return errMsg, true, errKind
 	}
 
 	var sb strings.Builder
@@ -88,9 +89,9 @@ func toolFindPodIssues(ctx context.Context, d *handlers.Deps, args map[string]in
 	}
 
 	if issueCount == 0 {
-		return "✅ No pod issues found", false
+		return "✅ No pod issues found", false, ""
 	}
 
 	header := fmt.Sprintf("Found %d pods with issues:\n", issueCount)
-	return header + sb.String(), false
+	return header + sb.String(), false, ""
 }

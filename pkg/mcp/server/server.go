@@ -221,6 +221,8 @@ func (s *Server) handleToolsCall(ctx context.Context, req *Request) {
 			return rpcloop.ToolCallOutcome{Found: false}
 		}
 
+		var errKind metrics.ErrorKind
+
 		// The v1.0 deprecation cycle (kubestellar-mcp#1469): a call that
 		// resolved through a deprecated alias records the sunset counter
 		// and one structured log line carrying the migration target, so
@@ -238,11 +240,19 @@ func (s *Server) handleToolsCall(ctx context.Context, req *Request) {
 		}
 
 		start := time.Now()
-		result, isError = handler(ctx, s.deps(), params.Arguments)
+		result, isError, errKind = handler(ctx, s.deps(), params.Arguments)
 		return rpcloop.ToolCallOutcome{
-			Found:    true,
-			IsError:  isError,
-			ErrKind:  errKindFromContext(ctx),
+			Found:   true,
+			IsError: isError,
+			// The handler's own classification of its failure wins; a
+			// handler that could not classify ("" for an error, or any
+			// value for a success) falls back to the dispatch site's
+			// context signal (issue #1609). metrics.RecordToolCall
+			// normalizes a still-empty kind on an actual error to
+			// ErrorKindUnknown, and ignores the kind entirely on a
+			// success, so a handler that mislabels a success cannot
+			// widen the label space.
+			ErrKind:  firstErrKind(errKind, errKindFromContext(ctx)),
 			Duration: time.Since(start),
 		}
 	})
@@ -263,13 +273,26 @@ func (s *Server) handleToolsCall(ctx context.Context, req *Request) {
 // canceled or hit its deadline by the time the handler returned. It returns
 // metrics.ErrorKindTimeout in that case, and "" otherwise (which
 // RecordToolCall normalizes to metrics.ErrorKindUnknown for actual errors).
-// This does not classify k8s_api or marshal errors - see tracked issue #748
-// for why that requires wider changes across ~30+ tool handlers.
+// Since issue #1609 it is the fallback behind the handler's own reported
+// classification, not the only classifier: the handler return carries a
+// metrics.ErrorKind populated at its known failure points (see
+// handlers.ToolHandler), and only an unclassified failure reaches this.
 func errKindFromContext(ctx context.Context) metrics.ErrorKind {
 	if ctx.Err() != nil {
 		return metrics.ErrorKindTimeout
 	}
 	return ""
+}
+
+// firstErrKind returns preferred when it names a real classification and
+// fallback otherwise. A handler that reports a kind for a call the dispatch
+// layer later sees as successful has it ignored by metrics.RecordToolCall, so
+// this ordering only affects genuine failures.
+func firstErrKind(preferred, fallback metrics.ErrorKind) metrics.ErrorKind {
+	if preferred != "" {
+		return preferred
+	}
+	return fallback
 }
 
 // clusterArg extracts a "cluster" argument from tool call arguments, if

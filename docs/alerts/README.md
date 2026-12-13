@@ -143,7 +143,12 @@ Alert rules aligned with the SLOs in [`../slo.md`](../slo.md):
   security signal rather than a reliability one, so it fires on any
   non-zero count instead of a ratio threshold — a few blocked attempts can
   otherwise be invisible to `MCPServerHighToolErrorRate`'s 5%/10% ratio
-  when overall call volume is high.
+  when overall call volume is high. Both binaries can produce it since
+  kubestellar-mcp#1609: `kubestellar-deploy`'s helm/GitOps tools and
+  `kubestellar-ops`' `detect_drift` (which clones a client-supplied repo
+  URL through the same `netguard` validation); before that change the ops
+  binary's blocked rejections recorded `error_kind="unknown"` and this
+  alert could not fire on its scrape target.
 - `MCPServerProtocolErrors` - at least one JSON-RPC protocol error was
   replied in the last 15m
   (`mcpserver_protocol_errors_total{kind}`, kinds `parse_error` /
