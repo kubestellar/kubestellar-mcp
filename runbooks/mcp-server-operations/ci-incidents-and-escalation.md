@@ -431,21 +431,16 @@ down with no one aware, for an unbounded number of weeks.
    ```bash
    REPOSITORY=kubestellar/kubestellar-mcp scripts/startup_failure_patrol.sh stuck-queued-residue-count
    ```
-   The canary's stuck step still re-measures with
-   `stuck-queued-count` (the workflow half, alert-canary.yml's
-   `COUNT_AFTER` line, waits for a lane that can push
-   `.github/workflows/`). The applying lane's replacement is one
-   line - the re-measure invocation switches from the count mode to
-   the residue mode:
-   ```yaml
-          COUNT_AFTER=$(scripts/startup_failure_patrol.sh stuck-queued-residue-count)
-   ```
-   with the `COUNT_AFTER=${COUNT_AFTER#run_count=}` capture line
-   below it unchanged. Until that line lands, the canary keeps
-   redding daily on the refused cohort by design - the alarm
-   contract is unchanged and correct; what the count-mode
-   re-measure cannot do is give that alarm an end state, which is
-   exactly what the residue mode exists for.
+   The canary's stuck step re-measures with the residue mode
+   (issue #1614, the workflow half of #1599's script landing:
+   alert-canary.yml's `COUNT_AFTER` line invokes
+   `stuck-queued-residue-count`, with the
+   `COUNT_AFTER=${COUNT_AFTER#run_count=}` capture line below it
+   unchanged), so the refused cohort no longer reds the canary
+   daily by design - the alarm contract is unchanged and correct
+   for anything genuinely actionable; the end state the count-mode
+   re-measure could never reach is exactly what the residue mode
+   exists for.
 13. **The alert canary's own run leaves no structured outcome record**
    (the homebrew-tap #978 / console-kb #4183 class, this
    repository's instance): one canary run measures four
