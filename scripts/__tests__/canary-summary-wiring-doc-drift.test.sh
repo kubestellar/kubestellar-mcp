@@ -210,11 +210,12 @@ fi
 # so the by-hand command and the workflow-half spec cannot silently
 # lose a window. Each leg env the mode validates
 # (PATROL_LIVENESS, STUCK_STATUS, STUCK_RUN_COUNT, NOTIFY_STATUS,
-# NOTIFY_RUN_COUNT, CANARY_ACTION) must appear in the item 13
+# NOTIFY_RUN_COUNT, CANARY_ACTION, STUCK_ACTION, UNVALIDATED_ACTION)
+# must appear in the item 13
 # paragraph (the by-hand command binds them; the YAML block binds
 # them again). A dropped name means a future wiring PR learns the
 # binding set from a paragraph that lost one.
-for leg in PATROL_LIVENESS AUDIT_LIVENESS STUCK_STATUS STUCK_RUN_COUNT NOTIFY_STATUS NOTIFY_RUN_COUNT CANARY_ACTION; do
+for leg in PATROL_LIVENESS AUDIT_LIVENESS STUCK_STATUS STUCK_RUN_COUNT NOTIFY_STATUS NOTIFY_RUN_COUNT CANARY_ACTION STUCK_ACTION UNVALIDATED_ACTION; do
   if grep -qF "$leg" <<< "$ITEM13_JOINED"; then
     pass "item 13 names the $leg binding"
   else
@@ -222,6 +223,58 @@ for leg in PATROL_LIVENESS AUDIT_LIVENESS STUCK_STATUS STUCK_RUN_COUNT NOTIFY_ST
       "the mode validates and reads this leg; the by-hand command and the workflow-half spec in item 13 must keep naming it so a wiring PR binds every window"
   fi
 done
+
+# Case 5b: the action legs' wiring state is pinned in both
+# directions (mcp #1595, the console #25766 / docs #7932 sibling
+# class). The script half reads STUCK_ACTION/UNVALIDATED_ACTION;
+# the workflow half (the canary's Write canary outcome record step
+# binding STUCK_ACTION from the stuck step's outputs) is the
+# wired/unwired axis. The same both-directions contract as case 1:
+# the canary carrying the binding while item 13 still says no
+# action leg is bound tells a responder a leg is measured when it
+# reads unknown, and the runbook flipping its caveat before the
+# binding lands documents coverage that does not exist. The
+# detection anchor is the executed STUCK_ACTION binding on the
+# summary step's env (a `steps.stuck.outputs.stuck_action` read on
+# a non-comment line), not a comment-only mention - the same
+# invocation-over-name rule case 1 uses.
+CANARY_ACTION_WIRED="$(printf '%s' "$CANARY_NONCOMMENT" | grep -c 'steps\.stuck\.outputs\.stuck_action' || true)"
+ITEM13_ACTION_UNWIRED_CAVEAT="$(printf '%s' "$ITEM13_JOINED" | grep -cF 'The workflow half is not yet wired' || true)"
+ITEM13_ACTION_WIRED_CAVEAT="$(printf '%s' "$ITEM13_JOINED" | grep -cF 'binds the stuck arm' || true)"
+if [ "$CANARY_ACTION_WIRED" -gt 0 ] && [ "$ITEM13_ACTION_WIRED_CAVEAT" -gt 0 ]; then
+  pass "canary binds stuck_action and item 13 names the wired binding (states agree: wired)"
+elif [ "$CANARY_ACTION_WIRED" -eq 0 ] && [ "$ITEM13_ACTION_UNWIRED_CAVEAT" -gt 0 ]; then
+  pass "canary binds no stuck_action and item 13 carries the unwired caveat (states agree: unwired, kubestellar-mcp#1595 open workflow half)"
+elif [ "$CANARY_ACTION_WIRED" -eq 0 ] && [ "$ITEM13_ACTION_WIRED_CAVEAT" -gt 0 ]; then
+  fail "item 13 names a wired action-leg binding but the canary binds none" \
+    "the runbook documents a measurement the record does not carry; land the STUCK_ACTION binding on the Write canary outcome record step (item 13 carries the exact additions) or restore the unwired caveat, in the same PR as this expectation"
+elif [ "$CANARY_ACTION_WIRED" -gt 0 ] && [ "$ITEM13_ACTION_UNWIRED_CAVEAT" -gt 0 ]; then
+  fail "the canary binds stuck_action but item 13 still says no action leg is bound" \
+    "flip the item 13 action-leg caveat to the wired wording in the same PR that lands the binding, so the runbook stops reading both legs as unknown on every live record"
+else
+  fail "item 13 carries neither action-leg caveat form" \
+    "the paragraph no longer records the action legs' wiring state; restore one of the two caveat forms in the same PR as this expectation"
+fi
+
+# Case 5c: the unwired caveat cites the live tracker (#1595) while
+# it stands, the same rule case 4 holds for #1572's unwired half -
+# the citation is what makes the gap actionable, and it retires
+# with the caveat it rides when the binding lands.
+if [ "$CANARY_ACTION_WIRED" -eq 0 ]; then
+  if grep -qF 'issues/1595' <<< "$ITEM13_JOINED" || grep -qF '#1595' <<< "$ITEM13_JOINED"; then
+    pass "the item 13 action-leg caveat cites the live tracker #1595 for the unwired half"
+  else
+    fail "item 13 no longer cites #1595 as the live tracker for the unwired action-leg half" \
+      "repoint the caveat at the live tracker (or flip it with the binding, which retires the citation) in the same PR"
+  fi
+else
+  if grep -qF 'issues/1595' <<< "$ITEM13_JOINED" || grep -qF '#1595' <<< "$ITEM13_JOINED"; then
+    fail "item 13 still cites the action-leg tracker #1595 after the binding landed" \
+      "retire the citation with the caveat flip in the same PR that lands the binding, so the wired state does not point at a closed gap"
+  else
+    pass "the action-leg citation retired with the caveat when the binding landed"
+  fi
+fi
 
 # Case 6: the absent-measurement polarity stays stated in the
 # runbook, not only in the script. The sentence is what tells a

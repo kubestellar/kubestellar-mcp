@@ -385,6 +385,28 @@
 #                       step's alarm branch, not only the notify leg's
 #                       - "skipped" when a later step was skipped
 #                       after a query error); defaults to "unknown"
+#   STUCK_ACTION       - canary-summary only: what the stuck step's
+#                       arm did about its window ("none" a measured
+#                       clean window that filed nothing, "issue"/
+#                       "comment" the alarm branch's filing,
+#                       "cancel_clean" the self-heal sweep's cleared
+#                       exit - detected, swept, re-measured zero,
+#                       exited green); vocabulary none|issue|comment|
+#                       cancel_clean|unknown, default "unknown" -
+#                       never "none" (an unbound leg is unmeasured,
+#                       not clean). Cross-checked against STUCK_STATUS
+#                       (clean requires none or cancel_clean, stuck
+#                       requires a filing or sweeping action - never
+#                       none - and query_error requires the literal
+#                       "unknown"), the same pair rule the counts
+#                       carry.
+#   UNVALIDATED_ACTION - canary-summary only: what the unvalidated
+#                       arm did about its window ("none"/"issue"/
+#                       "comment" as above; the unvalidated class has
+#                       no sweep - the PR already merged, the runs
+#                       cannot start now, so no "cancel_clean");
+#                       vocabulary none|issue|comment|unknown,
+#                       default "unknown" - never "none".
 #
 # list-runs exit status: 0 on a successful query whether or not any runs
 # were found (an empty window is a clean window, not a failure), 1 on a
@@ -474,6 +496,23 @@ require() {
 # cross-pinned by the test suite).
 BURST_TRACKER_TITLE="Workflow failure: pull_request_target startup_failure burst"
 CLEAN_WINDOW_HEADING="## Clean window: pull_request_target startup_failure burst"
+
+# The canary-summary record's action-leg vocabularies (the mcp #1595
+# class, the same shape the patrol-summary mode's PATROL_ACTION
+# derivation carries): the record must name what each alarm arm DID,
+# not only what it measured. STUCK_ACTION keys on the stuck step's
+# outcome; `none` is a MEASURED clean window (the step ran, found
+# zero, filed nothing), `issue`/`comment` are the alarm branch's
+# filings, `cancel_clean` is the self-heal sweep's cleared exit (the
+# step detected, swept, re-measured zero and exited green - a
+# measured action, not an absent one), and `unknown` is the unbound
+# default. `cancel_clean` is stuck-only: the unvalidated class has no
+# sweep (the PR already merged, the runs cannot start now). The
+# polarity rule every leg carries applies: `none` is never the
+# absent-binding default - an unbound leg reads `unknown`, so a
+# dropped binding surfaces as unmeasured, not as an all-clear.
+STUCK_ACTION_VOCABULARY="none|issue|comment|cancel_clean|unknown"
+UNVALIDATED_ACTION_VOCABULARY="none|issue|comment|unknown"
 
 # The burst class the patrol scopes to (the cutoff's event).
 PATROL_EVENT="pull_request_target"
@@ -915,6 +954,8 @@ EOF2
     canary_stuck_run_count="${STUCK_RUN_COUNT:-unknown}"
     canary_notify_status="${NOTIFY_STATUS:-unknown}"
     canary_notify_run_count="${NOTIFY_RUN_COUNT:-unknown}"
+    canary_stuck_action="${STUCK_ACTION:-unknown}"
+    canary_unvalidated_action="${UNVALIDATED_ACTION:-unknown}"
     # Fail-fast vocabulary validation, before any emission: a
     # mis-bound value must not print a record that reads as a run
     # that happened. Each leg's vocabulary is the union of its
@@ -958,6 +999,68 @@ EOF2
         exit 1
         ;;
     esac
+    # The stuck arm's action leg (mcp #1595, the console #25766 / docs
+    # #7932 sibling class): the record names what the arm DID, not
+    # only what it measured. `none` is a measured clean window, never
+    # the unbound default - the absent-binding polarity every leg
+    # carries, so a dropped binding surfaces as unknown. The
+    # vocabulary is the shared STUCK_ACTION_VOCABULARY constant above
+    # (one shared constant, cross-pinned by the test suite, the same
+    # rule BURST_TRACKER_TITLE follows): the arm's four measured
+    # actions plus unknown. The case spelling mirrors the constant's
+    # members exactly.
+    case "$canary_stuck_action" in
+      unknown|none|issue|comment|cancel_clean) ;;
+      *)
+        echo "startup_failure_patrol.sh: canary-summary: STUCK_ACTION must be one of ${STUCK_ACTION_VOCABULARY} (got '${canary_stuck_action}')" >&2
+        exit 1
+        ;;
+    esac
+    # The unvalidated arm's action leg: the same shape without
+    # cancel_clean (the unvalidated class has no sweep - the PR
+    # already merged, the runs cannot start now, so there is no
+    # cleared-exit action the arm could take).
+    case "$canary_unvalidated_action" in
+      unknown|none|issue|comment) ;;
+      *)
+        echo "startup_failure_patrol.sh: canary-summary: UNVALIDATED_ACTION must be one of ${UNVALIDATED_ACTION_VOCABULARY} (got '${canary_unvalidated_action}')" >&2
+        exit 1
+        ;;
+    esac
+    # The status/action pair coherence (the #1595 half's own guard,
+    # the same broken-hand-off class the status/count cross-checks
+    # below reject): a measured stuck_status pins what its arm's
+    # action leg may say, because the workflow writes stuck_action on
+    # the exit path its measurement selected - a clean window only
+    # reaches the arm that filed nothing (none) or the sweep that
+    # cleared it (cancel_clean), and a stuck window always reaches a
+    # filing or sweeping arm (never none: the arm that measured a
+    # stuck window and did nothing about it is the invisible-action
+    # shape this record exists to prevent). An unknown status keeps
+    # any action (the unbound-measurement case the fallback arms
+    # deliver), the same one-sided rule the count checks carry.
+    if [ "$canary_stuck_status" = "clean" ]; then
+      case "$canary_stuck_action" in
+        unknown|none|cancel_clean) ;;
+        *)
+          echo "startup_failure_patrol.sh: canary-summary: a clean STUCK_STATUS requires STUCK_ACTION none or cancel_clean (got '${canary_stuck_action}')" >&2
+          exit 1
+          ;;
+      esac
+    fi
+    if [ "$canary_stuck_status" = "stuck" ]; then
+      case "$canary_stuck_action" in
+        unknown|issue|comment|cancel_clean) ;;
+        *)
+          echo "startup_failure_patrol.sh: canary-summary: a stuck STUCK_STATUS requires a filing or sweeping STUCK_ACTION, not none (got '${canary_stuck_action}')" >&2
+          exit 1
+          ;;
+      esac
+    fi
+    if [ "$canary_stuck_status" = "query_error" ] && [ "$canary_stuck_action" != "unknown" ]; then
+      echo "startup_failure_patrol.sh: canary-summary: a query_error STUCK_STATUS requires the STUCK_ACTION literal unknown (got '${canary_stuck_action}')" >&2
+      exit 1
+    fi
     # The status/count cross-checks, the same shape the sibling legs
     # carry: a bound verdict implies its count, so a binding pair
     # that disagrees is a broken hand-off, rejected before emission.
@@ -1002,17 +1105,20 @@ EOF2
     # run_count and notify_run_count keep the string type (the
     # patrol-summary RUN_COUNT rule) so "unknown" cannot be read as a
     # clean zero; stuck_run_count carries the same rule for the same
-    # reason.
-    printf 'CANARY_SUMMARY: {"patrol_liveness":"%s","audit_liveness":"%s","stuck_status":"%s","stuck_run_count":"%s","notify_status":"%s","notify_run_count":"%s","action":"%s"}\n' \
+    # reason. The two action legs (mcp #1595) are additive fields
+    # after notify_run_count, before the run-wide action - the same
+    # additive-not-rename shape every prior record extension took, so
+    # an existing grep over the record's earlier keys cannot break.
+    printf 'CANARY_SUMMARY: {"patrol_liveness":"%s","audit_liveness":"%s","stuck_status":"%s","stuck_run_count":"%s","notify_status":"%s","notify_run_count":"%s","stuck_action":"%s","unvalidated_action":"%s","action":"%s"}\n' \
       "$canary_patrol_liveness" "$canary_audit_liveness" "$canary_stuck_status" "$canary_stuck_run_count" \
-      "$canary_notify_status" "$canary_notify_run_count" "${CANARY_ACTION:-unknown}"
+      "$canary_notify_status" "$canary_notify_run_count" "$canary_stuck_action" "$canary_unvalidated_action" "${CANARY_ACTION:-unknown}"
     if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
       printf '### Canary summary\n\n' >> "$GITHUB_STEP_SUMMARY"
-      printf '| patrol_liveness | audit_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | action |\n' >> "$GITHUB_STEP_SUMMARY"
-      printf '|-----------------|----------------|--------------|-----------------|---------------|------------------|--------|\n' >> "$GITHUB_STEP_SUMMARY"
-      printf '| %s | %s | %s | %s | %s | %s | %s |\n' \
+      printf '| patrol_liveness | audit_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | stuck_action | unvalidated_action | action |\n' >> "$GITHUB_STEP_SUMMARY"
+      printf '|-----------------|----------------|--------------|-----------------|---------------|------------------|--------------|--------------------|--------|\n' >> "$GITHUB_STEP_SUMMARY"
+      printf '| %s | %s | %s | %s | %s | %s | %s | %s | %s |\n' \
         "$canary_patrol_liveness" "$canary_audit_liveness" "$canary_stuck_status" "$canary_stuck_run_count" \
-        "$canary_notify_status" "$canary_notify_run_count" "${CANARY_ACTION:-unknown}" \
+        "$canary_notify_status" "$canary_notify_run_count" "$canary_stuck_action" "$canary_unvalidated_action" "${CANARY_ACTION:-unknown}" \
         >> "$GITHUB_STEP_SUMMARY"
     fi
     # A dead query on any leg must not read as a passing canary: the

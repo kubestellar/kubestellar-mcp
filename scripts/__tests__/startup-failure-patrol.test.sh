@@ -2315,13 +2315,13 @@ assert_contains "stuck-queued-cancel threshold override reaches the query" \
 # (#1572, the tap #978 / kb #4183 class, this repository's instance.)
 output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
   PATROL_LIVENESS=success AUDIT_LIVENESS=success \
-  STUCK_STATUS=clean STUCK_RUN_COUNT=0 \
+  STUCK_STATUS=clean STUCK_RUN_COUNT=0 STUCK_ACTION=none \
   NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
   "$SCRIPT" canary-summary 2>&1)
 code=$?
 assert_exit_code "canary-summary clean exit" 0 "$code"
 assert_contains "canary-summary clean line" "$output" \
-  'CANARY_SUMMARY: {"patrol_liveness":"success","audit_liveness":"success","stuck_status":"clean","stuck_run_count":"0","notify_status":"pass","notify_run_count":"7","action":"none"}'
+  'CANARY_SUMMARY: {"patrol_liveness":"success","audit_liveness":"success","stuck_status":"clean","stuck_run_count":"0","notify_status":"pass","notify_run_count":"7","stuck_action":"none","unvalidated_action":"unknown","action":"none"}'
 line_count="$(printf '%s\n' "$output" | grep -c . || true)"
 if [ "$line_count" -eq 1 ]; then
   pass "canary-summary clean single line"
@@ -2558,11 +2558,170 @@ assert_exit_code "canary-summary notify-queryerror-unknown exit" 1 "$code"
 assert_contains "canary-summary notify-queryerror-unknown message" "$output" \
   "a query_error NOTIFY_STATUS requires the NOTIFY_RUN_COUNT literal unknown"
 
+# --- 62b. the stuck arm's action leg carries what the arm did ---
+# (mcp #1583, the console #25766 / docs #7932 sibling class, this
+# repository's instance): the record must name what each alarm arm
+# DID, not only what it measured - a run whose stuck step commented
+# on a tracker records issue/comment, a self-healed sweep records
+# cancel_clean, and an unbound leg records unknown, never none. The
+# emission is additive (new fields after notify_run_count, before
+# the run-wide action), so an existing grep over the earlier keys
+# cannot break.
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=success AUDIT_LIVENESS=success \
+  STUCK_STATUS=stuck STUCK_RUN_COUNT=1 \
+  STUCK_ACTION=comment UNVALIDATED_ACTION=none \
+  NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=issue \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary stuck-action comment exit" 0 "$code"
+assert_contains "canary-summary stuck-action comment line" "$output" \
+  'CANARY_SUMMARY: {"patrol_liveness":"success","audit_liveness":"success","stuck_status":"stuck","stuck_run_count":"1","notify_status":"pass","notify_run_count":"7","stuck_action":"comment","unvalidated_action":"none","action":"issue"}'
+
+# The self-heal sweep's cleared exit (the #1578 arm once it lands):
+# detected, swept, re-measured zero, exited green - a MEASURED
+# action, so cancel_clean, not none. This is the reading the
+# reviewer's info-level note on PR #1591 asked the record to carry:
+# a green run that resolved a stuck window must not read as a run
+# that did nothing.
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=success AUDIT_LIVENESS=success \
+  STUCK_STATUS=stuck STUCK_RUN_COUNT=1 \
+  STUCK_ACTION=cancel_clean \
+  NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary cancel_clean exit" 0 "$code"
+assert_contains "canary-summary cancel_clean carried" "$output" \
+  '"stuck_action":"cancel_clean"'
+
+# The unbound polarity, both new legs: a dropped binding surfaces as
+# the literal unknown, never as none (a measured clean window) - the
+# same rule every leg's absent-measurement default carries.
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary unbound action legs exit" 0 "$code"
+assert_contains "canary-summary unbound stuck action" "$output" \
+  '"stuck_action":"unknown"'
+assert_contains "canary-summary unbound unvalidated action" "$output" \
+  '"unvalidated_action":"unknown"'
+assert_not_contains "canary-summary unbound stuck action never none" "$output" \
+  '"stuck_action":"none"'
+assert_not_contains "canary-summary unbound unvalidated action never none" "$output" \
+  '"unvalidated_action":"none"'
+
+# --- 62c. the action legs' vocabularies are closed sets ---
+# The same fail-fast contract the status legs carry: an
+# out-of-vocabulary binding exits 1 BEFORE any emission, because a
+# partial record is worse than none. cancel_clean is stuck-only (the
+# unvalidated class has no sweep), and both messages name the shared
+# vocabulary constant.
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  STUCK_ACTION=bogus \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary bad stuck-action vocab exit" 1 "$code"
+assert_contains "canary-summary bad stuck-action vocab message" "$output" \
+  "STUCK_ACTION must be one of none|issue|comment|cancel_clean|unknown"
+assert_not_contains "canary-summary bad stuck-action vocab emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  UNVALIDATED_ACTION=cancel_clean \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary cancel_clean is stuck-only exit" 1 "$code"
+assert_contains "canary-summary cancel_clean is stuck-only message" "$output" \
+  "UNVALIDATED_ACTION must be one of none|issue|comment|unknown"
+assert_not_contains "canary-summary cancel_clean is stuck-only emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  UNVALIDATED_ACTION=bogus \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary bad unvalidated-action vocab exit" 1 "$code"
+assert_contains "canary-summary bad unvalidated-action vocab message" "$output" \
+  "UNVALIDATED_ACTION must be one of none|issue|comment|unknown"
+assert_not_contains "canary-summary bad unvalidated-action vocab emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+# --- 62d. the status/action pair coherence (the #1595 half's own
+# broken-hand-off guard, the same class the status/count
+# cross-checks reject): a measured stuck_status pins what its arm's
+# action leg may say, because the workflow writes stuck_action on
+# the exit path its measurement selected. A clean window only
+# reaches the arm that filed nothing (none) or the sweep that
+# cleared it (cancel_clean); a stuck window always reaches a filing
+# or sweeping arm (never none - a stuck window with no action is
+# the invisible-action shape the record exists to prevent); a
+# dead query cannot have filed anything (unknown). An unknown
+# status keeps any action, the same one-sided rule the count
+# checks carry for counts.
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=success AUDIT_LIVENESS=success \
+  STUCK_STATUS=clean STUCK_RUN_COUNT=0 STUCK_ACTION=comment \
+  NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary clean-with-comment action exit" 1 "$code"
+assert_contains "canary-summary clean-with-comment action message" "$output" \
+  "a clean STUCK_STATUS requires STUCK_ACTION none or cancel_clean (got 'comment')"
+assert_not_contains "canary-summary clean-with-comment action emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=success AUDIT_LIVENESS=success \
+  STUCK_STATUS=stuck STUCK_RUN_COUNT=1 STUCK_ACTION=none \
+  NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=issue \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary stuck-with-none action exit" 1 "$code"
+assert_contains "canary-summary stuck-with-none action message" "$output" \
+  "a stuck STUCK_STATUS requires a filing or sweeping STUCK_ACTION, not none (got 'none')"
+assert_not_contains "canary-summary stuck-with-none action emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=success AUDIT_LIVENESS=success \
+  STUCK_STATUS=query_error STUCK_RUN_COUNT=unknown STUCK_ACTION=comment \
+  NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary query-error-with-comment action exit" 1 "$code"
+assert_contains "canary-summary query-error-with-comment action message" "$output" \
+  "a query_error STUCK_STATUS requires the STUCK_ACTION literal unknown (got 'comment')"
+
+# The coherent pairs stay green: the clean/none, clean/cancel_clean,
+# stuck/comment and stuck/issue shapes the workflow's exit paths
+# produce, and the unknown-status keeps any action (the unbound
+# measurement - the `|| 'unknown'` fallback arms deliver it).
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=success AUDIT_LIVENESS=success \
+  STUCK_STATUS=clean STUCK_RUN_COUNT=0 STUCK_ACTION=cancel_clean \
+  NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary clean-with-cancel_clean exit" 0 "$code"
+assert_contains "canary-summary clean-with-cancel_clean carried" "$output" \
+  '"stuck_action":"cancel_clean"'
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=success AUDIT_LIVENESS=success \
+  STUCK_STATUS=unknown STUCK_RUN_COUNT=unknown STUCK_ACTION=comment \
+  NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary unknown-status-keeps-action exit" 0 "$code"
+assert_contains "canary-summary unknown-status-keeps-action carried" "$output" \
+  '"stuck_action":"comment"'
+
 # --- 63. the GITHUB_STEP_SUMMARY table appends when set ---
 summary_file="$(mktemp)"
 output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
   PATROL_LIVENESS=success AUDIT_LIVENESS=success \
-  STUCK_STATUS=clean STUCK_RUN_COUNT=0 \
+  STUCK_STATUS=clean STUCK_RUN_COUNT=0 STUCK_ACTION=none \
   NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
   GITHUB_STEP_SUMMARY="$summary_file" \
   "$SCRIPT" canary-summary 2>&1)
@@ -2571,9 +2730,9 @@ assert_exit_code "canary-summary summary-file exit" 0 "$code"
 assert_contains "canary-summary step-summary heading" "$(cat "$summary_file")" \
   '### Canary summary'
 assert_contains "canary-summary step-summary header row" "$(cat "$summary_file")" \
-  '| patrol_liveness | audit_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | action |'
+  '| patrol_liveness | audit_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | stuck_action | unvalidated_action | action |'
 assert_contains "canary-summary step-summary value row" "$(cat "$summary_file")" \
-  '| success | success | clean | 0 | pass | 7 | none |'
+  '| success | success | clean | 0 | pass | 7 | none | unknown | none |'
 assert_not_contains "canary-summary step-summary not on stdout" "$output" \
   '### Canary summary'
 rm -f "$summary_file"
