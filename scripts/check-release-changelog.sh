@@ -63,12 +63,12 @@ fi
 # (CONTRIBUTING.md, "Nightly prereleases are never listed individually"),
 # so they are out of scope by design and the check exits 0 for them
 # rather than failing a nightly on a discipline that does not apply.
-if echo "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+-[A-Za-z0-9.]+$'; then
+if grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+-[A-Za-z0-9.]+$' <<<"$TAG"; then
   echo "check-release-changelog: TAG '${TAG}' carries a channel suffix - the curated changelog covers stable releases only, skipping" >&2
   exit 0
 fi
 
-if ! echo "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+if ! grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$TAG"; then
   echo "check-release-changelog: TAG '${TAG}' does not look like a stable version tag (expected vX.Y.Z)" >&2
   exit 2
 fi
