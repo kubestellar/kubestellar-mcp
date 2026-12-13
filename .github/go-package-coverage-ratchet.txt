@@ -19,8 +19,8 @@
 # --- Tier 1: Deploy / MCP tool surface (kubectl, helm, kustomize, gitops) ---
 pkg/deploy/mcp 98.7
 pkg/deploy/mcp/app 98.4
-pkg/deploy/mcp/deploy 96.0
-pkg/deploy/mcp/gitops 98.3
+pkg/deploy/mcp/deploy 96.1
+pkg/deploy/mcp/gitops 98.7
 pkg/deploy/mcp/helm 99.4
 pkg/deploy/mcp/kubectl 98.9
 pkg/deploy/mcp/kustomize 97.2
@@ -39,8 +39,8 @@ pkg/mcp/rpcloop 98.8
 pkg/mcp/tools/upgrades 98.4
 
 # --- Tier 1: Core packages ---
-pkg/gitops 98.7
-pkg/multicluster 97.6
+pkg/gitops 99.0
+pkg/multicluster 97.7
 pkg/cluster 100.0
 pkg/ai/claude 98.7
 
