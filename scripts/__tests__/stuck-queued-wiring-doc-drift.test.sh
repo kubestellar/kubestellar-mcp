@@ -287,6 +287,140 @@ else
   pass "the falsified permissions guess stays out of the canary's tracker body"
 fi
 
+# Case 7: the residue re-measure mode exists in the script AND the
+# runbook documents it (#1599, the console #25807 / docs #7947
+# sibling port). The count-mode re-measure re-reads the list
+# endpoint's stale status field by construction (the cancel POST is
+# asynchronous and #1599's terminal residue keeps status=queued
+# forever), so the tracker it files daily has no end state the
+# canary can reach. The mode is the fix's script half; a mode that
+# vanished or a runbook that stopped documenting it is a
+# script/runbook split in the same change.
+if grep -q 'stuck-queued-residue-count)' "$PATROL_SCRIPT"; then
+  pass "the stuck-queued-residue-count mode exists in the patrol script"
+else
+  fail "the stuck-queued-residue-count mode vanished from scripts/startup_failure_patrol.sh" \
+    "item 12's re-measure paragraph documents it as the post-sweep re-measure; a removed mode is a runbook/script split in the same change (issue #1599)"
+fi
+
+if grep -qF 'stuck-queued-residue-count' <<< "$ITEM12_JOINED" && \
+   grep -qF 'resolved residue' <<< "$ITEM12_JOINED" && \
+   grep -qF 'already_refused' <<< "$ITEM12_JOINED" && \
+   grep -qF 'jobs_waiting=' <<< "$ITEM12_JOINED"; then
+  pass "item 12 records the residue re-measure mode, its resolved-residue vocabulary and its jobs-remaining arm"
+else
+  fail "item 12 records the residue re-measure mode, its resolved-residue vocabulary and its jobs-remaining arm" \
+    "without the residue-mode paragraph (resolved residue, already_refused, jobs_waiting), a responder reading item 12 re-runs the count-mode re-measure that re-reads the pre-transition state and re-files the contradictory tracker daily (issue #1599)"
+fi
+
+# Case 8: the residue re-measure's workflow-half wiring state is
+# recorded in BOTH directions, the same shape case 1 holds the
+# count mode's wiring to. While the canary's stuck step still
+# re-measures with stuck-queued-count, item 12 must SAY so and carry
+# the applying lane's one-line replacement; the moment the step
+# invokes the residue mode, the caveat must flip in the same PR.
+# A runbook that flips its caveat before the step lands documents
+# coverage that does not exist (the #1557 lineage case 1 names); a
+# runbook that keeps the caveat after the step lands points a
+# responder at a gap that is closed.
+CANARY_RESIDUE_INVOKE="$(grep -c 'startup_failure_patrol\.sh stuck-queued-residue-count' "$CANARY" || true)"
+if [ "$CANARY_RESIDUE_INVOKE" -gt 0 ]; then
+  if grep -qF 'still re-measures with' <<< "$ITEM12_JOINED" || \
+     grep -qF 'COUNT_AFTER=$(scripts/startup_failure_patrol.sh stuck-queued-count)' <<< "$ITEM12_JOINED"; then
+    fail "the canary invokes the residue mode but item 12 still says the count mode runs the re-measure" \
+      "flip item 12's residue caveat to name the wired step in the same PR that lands the COUNT_AFTER switch, so the runbook stops describing a re-measure the canary no longer takes (issue #1599)"
+  else
+    pass "the canary invokes the residue mode and item 12 does not claim the count mode still runs the re-measure"
+  fi
+else
+  if grep -qF 'still re-measures with' <<< "$ITEM12_JOINED" && \
+     grep -qF 'COUNT_AFTER=$(scripts/startup_failure_patrol.sh stuck-queued-residue-count)' <<< "$ITEM12_JOINED"; then
+    pass "item 12 carries the unwired residue caveat with the applying lane's one-line replacement (states agree: unwired)"
+  else
+    fail "item 12 no longer records the residue re-measure's wiring state" \
+      "the paragraph must say the canary still re-measures with stuck-queued-count and carry the COUNT_AFTER one-line replacement until a lane lands the switch, then flip with it in the same PR (issue #1599)"
+  fi
+fi
+
+# Case 9: the sweep and the re-measure share ONE 409/404/other
+# classification (the shared classify_cancel_status helper), so the
+# two modes cannot disagree about what a cancel answer means - the
+# anchored-rails rule (only an `HTTP 409` status line classifies as
+# a refusal, only `HTTP 404` as gone; the unanchored /409|Conflict|
+# already/ shape counted a live 500 whose hint mentioned Conflict as
+# a refusal, the console #25788 optional step 4). Both modes must
+# route through the helper; a mode restating the rails inline can
+# drift from the other.
+classify_uses="$(grep -c 'classify_cancel_status' "$PATROL_SCRIPT" || true)"
+if [ "$classify_uses" -ge 3 ]; then
+  pass "the sweep and the residue re-measure classify cancel answers through one shared helper"
+else
+  fail "the shared cancel-status classification lost a caller" \
+    "the cancel mode and the residue mode must both classify through classify_cancel_status; a restated copy can drift and let the sweep refuse a run the re-measure reads as actionable (issue #1599)"
+fi
+
+if grep -qE '\*"(409|Conflict|already)"\*|\*"409"\*\|\*"Conflict"' "$PATROL_SCRIPT"; then
+  fail "the unanchored cancel status rails are back in the patrol script" \
+    "an unanchored /409|Conflict|already/ case pattern counts a live 500 whose hint mentions Conflict as a refusal; only the anchored HTTP status line classifies (the classify_cancel_status helper, issue #1599)"
+else
+  pass "the anchored cancel status rails stay anchored in the patrol script"
+fi
+
+# Case 10: the cancel loop's own summary comment reads the 409 the
+# way the rails below it classify (#1599). The #1605 correction
+# fixed the loop's arms, the runbook and the canary's tracker body
+# but left the three-line comment ABOVE the zero-jobs guard saying
+# "A 409/404 answer is already-done (the idempotence rail above)"
+# - the exact falsified reading the arms had just stopped
+# implementing, one screen above the classify_cancel_status helper
+# and the #1599 refusal comment inside the loop. A maintainer
+# editing the loop reads that comment first; re-teaching the
+# falsified reading in the summary invites a future edit to fold
+# refusals back into cancelled_count. Pinned in both directions:
+# the falsified sentence must stay out of the script, and the
+# corrected summary (404 alone is already-done; a 409 is terminal
+# residue on its own refused_count leg) must stay in.
+if grep -qF 'A 409/404 answer is already-done' "$PATROL_SCRIPT"; then
+  fail "the cancel loop's summary comment still reads a 409 as already-done" \
+    "the arms below it classify a 409 through classify_cancel_status as a refusal on the refused_count leg (issue #1599); the summary comment re-teaching 'A 409/404 answer is already-done' invites a future edit to fold refusals back into cancelled_count"
+else
+  pass "the cancel loop's summary comment no longer reads a 409 as already-done"
+fi
+
+if grep -qF 'Only a 404 answer is already-done' "$PATROL_SCRIPT" && \
+   grep -qF 'terminal residue, counted on its own' "$PATROL_SCRIPT"; then
+  pass "the cancel loop's summary comment carries the 404-done / 409-refused split"
+else
+  fail "the cancel loop's summary comment lost the 404-done / 409-refused split" \
+    "the summary above the zero-jobs guard must keep naming what the arms below do: only 404 is already-done, a 409 is terminal residue on its own refused_count leg (issue #1599)"
+fi
+
+# Case 11 (issue #1611, the workflow half): the canary's OWN
+# self-heal comment block - the summary above the CANCEL_OUT
+# invocation - carried the same falsified idempotence sentence the
+# script half of this issue removed ("Idempotent per run (409/404
+# count as done)"), ten lines above the refusal-leg comment #1605
+# landed. Pinned in both directions, the same shape case 10 uses:
+# the falsified sentence must stay out of the canary, and the
+# corrected split (only a 404 is the already-done rail; a 409 is
+# terminal residue on the refused_count leg) must stay in.
+if grep -qF 'Idempotent per run (409/404' "$CANARY" || \
+   grep -qF '409/404 count as' "$CANARY"; then
+  fail "the canary's self-heal comment block still reads a 409 as already-done" \
+    "the block above the CANCEL_OUT invocation re-teaches the reading the arms below it stopped implementing (issue #1611); only a 404 answer counts as done, a 409 is terminal residue counted on the refused_count leg"
+else
+  pass "the canary's self-heal comment block no longer reads a 409 as already-done"
+fi
+
+if grep -qF 'only a 404 answer counts as done' "$CANARY" && \
+   grep -qF 'terminal residue counted on the' "$CANARY" && \
+   grep -qF 'refused_count leg below (#1599)' "$CANARY"; then
+  pass "the canary's self-heal comment block carries the 404-done / 409-refused split"
+else
+  fail "the canary's self-heal comment block lost the 404-done / 409-refused split" \
+    "the summary above the CANCEL_OUT invocation must keep naming what the arms below do: only a 404 answer counts as done, a 409 is terminal residue counted on the refused_count leg below (#1599) (issue #1611)"
+fi
+
 echo ""
 if [ "$TESTS_FAILED" -ne 0 ]; then
   echo "✗ $TESTS_FAILED of $TESTS_RUN drift checks failed"
