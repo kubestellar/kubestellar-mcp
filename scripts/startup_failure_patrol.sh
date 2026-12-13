@@ -128,8 +128,10 @@
 #     server-side created=*..<before> window stuck-queued-count reads
 #     (so the detector and the remedy can never disagree about which
 #     runs are stuck) and cancels each through the Actions cancel
-#     endpoint, printing one `cancelled=<run-id>` line per run and a
-#     final `cancelled_count=<N>` line. Only a run with zero jobs is
+#     endpoint, printing one `cancelled=<run-id>` line per accepted
+#     cancel, one `refused=<run-id>` line per 409 refusal, and a
+#     final `cancelled_count=<N>` plus `refused_count=<M>` pair. Only
+#     a run with zero jobs is
 #     cancelled (#1598, the console #25788/#25790 port): the zero-jobs
 #     predicate is the class signature the runbook documents, verified
 #     through `actions/runs/<id>/jobs` before each cancel POST, and a
@@ -141,12 +143,16 @@
 #     repository's own GITHUB_TOKEN in the scheduled canary job
 #     carries actions:write - the automation that detects the zombie
 #     is the one identity that can also clear it, which is what the
-#     owner's approved direction on #1578 asked for. Idempotent: a
-#     run already cancelled (409) or gone (404) counts as done, so a
-#     re-run after a partial sweep converges instead of re-reding.
+#     owner's approved direction on #1578 asked for. Idempotent on a
+#     gone run (404 counts as done); a 409 is a refusal the server
+#     still lists queued (#1599, the console #25804 sibling: the
+#     2026-12-13 first record-bearing sweep answered 409 on its one
+#     zombie nobody else could have cancelled), counted on its own
+#     refused_count leg, never as cancelled.
 #     Exit contract: 0 on a clean sweep whether or not anything was
 #     cancelled (a non-zero cancelled_count is the self-heal working,
-#     not a failure), 1 on a failed list query (a dead query must
+#     a non-zero refused_count is terminal residue the endpoint
+#     cannot move - neither is a mode failure), 1 on a failed list query (a dead query must
 #     never read as a clean queue), a non-numeric
 #     STUCK_THRESHOLD_HOURS or STUCK_CANCEL_MAX_PAGES, any cancel
 #     that failed outright, or any jobs pre-check that failed or
@@ -1348,11 +1354,11 @@ EOF2
     #     query is a failure (the run is not cancelled, the sweep
     #     reds), never a skip - the same polarity a failed cancel
     #     carries;
-    #   - the mode is idempotent: a run already cancelled (or gone)
-    #     answers 409/404, which the mode treats as already-done
-    #     (counted under cancelled_count, a warning on stderr), not
-    #     a failure - a re-run after a partial sweep must converge,
-    #     not re-red.
+    #   - the mode is idempotent on a GONE run (404 counts as done,
+    #     under cancelled_count), and a 409 is a refusal counted on
+    #     its own refused_count leg (#1599): terminal residue the
+    #     endpoint cannot move, never read as cancelled - the alarm
+    #     branch is the caller's re-measure;
     require REPOSITORY
     stuck_threshold_hours="${STUCK_THRESHOLD_HOURS:-6}"
     case "$stuck_threshold_hours" in
@@ -1424,7 +1430,19 @@ EOF2
     # is not cancelled, and the sweep reds after it finishes - the
     # same polarity a failed cancel carries. The canary job's
     # actions:write subsumes the jobs read, so no new permission.
+    # A 409 is NOT "already cancelled" (#1599, the console #25804
+    # sibling): this repository's first record-bearing sweep
+    # (2026-12-13 canary run 49085096806) answered 409 on its one
+    # zombie minutes after the sweep's own first-ever cancel attempt
+    # (no other identity could have cancelled it: agent tokens are
+    # 403 on the endpoint, and no earlier canary run carried the
+    # sweep), and the run still read queued with unchanged
+    # updated_at afterwards. A 409 on a run the server still lists
+    # queued is terminal residue the endpoint cannot move, counted
+    # on its own refused_count leg so it can never read as
+    # cancelled; the re-measure that follows is the caller's alarm.
     cancelled_count=0
+    refused_count=0
     failed_count=0
     while IFS= read -r cancel_run_id; do
       [ -z "$cancel_run_id" ] && continue
@@ -1456,9 +1474,9 @@ EOF2
         cancel_err="$(cat "$gh_stderr")"
         case "$cancel_err" in
           *"409"*|*"Conflict"*|*"already"*)
-            cancelled_count=$((cancelled_count + 1))
-            printf 'cancelled=%s\n' "$cancel_run_id"
-            echo "startup_failure_patrol.sh: stuck-queued-cancel: run ${cancel_run_id} already cancelled (409), counted as done" >&2
+            refused_count=$((refused_count + 1))
+            printf 'refused=%s\n' "$cancel_run_id"
+            echo "startup_failure_patrol.sh: stuck-queued-cancel: run ${cancel_run_id} cancel refused (409), server still lists it queued" >&2
             ;;
           *"404"*|*"Not Found"*)
             cancelled_count=$((cancelled_count + 1))
@@ -1473,6 +1491,7 @@ EOF2
       fi
     done <<< "$cancel_ids"
     printf 'cancelled_count=%s\n' "$cancelled_count"
+    printf 'refused_count=%s\n' "$refused_count"
     if [ "$failed_count" -gt 0 ]; then
       echo "startup_failure_patrol.sh: stuck-queued-cancel: ${failed_count} cancel(s) failed for repo=${REPOSITORY} window=*..${cancel_before}" >&2
       exit 1

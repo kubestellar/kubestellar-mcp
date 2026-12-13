@@ -215,6 +215,45 @@ else
   fi
 fi
 
+# Case 5: the sweep's 409 semantics stays corrected (#1599, the
+# console #25804 sibling). The first record-bearing sweep (2026-12-13
+# canary run 49085096806) answered 409 on its one zombie nobody else
+# could have cancelled, and the run stayed queued: a 409 on a run the
+# server still lists queued is terminal residue the endpoint cannot
+# move, not a convergent re-run. The runbook's sweep paragraph and the
+# mode's output vocabulary are pinned in BOTH directions: the
+# falsified "409/404 answer counts as done" wording must stay out of
+# the runbook, and the refusal reading (terminal residue, the
+# refused_count leg, the manual-fallback limit) must stay in - a
+# responder reading only item 12 needs to know the manual cancel
+# returns the same 409 for refused residue.
+if grep -qF 'a 409/404 answer counts as done' "$RUNBOOK"; then
+  fail "item 12 no longer reads a 409 as already-done" \
+    "the first record-bearing sweep (2026-12-13 run 49085096806, issue #1599) proved a 409 lands on a run nobody cancelled: no other identity could have (agent tokens get 403), and the run stayed queued; re-introducing that reading sends a responder to re-run the manual cancel over residue that cannot move"
+else
+  pass "item 12 no longer reads a 409 as already-done"
+fi
+
+if grep -qF 'terminal residue' "$RUNBOOK" && \
+   grep -qF 'refused_count=' "$RUNBOOK" && \
+   grep -qF 'cannot clear' "$RUNBOOK" && \
+   grep -qF 'refused residue either' "$RUNBOOK"; then
+  pass "item 12 records the 409-refusal reading, the refused_count leg and the manual-fallback limit"
+else
+  fail "item 12 records the 409-refusal reading, the refused_count leg and the manual-fallback limit" \
+    "without the corrected 409 semantics (terminal residue, refused_count, the manual cancel returning the same 409), a responder facing the daily stuck tracker re-runs a cancel pass that cannot clear (issue #1599)"
+fi
+
+# The mode's own output vocabulary: the refused_count leg the runbook
+# now documents must exist in the script that prints it (the
+# both-direction rule case 3 carries for the mode's existence).
+if grep -qF 'refused_count=' "$PATROL_SCRIPT"; then
+  pass "the stuck-queued-cancel mode prints the refused_count leg"
+else
+  fail "the refused_count leg vanished from scripts/startup_failure_patrol.sh" \
+    "item 12 documents it as the sweep's refusal vocabulary; a removed leg is a runbook/script split in the same change (issue #1599)"
+fi
+
 echo ""
 if [ "$TESTS_FAILED" -ne 0 ]; then
   echo "✗ $TESTS_FAILED of $TESTS_RUN drift checks failed"

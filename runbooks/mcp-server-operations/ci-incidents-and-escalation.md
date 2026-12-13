@@ -373,12 +373,32 @@ down with no one aware, for an unbounded number of weeks.
    own `GITHUB_TOKEN` (the canary job holds `actions: write`, a scope
    agent tokens are denied - the automation that detects the zombie is
    the one identity that can also clear it). The sweep is idempotent
-   (a 409/404 answer counts as done) and bounded per run
+   on a gone run (a 404 answer counts as done) and bounded per run
    (`STUCK_CANCEL_MAX_PAGES`, default 10 pages), so a partial sweep
    converges on later canary runs; the step re-measures after the
-   sweep and only files the tracker when runs remain queued. Anything
-   the sweep could not clear (most likely a `GITHUB_TOKEN` permission
-   change) still needs the manual cancel from the Actions UI or
+   sweep and only files the tracker when runs remain queued. A **409
+   is not "already cancelled"** (#1599, the console #25804 sibling):
+   this repository's first record-bearing sweep (2026-12-13 canary
+   run
+   [49085096806](https://github.com/kubestellar/kubestellar-mcp/actions/runs/49085096806))
+   answered 409 on its one zombie minutes after the sweep's own
+   first-ever cancel attempt - no other identity could have cancelled
+   it first (agent tokens are 403 on the endpoint, and no earlier
+   canary run carried the sweep) - and the run still read
+   `status=queued, conclusion=null` with unchanged `updated_at`
+   afterwards. A 409 on a run the server still lists `queued` is
+   **terminal residue**: a zombie whose queued record the platform
+   cannot transition, which the cancel endpoint refuses to move. The
+   mode counts these on their own `refused=&lt;run-id&gt;` lines and
+   `refused_count=&lt;N&gt;` leg (never as `cancelled_count`), and
+   refused residue does not exit the mode non-zero - the re-measure
+   is the caller's alarm. The manual cancel fallback cannot clear
+   refused residue either (the same 409 comes back for a maintainer's
+   cancel as for the sweep's), so this cohort clears only by
+   GitHub-side expiry or a support request. Anything the sweep could
+   not clear for a different reason (a `GITHUB_TOKEN` permission
+   change shows as 403s, not 409s) still needs the manual cancel
+   from the Actions UI or
    `gh api -X POST repos/kubestellar/kubestellar-mcp/actions/runs/<run-id>/cancel`,
    which only a maintainer can do.
 13. **The alert canary's own run leaves no structured outcome record**
