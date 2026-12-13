@@ -199,9 +199,11 @@ jobs:
         # (#1595) rides the same one-pass shape: stuck_action is
         # written on every non-error exit path, each write ahead of the
         # exit it precedes (none before the measured-clean exit 0,
+        # cancel_clean before the self-heal sweep's cleared exit 0,
         # comment/issue before the alarm branch's exit 1), so a filing
-        # run's record names the filing and a dead query still reads
-        # unknown.
+        # run's record names the filing, a swept-clean run names the
+        # sweep (#1591's reviewer note: the resolution is the news),
+        # and a dead query still reads unknown.
         # The run-that-never-starts leg (#1551, workflow half): a run
         # that enters `queued` and never starts has no conclusion, no
         # jobs and no events, so every other detector is blind to it -
@@ -284,6 +286,17 @@ jobs:
           COUNT_AFTER=$(scripts/startup_failure_patrol.sh stuck-queued-count)
           COUNT_AFTER=${COUNT_AFTER#run_count=}
           if [ "$COUNT_AFTER" -eq 0 ]; then
+            # The self-heal sweep's cleared exit names the resolution
+            # (#1595, the reviewer's note on PR #1591): the run
+            # detected a stuck window, cancelled the zombies and
+            # re-measured clean - `cancel_clean` records exactly that
+            # run of events, the one-pass-capture-before-the-exit
+            # shape every action-leg write uses, so the summary
+            # step's STUCK_ACTION binding reads the sweep instead of
+            # an invisible action (or, with only re-emitted counts, a
+            # false-clean record identical to a run that found
+            # nothing at all).
+            echo "stuck_action=cancel_clean" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # Dedup onto one stable title so a multi-day zombie comments

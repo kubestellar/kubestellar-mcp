@@ -497,8 +497,8 @@ down with no one aware, for an unbounded number of weeks.
    use): `stuck_action=none` on the measured-clean exit (before
    `exit 0`), `stuck_action=comment` before the alarm branch's
    comment on the existing tracker, `stuck_action=issue` before
-   its new-issue branch - and, once the #1578 self-heal sweep
-   lands (PR #1591), `stuck_action=cancel_clean` on the sweep's
+   its new-issue branch - and, on the landed #1578 self-heal sweep
+   (PR #1591), `stuck_action=cancel_clean` on the sweep's
    cleared re-read (the green exit), so a run that resolved a
    stuck window records the resolution instead of reading as a
    run that did nothing (the reviewer's info-level note on PR
