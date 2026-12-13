@@ -376,11 +376,30 @@ down with no one aware, for an unbounded number of weeks.
    (a 409/404 answer counts as done) and bounded per run
    (`STUCK_CANCEL_MAX_PAGES`, default 10 pages), so a partial sweep
    converges on later canary runs; the step re-measures after the
-   sweep and only files the tracker when runs remain queued. Anything
+   sweep and only files the tracker when runs remain actionable.
+   Anything
    the sweep could not clear (most likely a `GITHUB_TOKEN` permission
    change) still needs the manual cancel from the Actions UI or
    `gh api -X POST repos/kubestellar/kubestellar-mcp/actions/runs/<run-id>/cancel`,
-   which only a maintainer can do.
+   which only a maintainer can do. The re-measure itself is the
+   `stuck-queued-residue-count` mode (issue #1599, the console
+   #25756 port): the cancel POST is asynchronous on GitHub's side -
+   a run keeps `status=queued` until the cancel *lands*, and for runs
+   that never started (zero jobs) the transition can take arbitrarily
+   long or never complete (this repository's zombie answered 409
+   already-cancelled on every sweep yet still read `status=queued`
+   days later), so a re-measure that trusts the list endpoint's
+   status field re-reads the pre-transition state by construction
+   and would file a self-contradictory body ("cancelled N of them
+   and N remain queued") daily. The residue mode classifies each run
+   by the sweep's own convergent semantics: zero jobs plus a 409/404
+   answer on the cancel endpoint is *resolved residue* (exactly what
+   the sweep's idempotence rail counts as done), a run with jobs
+   counts as remaining (the runner-capacity wait above), and a live
+   cancel path or a dead per-run query also counts as remaining - so
+   the alarm contract is unchanged for anything the sweep could not
+   clear, and a sweep that delivered every cancel reads the window
+   resolved and the canary exits green.
 13. **The alert canary's own run leaves no structured outcome record**
    (the homebrew-tap #978 / console-kb #4183 class, this
    repository's instance): one canary run measures four

@@ -2976,6 +2976,222 @@ assert_exit_code "unknown-mode canary-summary exit" 1 "$code"
 assert_contains "unknown-mode message lists canary-summary" "$output" \
   'canary-summary'
 
+# --- 67-73. stuck-queued-residue-count (issue #1599, the console
+# #25756 port: the re-measure defect canary run 49085096806 exposed -
+# the sweep's cancel is asynchronous, so a re-measure that trusts the
+# list endpoint's status field re-reads the pre-transition state by
+# construction and filed a self-contradictory tracker body daily).
+# The stub answers the three call shapes the mode makes: the id list
+# (status=queued window), the per-run jobs total_count, and the
+# per-run cancel POST probe. ---
+
+# --- 67. 409/404-answered zero-jobs runs are resolved residue, not
+# remaining (the live defect this mode exists for: the zombie answered
+# 409 already-cancelled on every sweep yet still read status=queued,
+# so the count-mode re-measure filed "cancelled 1 of them and 1
+# remain queued" daily with no end state) ---
+stub_residue_409="$work_dir/stub_residue_409"
+mkdir -p "$stub_residue_409"
+cat > "$stub_residue_409/gh" <<STUB
+#!/bin/bash
+if [ "\$1" = "api" ] && [ "\$3" = "--jq" ]; then
+  case "\$2" in
+    repos/kubestellar/kubestellar-mcp/actions/runs?status=queued*)
+      printf '%s\n' "47900771092"
+      printf '%s\n' "47900771093"
+      exit 0
+      ;;
+    repos/kubestellar/kubestellar-mcp/actions/runs/47900771092/jobs?per_page=1)
+      printf '%s\n' "0"
+      exit 0
+      ;;
+    repos/kubestellar/kubestellar-mcp/actions/runs/47900771093/jobs?per_page=1)
+      printf '%s\n' "0"
+      exit 0
+      ;;
+  esac
+fi
+if [ "\$1" = "api" ] && [ "\$2" = "-X" ] && [ "\$3" = "POST" ]; then
+  case "\$4" in
+    repos/kubestellar/kubestellar-mcp/actions/runs/47900771092/cancel)
+      echo "gh: Conflict (HTTP 409)" >&2
+      exit 1
+      ;;
+    repos/kubestellar/kubestellar-mcp/actions/runs/47900771093/cancel)
+      echo "gh: Not Found (HTTP 404)" >&2
+      exit 1
+      ;;
+  esac
+fi
+echo "unexpected gh invocation: \$*" >&2
+exit 99
+STUB
+chmod +x "$stub_residue_409/gh"
+output=$(GH="$stub_residue_409/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" stuck-queued-residue-count 2>&1)
+code=$?
+assert_exit_code "stuck-queued-residue-count 409-resolved exit" 0 "$code"
+assert_contains "stuck-queued-residue-count names the 409 run resolved already_cancelled" "$output" \
+  "resolved=47900771092 already_cancelled"
+assert_contains "stuck-queued-residue-count names the 404 run resolved gone" "$output" \
+  "resolved=47900771093 gone"
+assert_contains "stuck-queued-residue-count resolved residue reads zero remaining" "$output" \
+  "run_count=0"
+
+# --- 68. a run with jobs counts as remaining (the runner-capacity
+# wait, #1598: the tracker's manual fallback still fires for it) ---
+stub_residue_jobs="$work_dir/stub_residue_jobs"
+mkdir -p "$stub_residue_jobs"
+cat > "$stub_residue_jobs/gh" <<STUB
+#!/bin/bash
+if [ "\$1" = "api" ] && [ "\$3" = "--jq" ]; then
+  case "\$2" in
+    repos/kubestellar/kubestellar-mcp/actions/runs?status=queued*)
+      printf '%s\n' "47900771092"
+      exit 0
+      ;;
+    repos/kubestellar/kubestellar-mcp/actions/runs/47900771092/jobs?per_page=1)
+      printf '%s\n' "3"
+      exit 0
+      ;;
+  esac
+fi
+echo "unexpected gh invocation: \$*" >&2
+exit 99
+STUB
+chmod +x "$stub_residue_jobs/gh"
+output=$(GH="$stub_residue_jobs/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" stuck-queued-residue-count 2>&1)
+code=$?
+assert_exit_code "stuck-queued-residue-count jobs-remaining exit" 0 "$code"
+assert_contains "stuck-queued-residue-count prints the jobs_waiting line" "$output" \
+  "jobs_waiting=47900771092 jobs=3"
+assert_contains "stuck-queued-residue-count jobs-remaining count" "$output" \
+  "run_count=1"
+
+# --- 69. a live cancel path counts as remaining (the alarm contract
+# is unchanged for anything the sweep could not clear) ---
+stub_residue_live="$work_dir/stub_residue_live"
+mkdir -p "$stub_residue_live"
+cat > "$stub_residue_live/gh" <<STUB
+#!/bin/bash
+if [ "\$1" = "api" ] && [ "\$3" = "--jq" ]; then
+  case "\$2" in
+    repos/kubestellar/kubestellar-mcp/actions/runs?status=queued*)
+      printf '%s\n' "47900771092"
+      exit 0
+      ;;
+    repos/kubestellar/kubestellar-mcp/actions/runs/47900771092/jobs?per_page=1)
+      printf '%s\n' "0"
+      exit 0
+      ;;
+  esac
+fi
+if [ "\$1" = "api" ] && [ "\$2" = "-X" ] && [ "\$3" = "POST" ]; then
+  echo "gh: Forbidden (HTTP 403)" >&2
+  exit 1
+fi
+echo "unexpected gh invocation: \$*" >&2
+exit 99
+STUB
+chmod +x "$stub_residue_live/gh"
+output=$(GH="$stub_residue_live/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" stuck-queued-residue-count 2>&1)
+code=$?
+assert_exit_code "stuck-queued-residue-count live-cancel exit" 0 "$code"
+assert_contains "stuck-queued-residue-count live-cancel still counts the run" "$output" \
+  "run_count=1"
+assert_contains "stuck-queued-residue-count live-cancel names the run still actionable" "$output" \
+  "run 47900771092 still actionable"
+
+# --- 70. a fresh cancel landing (a 2xx probe) counts as resolved ---
+stub_residue_ok="$work_dir/stub_residue_ok"
+mkdir -p "$stub_residue_ok"
+cat > "$stub_residue_ok/gh" <<STUB
+#!/bin/bash
+if [ "\$1" = "api" ] && [ "\$3" = "--jq" ]; then
+  case "\$2" in
+    repos/kubestellar/kubestellar-mcp/actions/runs?status=queued*)
+      printf '%s\n' "47900771092"
+      exit 0
+      ;;
+    repos/kubestellar/kubestellar-mcp/actions/runs/47900771092/jobs?per_page=1)
+      printf '%s\n' "0"
+      exit 0
+      ;;
+  esac
+fi
+if [ "\$1" = "api" ] && [ "\$2" = "-X" ] && [ "\$3" = "POST" ]; then
+  exit 0
+fi
+echo "unexpected gh invocation: \$*" >&2
+exit 99
+STUB
+chmod +x "$stub_residue_ok/gh"
+output=$(GH="$stub_residue_ok/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" stuck-queued-residue-count 2>&1)
+code=$?
+assert_exit_code "stuck-queued-residue-count fresh-cancel exit" 0 "$code"
+assert_contains "stuck-queued-residue-count fresh-cancel names the run resolved" "$output" \
+  "resolved=47900771092 cancel_accepted"
+assert_contains "stuck-queued-residue-count fresh-cancel reads zero remaining" "$output" \
+  "run_count=0"
+
+# --- 71. a failed LIST query exits 1 before any classification (a
+# dead re-measure can never read as a resolved window) ---
+stub_residue_dead="$work_dir/stub_residue_dead"
+make_stub_gh "$stub_residue_dead" "gh: authentication failed" 1
+output=$(GH="$stub_residue_dead/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" stuck-queued-residue-count 2>&1)
+code=$?
+assert_exit_code "stuck-queued-residue-count dead-list exit" 1 "$code"
+assert_contains "stuck-queued-residue-count dead-list diagnostic names the mode" "$output" \
+  "stuck-queued-residue-count: gh api failed"
+assert_not_contains "stuck-queued-residue-count dead-list prints no count line" "$output" "run_count="
+
+# --- 72. a dead or unparsable jobs query counts the run as
+# remaining, never resolved (the same polarity the cancel mode's jobs
+# pre-check carries: a dead measurement is never a skip) ---
+stub_residue_jjobs="$work_dir/stub_residue_jjobs"
+mkdir -p "$stub_residue_jjobs"
+cat > "$stub_residue_jjobs/gh" <<STUB
+#!/bin/bash
+if [ "\$1" = "api" ] && [ "\$3" = "--jq" ]; then
+  case "\$2" in
+    repos/kubestellar/kubestellar-mcp/actions/runs?status=queued*)
+      printf '%s\n' "47900771092"
+      exit 0
+      ;;
+    repos/kubestellar/kubestellar-mcp/actions/runs/47900771092/jobs?per_page=1)
+      printf '%s\n' "NaN"
+      exit 0
+      ;;
+  esac
+fi
+echo "unexpected gh invocation: \$*" >&2
+exit 99
+STUB
+chmod +x "$stub_residue_jjobs/gh"
+output=$(GH="$stub_residue_jjobs/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" stuck-queued-residue-count 2>&1)
+code=$?
+assert_exit_code "stuck-queued-residue-count unparsable-jobs exit" 0 "$code"
+assert_contains "stuck-queued-residue-count unparsable-jobs counts the run as remaining" "$output" \
+  "run_count=1"
+assert_contains "stuck-queued-residue-count unparsable-jobs names the run" "$output" \
+  "unparsable job count for run 47900771092"
+
+# --- 73. the canary workflow re-measures with the residue mode, not
+# the count mode (the wiring pin: a revert to stuck-queued-count
+# re-files the self-contradictory tracker daily) ---
+CANARY_FILE="$ROOT/.github/workflows/alert-canary.yml"
+if grep -q "COUNT_AFTER=\$(scripts/startup_failure_patrol.sh stuck-queued-residue-count)" "$CANARY_FILE"; then
+  pass "canary workflow re-measures with stuck-queued-residue-count (issue #1599)"
+else
+  fail "canary workflow re-measures with stuck-queued-residue-count (issue #1599)" \
+    "the post-sweep re-measure must invoke the residue-count mode; a revert to stuck-queued-count re-reads the pre-transition state by construction and re-files the self-contradictory tracker daily (canary run 49085096806)"
+fi
+
 echo ""
 if [ "$TESTS_FAILED" -ne 0 ]; then
   echo "✗ $TESTS_FAILED of $TESTS_RUN patrol checks failed"

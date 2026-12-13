@@ -1478,6 +1478,156 @@ EOF2
       exit 1
     fi
     ;;
+  stuck-queued-residue-count)
+    # The post-sweep re-measure (issue #1599, the console #25756 port:
+    # the re-measure defect canary run 49085096806 exposed): the
+    # sweep's cancel POST is asynchronous on GitHub's side - a run
+    # keeps status=queued until the cancel LANDS, and for runs that
+    # never started (zero jobs) the transition can take arbitrarily
+    # long or never complete, because the run sits in a terminal-but-
+    # immutable state GitHub's list endpoint keeps reporting as
+    # queued. Measured live 2026-12-13: this repository's one zombie
+    # (Label Helper run 47900771092) answered 409 already-cancelled on
+    # every sweep attempt yet still read status=queued in the API
+    # days later, so a re-measure with stuck-queued-count re-read the
+    # pre-transition state by construction and filed a self-
+    # contradictory tracker body ("cancelled 1 of them and 1 remain
+    # queued") daily with no end state.
+    #
+    # This mode reads the SAME server-side window (so the detector
+    # and the re-measure can never disagree about which runs are in
+    # the window) but classifies each run by the sweep's own
+    # convergent semantics instead of by the list endpoint's stale
+    # status field: a run counts as RESOLVED RESIDUE when it has zero
+    # jobs AND its cancel endpoint answers 409 (already cancelled) or
+    # 404 (gone) - the exact statuses stuck-queued-cancel counts as
+    # done (the idempotence rail). A run still queued with a live
+    # cancel path (any other status, or any query failure) counts as
+    # remaining: the alarm contract is unchanged for anything the
+    # sweep could not clear. A run with jobs is counted as remaining
+    # too - a runner-capacity wait is not this class, and the
+    # runbook's manual fallback addresses it (#1598).
+    #
+    # Exit and output contract mirror stuck-queued-count: prints
+    # run_count=<N> where N is the count of runs still needing
+    # action, exits 0 on a successful walk whether N is zero or
+    # non-zero (the alarm branch belongs to the caller), exits 1 on a
+    # failed list query so a dead re-measure can never read as a
+    # resolved window.
+    require REPOSITORY
+    stuck_threshold_hours="${STUCK_THRESHOLD_HOURS:-6}"
+    case "$stuck_threshold_hours" in
+      ''|*[!0-9]*)
+        echo "startup_failure_patrol.sh: stuck-queued-residue-count: STUCK_THRESHOLD_HOURS must be a positive integer (got '${stuck_threshold_hours}')" >&2
+        exit 1
+        ;;
+    esac
+    gh_bin="${GH:-gh}"
+    residue_before="$(date -u -d "${stuck_threshold_hours} hours ago" '+%Y-%m-%dT%H:%M:%SZ')"
+    gh_stderr="$(mktemp)"
+    trap 'rm -f "$gh_stderr"' EXIT
+    max_residue_pages="${STUCK_CANCEL_MAX_PAGES:-10}"
+    case "$max_residue_pages" in
+      ''|*[!0-9]*)
+        echo "startup_failure_patrol.sh: stuck-queued-residue-count: STUCK_CANCEL_MAX_PAGES must be a positive integer (got '${max_residue_pages}')" >&2
+        exit 1
+        ;;
+    esac
+    # The run list: same window and same bounded page walk the cancel
+    # mode reads (the ids are needed for the per-run classification).
+    # A dead list query is fatal before any classification.
+    residue_ids=""
+    residue_page=1
+    while [ "$residue_page" -le "$max_residue_pages" ]; do
+      if ! residue_page_runs="$("$gh_bin" api \
+        "repos/${REPOSITORY}/actions/runs?status=queued&created=*..${residue_before}&per_page=100&page=${residue_page}" \
+        --jq '.workflow_runs[].id' 2>"$gh_stderr")"; then
+        echo "startup_failure_patrol.sh: stuck-queued-residue-count: gh api failed for repo=${REPOSITORY} status=queued window=*..${residue_before}: $(cat "$gh_stderr")" >&2
+        exit 1
+      fi
+      if [ -s "$gh_stderr" ]; then
+        cat "$gh_stderr" >&2
+      fi
+      case "$residue_page_runs" in
+        *[!0-9[:space:]]*)
+          echo "startup_failure_patrol.sh: stuck-queued-residue-count: unparsable run id page for repo=${REPOSITORY} status=queued (got '${residue_page_runs}')" >&2
+          exit 1
+          ;;
+      esac
+      if [ -z "$residue_page_runs" ]; then
+        break
+      fi
+      residue_ids="${residue_ids}${residue_page_runs}"$'\n'
+      residue_page_count="$(printf '%s\n' "$residue_page_runs" | grep -c . || true)"
+      if [ "$residue_page_count" -lt 100 ]; then
+        break
+      fi
+      residue_page=$((residue_page + 1))
+    done
+    # Classify each run: resolved residue (zero jobs + 409/404 on the
+    # cancel endpoint) no longer needs action; everything else (jobs
+    # present, live cancel path, or any query failure) counts as
+    # remaining. A per-run jobs query failure counts the run as
+    # remaining, never resolved (the same polarity the cancel mode's
+    # jobs pre-check carries: a dead measurement is never a skip).
+    residue_remaining=0
+    while IFS= read -r residue_run_id; do
+      [ -z "$residue_run_id" ] && continue
+      if ! residue_jobs="$("$gh_bin" api \
+        "repos/${REPOSITORY}/actions/runs/${residue_run_id}/jobs?per_page=1" \
+        --jq '.total_count' 2>"$gh_stderr")"; then
+        residue_remaining=$((residue_remaining + 1))
+        echo "startup_failure_patrol.sh: stuck-queued-residue-count: jobs query failed for run ${residue_run_id}, counted as remaining: $(cat "$gh_stderr")" >&2
+        continue
+      fi
+      if [ -s "$gh_stderr" ]; then
+        cat "$gh_stderr" >&2
+      fi
+      case "$residue_jobs" in
+        ''|*[!0-9]*)
+          residue_remaining=$((residue_remaining + 1))
+          echo "startup_failure_patrol.sh: stuck-queued-residue-count: unparsable job count for run ${residue_run_id} (got '${residue_jobs}'), counted as remaining" >&2
+          continue
+          ;;
+      esac
+      if [ "$residue_jobs" -gt 0 ]; then
+        # A runner-capacity wait, not this class: it stays counted so
+        # the tracker's manual fallback (find it a free runner) still
+        # fires.
+        residue_remaining=$((residue_remaining + 1))
+        printf 'jobs_waiting=%s jobs=%s\n' "$residue_run_id" "$residue_jobs"
+        continue
+      fi
+      # Zero jobs: probe the cancel endpoint the same way the sweep
+      # does. 409 (already cancelled) and 404 (gone) are the
+      # convergent statuses the sweep counts as done - the run is
+      # resolved residue, not remaining. Any other answer (a live
+      # cancel path, or a query failure) keeps the run counted: the
+      # alarm contract is unchanged for anything the sweep could not
+      # clear, and an unmeasured run is never resolved.
+      if "$gh_bin" api -X POST "repos/${REPOSITORY}/actions/runs/${residue_run_id}/cancel" >/dev/null 2>"$gh_stderr"; then
+        # A 2xx answer: the cancel just landed (the run transitioned
+        # between the list read and this probe). It is resolved, not
+        # remaining.
+        printf 'resolved=%s cancel_accepted\n' "$residue_run_id"
+      else
+        residue_err="$(cat "$gh_stderr")"
+        case "$residue_err" in
+          *"HTTP 409"*|*"409"*|*"Conflict"*|*"already"*)
+            printf 'resolved=%s already_cancelled\n' "$residue_run_id"
+            ;;
+          *"HTTP 404"*|*"404"*|*"Not Found"*)
+            printf 'resolved=%s gone\n' "$residue_run_id"
+            ;;
+          *)
+            residue_remaining=$((residue_remaining + 1))
+            echo "startup_failure_patrol.sh: stuck-queued-residue-count: run ${residue_run_id} still actionable (cancel probe answered: ${residue_err})" >&2
+            ;;
+        esac
+      fi
+    done <<< "$residue_ids"
+    printf 'run_count=%s\n' "$residue_remaining"
+    ;;
   audit-tracker-closes)
     # The post-hoc close-event observer for the tracker-state contract
     # (the console-kb spec 9 port, #1502's reopen ask): a closed
@@ -1901,7 +2051,7 @@ EOF5
     fi
     ;;
   *)
-    echo "startup_failure_patrol.sh: unknown mode '$mode' (expected list-runs|patrol-body|clean-window-body|patrol-summary|canary-summary|patrol-liveness-count|stuck-queued-count|stuck-queued-cancel|audit-tracker-closes|ensure-label|select-tracker)" >&2
+    echo "startup_failure_patrol.sh: unknown mode '$mode' (expected list-runs|patrol-body|clean-window-body|patrol-summary|canary-summary|patrol-liveness-count|stuck-queued-count|stuck-queued-cancel|stuck-queued-residue-count|audit-tracker-closes|ensure-label|select-tracker)" >&2
     exit 1
     ;;
 esac
