@@ -356,13 +356,30 @@ down with no one aware, for an unbounded number of weeks.
    (the `stuck-queued-count` mode of the patrol script: counts runs
    still `queued` older than `STUCK_THRESHOLD_HOURS`, default 6, via
    the Actions API's server-computed `total_count`; a non-zero count is
-   the alarm - cancel the named stuck run from the Actions UI or
+   the alarm). The canary's stuck step now also carries the self-heal
+   half (#1578, the owner-approved direction): before filing, it runs
+   the `stuck-queued-cancel` mode of the patrol script, which cancels
+   every run in the SAME server-side window through the repository's
+   own `GITHUB_TOKEN` (the canary job holds `actions: write`, a scope
+   agent tokens are denied - the automation that detects the zombie is
+   the one identity that can also clear it). The sweep is idempotent
+   (a 409/404 answer counts as done) and bounded per run
+   (`STUCK_CANCEL_MAX_PAGES`, default 10 pages), so a partial sweep
+   converges on later canary runs; the step re-measures after the
+   sweep and only files the tracker when runs remain queued. Anything
+   the sweep could not clear (most likely a `GITHUB_TOKEN` permission
+   change) still needs the manual cancel from the Actions UI or
    `gh api -X POST repos/kubestellar/kubestellar-mcp/actions/runs/<run-id>/cancel`,
-   which only a maintainer can do).
+   which only a maintainer can do.
 13. **The alert canary's own run leaves no structured outcome record**
    (the homebrew-tap #978 / console-kb #4183 class, this
    repository's instance): one canary run measures four
-   detector windows in sequence - the patrol-liveness window (its
+   detector windows in sequence, each independently of the earlier
+   detectors' verdicts (every detector step carries `if: always()`,
+   #1590: a detected window that reds one step never suppresses a
+   later step's measurement - before the guard, a detected stuck
+   run skipped the notify-job window on every run a zombie stood) -
+   the patrol-liveness window (its
    `Check startup-failure patrol ran in last 24h` step, #1536), the
    dependency-audit liveness window (its `Check dependency-audit
    ran in last 24h` step, #1575's wiring), the stuck-queued window
