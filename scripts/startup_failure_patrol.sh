@@ -129,9 +129,13 @@
 #     (so the detector and the remedy can never disagree about which
 #     runs are stuck) and cancels each through the Actions cancel
 #     endpoint, printing one `cancelled=<run-id>` line per run and a
-#     final `cancelled_count=<N>` line. A run still `queued` past the
-#     threshold has zero jobs and no conclusion by definition, so
-#     cancelling it clears long-dead residue and loses nothing; the
+#     final `cancelled_count=<N>` line. Only a run with zero jobs is
+#     cancelled (#1598, the console #25788/#25790 port): the zero-jobs
+#     predicate is the class signature the runbook documents, verified
+#     through `actions/runs/<id>/jobs` before each cancel POST, and a
+#     run queued with jobs (a runner-capacity problem, not the
+#     run-that-never-starts class) is skipped with a
+#     `skipped=<run-id> jobs=<n>` line instead; the
 #     mode exists because the cancel endpoint is denied to agent
 #     tokens (HTTP 403 mode_denied, re-verified on #1578) while the
 #     repository's own GITHUB_TOKEN in the scheduled canary job
@@ -144,8 +148,10 @@
 #     cancelled (a non-zero cancelled_count is the self-heal working,
 #     not a failure), 1 on a failed list query (a dead query must
 #     never read as a clean queue), a non-numeric
-#     STUCK_THRESHOLD_HOURS or STUCK_CANCEL_MAX_PAGES, or any cancel
-#     that failed outright - the canary run stays red until every
+#     STUCK_THRESHOLD_HOURS or STUCK_CANCEL_MAX_PAGES, any cancel
+#     that failed outright, or any jobs pre-check that failed or
+#     answered a non-numeric value (a dead measurement is never a
+#     skip) - the canary run stays red until every
 #     zombie is gone. The page walk is bounded by
 #     STUCK_CANCEL_MAX_PAGES (default 10 pages, 100 runs per page);
 #     a count beyond the walk is cancelled by later runs, so a
@@ -1302,11 +1308,18 @@ EOF2
     # can never disagree about which runs are stuck) and cancels each
     # one through the Actions cancel endpoint, printing one
     # `cancelled=<run-id>` line per run plus a final
-    # `cancelled_count=<N>` line. A run that is still `queued` past
-    # the threshold has zero jobs and no conclusion by definition
-    # (#1551's census verified this live on every cohort: 0 jobs,
-    # no events, never started), so cancelling it loses nothing - it
-    # is long-dead residue, not work in flight. The mode exists
+    # `cancelled_count=<N>` line. Only a run that is still `queued`
+    # past the threshold AND has zero jobs is cancelled: the zero-jobs
+    # predicate is the class signature the runbook documents (the
+    # burst signature), verified per run through
+    # `actions/runs/<id>/jobs` before each cancel POST (#1598, the
+    # console #25788/#25790 port - #1551's census measured 0 jobs on
+    # every zombie it saw, but that is an observation about the
+    # dispatch-rejected cohort, not a property of the API window; a
+    # run queued with jobs under a GitHub-side capacity incident is
+    # legitimate work in flight, and the sweep skips it with a
+    # `skipped=<id> jobs=<n>` line instead of cancelling it). The
+    # mode exists
     # because the cancel endpoint is denied to agent tokens
     # (HTTP 403 mode_denied, re-verified on #1578) while the
     # repository's own GITHUB_TOKEN in the scheduled canary job
@@ -1329,6 +1342,12 @@ EOF2
     #     remaining zombies still get their cancel), and any
     #     failed_count > 0 exits 1 so the canary run stays red until
     #     every zombie is gone;
+    #   - a run with jobs is skipped, never cancelled (#1598): the
+    #     jobs pre-check answers total_count, and any value > 0 means
+    #     the run is not of this class. A dead or unparsable jobs
+    #     query is a failure (the run is not cancelled, the sweep
+    #     reds), never a skip - the same polarity a failed cancel
+    #     carries;
     #   - the mode is idempotent: a run already cancelled (or gone)
     #     answers 409/404, which the mode treats as already-done
     #     (counted under cancelled_count, a warning on stderr), not
@@ -1389,10 +1408,47 @@ EOF2
     # Cancel each stuck run. A 409/404 answer is already-done (the
     # idempotence rail above); any other failure counts to
     # failed_count and reds the canary run after the sweep.
+    # The zero-jobs guard (#1598, the console #25788/#25790 port):
+    # age alone does not define this class - the runbook's burst
+    # signature is "zero jobs (`GET /actions/runs/<id>/jobs` is
+    # empty), zero check runs, and 404 on the run-logs endpoint", so
+    # the sweep must apply the class signature it documents before
+    # each destructive POST. A run still queued past the threshold
+    # WITH jobs is a runner-capacity problem (a GitHub-side incident
+    # queueing hosted-runner jobs for hours), not the run-that-never-
+    # starts class: it is skipped with a `skipped=<id> jobs=<n>` line
+    # (so the sweep's output shows why it did not act) and never
+    # counted as cancelled. A jobs query that fails or answers a
+    # non-numeric value is NOT a skip (a dead query must never read
+    # as a measured-clean window): it counts to failed_count, the run
+    # is not cancelled, and the sweep reds after it finishes - the
+    # same polarity a failed cancel carries. The canary job's
+    # actions:write subsumes the jobs read, so no new permission.
     cancelled_count=0
     failed_count=0
     while IFS= read -r cancel_run_id; do
       [ -z "$cancel_run_id" ] && continue
+      if ! cancel_jobs="$("$gh_bin" api \
+        "repos/${REPOSITORY}/actions/runs/${cancel_run_id}/jobs?per_page=1" \
+        --jq '.total_count' 2>"$gh_stderr")"; then
+        failed_count=$((failed_count + 1))
+        echo "startup_failure_patrol.sh: stuck-queued-cancel: jobs query failed for run ${cancel_run_id}: $(cat "$gh_stderr")" >&2
+        continue
+      fi
+      if [ -s "$gh_stderr" ]; then
+        cat "$gh_stderr" >&2
+      fi
+      case "$cancel_jobs" in
+        ''|*[!0-9]*)
+          failed_count=$((failed_count + 1))
+          echo "startup_failure_patrol.sh: stuck-queued-cancel: unparsable job count for run ${cancel_run_id} (got '${cancel_jobs}')" >&2
+          continue
+          ;;
+      esac
+      if [ "$cancel_jobs" -gt 0 ]; then
+        printf 'skipped=%s jobs=%s\n' "$cancel_run_id" "$cancel_jobs"
+        continue
+      fi
       if "$gh_bin" api -X POST "repos/${REPOSITORY}/actions/runs/${cancel_run_id}/cancel" >/dev/null 2>"$gh_stderr"; then
         cancelled_count=$((cancelled_count + 1))
         printf 'cancelled=%s\n' "$cancel_run_id"
