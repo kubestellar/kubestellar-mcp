@@ -359,7 +359,17 @@ down with no one aware, for an unbounded number of weeks.
    the alarm). The canary's stuck step now also carries the self-heal
    half (#1578, the owner-approved direction): before filing, it runs
    the `stuck-queued-cancel` mode of the patrol script, which cancels
-   every run in the SAME server-side window through the repository's
+   every run in the SAME server-side window that ALSO passes the
+   class signature's zero-jobs check (#1598, the console #25788/
+   #25790 port): each candidate is queried at
+   `GET /actions/runs/<run-id>/jobs` before its cancel POST, and a run
+   with any job is skipped with a `skipped=<id> jobs=<n>` line - a run
+   still queued WITH jobs is a runner-capacity problem (a GitHub-side
+   incident queueing hosted-runner jobs for hours), not the
+   run-that-never-starts class, and cancelling it would destroy
+   legitimate work in flight. A dead or unparsable jobs query is a
+   failure that reds the sweep, never a skip. The cancel itself goes
+   through the repository's
    own `GITHUB_TOKEN` (the canary job holds `actions: write`, a scope
    agent tokens are denied - the automation that detects the zombie is
    the one identity that can also clear it). The sweep is idempotent

@@ -2108,17 +2108,28 @@ fi
 # cancel POST's argv, so the sweep's query shape, its cancel shape and
 # its exit polarity are all pinned. ---
 # --- 57. the base sweep: list shape, cancel shape, per-run lines ---
+# The jobs pre-check stub (#1598) answers total_count=0 for both run
+# ids (the zero-jobs zombie the class signature defines), so both
+# runs pass the guard and receive their cancel POST.
 stub_cancel="$work_dir/stub_cancel"
 mkdir -p "$stub_cancel"
 cat > "$stub_cancel/gh" <<STUB
 #!/bin/bash
 printf '%s\n' "\$*" >> "$stub_cancel/gh.allargv"
 if [ "\$1" = "api" ] && [ "\$3" = "--jq" ]; then
-  printf '%s\n' "\$*" > "$stub_cancel/gh.argv"
   case "\$2" in
     repos/kubestellar/kubestellar-mcp/actions/runs?status=queued*)
+      printf '%s\n' "\$*" > "$stub_cancel/gh.argv"
       printf '%s\n' "47900771092"
       printf '%s\n' "47900771093"
+      exit 0
+      ;;
+    repos/kubestellar/kubestellar-mcp/actions/runs/47900771092/jobs?per_page=1)
+      printf '%s\n' "0"
+      exit 0
+      ;;
+    repos/kubestellar/kubestellar-mcp/actions/runs/47900771093/jobs?per_page=1)
+      printf '%s\n' "0"
       exit 0
       ;;
   esac
@@ -2198,6 +2209,10 @@ if [ "\$1" = "api" ] && [ "\$3" = "--jq" ]; then
       printf '%s\n' "47900771092"
       exit 0
       ;;
+    repos/kubestellar/kubestellar-mcp/actions/runs/47900771092/jobs?per_page=1)
+      printf '%s\n' "0"
+      exit 0
+      ;;
   esac
 fi
 if [ "\$1" = "api" ] && [ "\$2" = "-X" ] && [ "\$3" = "POST" ]; then
@@ -2225,6 +2240,10 @@ if [ "\$1" = "api" ] && [ "\$3" = "--jq" ]; then
   case "\$2" in
     repos/kubestellar/kubestellar-mcp/actions/runs?status=queued*)
       printf '%s\n' "47900771092"
+      exit 0
+      ;;
+    repos/kubestellar/kubestellar-mcp/actions/runs/47900771092/jobs?per_page=1)
+      printf '%s\n' "0"
       exit 0
       ;;
   esac
@@ -2255,6 +2274,14 @@ if [ "\$1" = "api" ] && [ "\$3" = "--jq" ]; then
     repos/kubestellar/kubestellar-mcp/actions/runs?status=queued*)
       printf '%s\n' "47900771092"
       printf '%s\n' "47900771093"
+      exit 0
+      ;;
+    repos/kubestellar/kubestellar-mcp/actions/runs/47900771092/jobs?per_page=1)
+      printf '%s\n' "0"
+      exit 0
+      ;;
+    repos/kubestellar/kubestellar-mcp/actions/runs/47900771093/jobs?per_page=1)
+      printf '%s\n' "0"
       exit 0
       ;;
   esac
@@ -2310,6 +2337,174 @@ code=$?
 assert_exit_code "stuck-queued-cancel threshold-override exit" 0 "$code"
 assert_contains "stuck-queued-cancel threshold override reaches the query" \
   "$(cat "$stub_cancel_win/gh.argv")" "created=*.."
+
+# --- 66a. the zero-jobs guard: a run with jobs is skipped, never
+# cancelled (#1598, the console #25788/#25790 port). The stub serves
+# two queued runs past the window; the first answers jobs
+# total_count=1 (a legitimate run waiting on capacity - the exact
+# false-positive the guard exists to prevent), the second answers
+# total_count=0 (the zombie). The sweep must print a skipped= line
+# naming the first run and its job count, cancel ONLY the second,
+# and exit 0 (a skip is not a failure). ---
+stub_cancel_guard="$work_dir/stub_cancel_guard"
+mkdir -p "$stub_cancel_guard"
+cat > "$stub_cancel_guard/gh" <<STUB
+#!/bin/bash
+if [ "\$1" = "api" ] && [ "\$3" = "--jq" ]; then
+  case "\$2" in
+    repos/kubestellar/kubestellar-mcp/actions/runs?status=queued*)
+      printf '%s\n' "47900771092"
+      printf '%s\n' "47900771093"
+      exit 0
+      ;;
+    repos/kubestellar/kubestellar-mcp/actions/runs/47900771092/jobs?per_page=1)
+      printf '%s\n' "1"
+      exit 0
+      ;;
+    repos/kubestellar/kubestellar-mcp/actions/runs/47900771093/jobs?per_page=1)
+      printf '%s\n' "0"
+      exit 0
+      ;;
+  esac
+fi
+if [ "\$1" = "api" ] && [ "\$2" = "-X" ] && [ "\$3" = "POST" ]; then
+  printf '%s\n' "\$*" >> "$stub_cancel_guard/cancel.argv"
+  exit 0
+fi
+echo "unexpected gh invocation: \$*" >&2
+exit 99
+STUB
+chmod +x "$stub_cancel_guard/gh"
+output=$(GH="$stub_cancel_guard/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" stuck-queued-cancel 2>&1)
+code=$?
+assert_exit_code "stuck-queued-cancel zero-jobs-guard exit" 0 "$code"
+assert_contains "stuck-queued-cancel guard prints the skipped line with its job count" \
+  "$output" "skipped=47900771092 jobs=1"
+assert_contains "stuck-queued-cancel guard still cancels the zero-jobs zombie" \
+  "$output" "cancelled=47900771093"
+assert_contains "stuck-queued-cancel guard counts only the cancelled run" \
+  "$output" "cancelled_count=1"
+guard_cancel_argv="$(cat "$stub_cancel_guard/cancel.argv" 2>/dev/null || true)"
+assert_contains "stuck-queued-cancel guard never posts the run-with-jobs cancel" \
+  "$guard_cancel_argv" "actions/runs/47900771093/cancel"
+assert_not_contains "stuck-queued-cancel guard posts no cancel for the skipped run" \
+  "$guard_cancel_argv" "actions/runs/47900771092/cancel"
+assert_not_contains "stuck-queued-cancel guard never counts the skipped run as cancelled" \
+  "$output" "cancelled=47900771092"
+
+# --- 66b. the guard's jobs pre-check query shape: per_page=1 and the
+# --jq .total_count projection (one query per candidate run id, the
+# console #25790 shape) ---
+stub_cancel_shape="$work_dir/stub_cancel_shape"
+mkdir -p "$stub_cancel_shape"
+cat > "$stub_cancel_shape/gh" <<STUB
+#!/bin/bash
+printf '%s\n' "\$*" >> "$stub_cancel_shape/gh.allargv"
+if [ "\$1" = "api" ] && [ "\$3" = "--jq" ]; then
+  case "\$2" in
+    repos/kubestellar/kubestellar-mcp/actions/runs?status=queued*)
+      printf '%s\n' "47900771092"
+      exit 0
+      ;;
+    repos/kubestellar/kubestellar-mcp/actions/runs/47900771092/jobs?per_page=1)
+      printf '%s\n' "0"
+      exit 0
+      ;;
+  esac
+fi
+if [ "\$1" = "api" ] && [ "\$2" = "-X" ] && [ "\$3" = "POST" ]; then
+  exit 0
+fi
+echo "unexpected gh invocation: \$*" >&2
+exit 99
+STUB
+chmod +x "$stub_cancel_shape/gh"
+output=$(GH="$stub_cancel_shape/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" stuck-queued-cancel 2>&1)
+code=$?
+assert_exit_code "stuck-queued-cancel shape-stub exit" 0 "$code"
+shape_allargv="$(cat "$stub_cancel_shape/gh.allargv")"
+assert_contains "stuck-queued-cancel guard jobs query targets the run's jobs endpoint" \
+  "$shape_allargv" "repos/kubestellar/kubestellar-mcp/actions/runs/47900771092/jobs?per_page=1"
+assert_contains "stuck-queued-cancel guard jobs query projects total_count" \
+  "$shape_allargv" "--jq .total_count"
+
+# --- 66c. a dead jobs pre-check is a failure, never a skip (a dead
+# measurement must not read as a measured-clean window): the stub
+# answers the list but fails the jobs query, the run is NOT
+# cancelled, and the sweep reds after emitting its count line ---
+stub_cancel_deadjobs="$work_dir/stub_cancel_deadjobs"
+mkdir -p "$stub_cancel_deadjobs"
+cat > "$stub_cancel_deadjobs/gh" <<STUB
+#!/bin/bash
+if [ "\$1" = "api" ] && [ "\$3" = "--jq" ]; then
+  case "\$2" in
+    repos/kubestellar/kubestellar-mcp/actions/runs?status=queued*)
+      printf '%s\n' "47900771092"
+      exit 0
+      ;;
+    repos/kubestellar/kubestellar-mcp/actions/runs/47900771092/jobs?per_page=1)
+      echo "gh: authentication failed" >&2
+      exit 1
+      ;;
+  esac
+fi
+if [ "\$1" = "api" ] && [ "\$2" = "-X" ] && [ "\$3" = "POST" ]; then
+  printf '%s\n' "\$*" >> "$stub_cancel_deadjobs/cancel.argv"
+  exit 0
+fi
+echo "unexpected gh invocation: \$*" >&2
+exit 99
+STUB
+chmod +x "$stub_cancel_deadjobs/gh"
+output=$(GH="$stub_cancel_deadjobs/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" stuck-queued-cancel 2>&1)
+code=$?
+assert_exit_code "stuck-queued-cancel dead-jobs-query exit" 1 "$code"
+assert_contains "stuck-queued-cancel dead-jobs-query diagnostic names the run" "$output" \
+  "jobs query failed for run 47900771092"
+assert_contains "stuck-queued-cancel dead-jobs-query still prints the count line" "$output" \
+  "cancelled_count=0"
+deadjobs_cancel_argv="$(cat "$stub_cancel_deadjobs/cancel.argv" 2>/dev/null || true)"
+assert_not_contains "stuck-queued-cancel dead-jobs-query never cancels on a dead measurement" \
+  "$deadjobs_cancel_argv" "cancel"
+
+# --- 66d. an unparsable jobs answer (non-numeric total_count) is the
+# same failure shape: no cancel, sweep reds ---
+stub_cancel_badjobs="$work_dir/stub_cancel_badjobs"
+mkdir -p "$stub_cancel_badjobs"
+cat > "$stub_cancel_badjobs/gh" <<STUB
+#!/bin/bash
+if [ "\$1" = "api" ] && [ "\$3" = "--jq" ]; then
+  case "\$2" in
+    repos/kubestellar/kubestellar-mcp/actions/runs?status=queued*)
+      printf '%s\n' "47900771092"
+      exit 0
+      ;;
+    repos/kubestellar/kubestellar-mcp/actions/runs/47900771092/jobs?per_page=1)
+      printf '%s\n' "not-a-count"
+      exit 0
+      ;;
+  esac
+fi
+if [ "\$1" = "api" ] && [ "\$2" = "-X" ] && [ "\$3" = "POST" ]; then
+  printf '%s\n' "\$*" >> "$stub_cancel_badjobs/cancel.argv"
+  exit 0
+fi
+echo "unexpected gh invocation: \$*" >&2
+exit 99
+STUB
+chmod +x "$stub_cancel_badjobs/gh"
+output=$(GH="$stub_cancel_badjobs/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" stuck-queued-cancel 2>&1)
+code=$?
+assert_exit_code "stuck-queued-cancel unparsable-jobs exit" 1 "$code"
+assert_contains "stuck-queued-cancel unparsable-jobs diagnostic names the bad value" "$output" \
+  "unparsable job count for run 47900771092"
+badjobs_cancel_argv="$(cat "$stub_cancel_badjobs/cancel.argv" 2>/dev/null || true)"
+assert_not_contains "stuck-queued-cancel unparsable-jobs never cancels" \
+  "$badjobs_cancel_argv" "cancel"
 
 # --- 67. canary-summary: an all-clean measured window emits the record ---
 # (#1572, the tap #978 / kb #4183 class, this repository's instance.)
