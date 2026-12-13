@@ -395,6 +395,32 @@ else
     "the summary above the zero-jobs guard must keep naming what the arms below do: only 404 is already-done, a 409 is terminal residue on its own refused_count leg (issue #1599)"
 fi
 
+# Case 11 (issue #1611, the workflow half): the canary's OWN
+# self-heal comment block - the summary above the CANCEL_OUT
+# invocation - carried the same falsified idempotence sentence the
+# script half of this issue removed ("Idempotent per run (409/404
+# count as done)"), ten lines above the refusal-leg comment #1605
+# landed. Pinned in both directions, the same shape case 10 uses:
+# the falsified sentence must stay out of the canary, and the
+# corrected split (only a 404 is the already-done rail; a 409 is
+# terminal residue on the refused_count leg) must stay in.
+if grep -qF 'Idempotent per run (409/404' "$CANARY" || \
+   grep -qF '409/404 count as' "$CANARY"; then
+  fail "the canary's self-heal comment block still reads a 409 as already-done" \
+    "the block above the CANCEL_OUT invocation re-teaches the reading the arms below it stopped implementing (issue #1611); only a 404 answer counts as done, a 409 is terminal residue counted on the refused_count leg"
+else
+  pass "the canary's self-heal comment block no longer reads a 409 as already-done"
+fi
+
+if grep -qF 'only a 404 answer counts as done' "$CANARY" && \
+   grep -qF 'terminal residue counted on the' "$CANARY" && \
+   grep -qF 'refused_count leg below (#1599)' "$CANARY"; then
+  pass "the canary's self-heal comment block carries the 404-done / 409-refused split"
+else
+  fail "the canary's self-heal comment block lost the 404-done / 409-refused split" \
+    "the summary above the CANCEL_OUT invocation must keep naming what the arms below do: only a 404 answer counts as done, a 409 is terminal residue counted on the refused_count leg below (#1599) (issue #1611)"
+fi
+
 echo ""
 if [ "$TESTS_FAILED" -ne 0 ]; then
   echo "✗ $TESTS_FAILED of $TESTS_RUN drift checks failed"
