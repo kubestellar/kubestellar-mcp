@@ -401,6 +401,51 @@ down with no one aware, for an unbounded number of weeks.
    from the Actions UI or
    `gh api -X POST repos/kubestellar/kubestellar-mcp/actions/runs/<run-id>/cancel`,
    which only a maintainer can do.
+   The post-sweep re-measure is its own mode,
+   `stuck-queued-residue-count` (#1599, the console #25807 and docs
+   #7947 sibling port): a re-measure that re-runs
+   `stuck-queued-count` trusts the list endpoint's `status` field,
+   which re-reads the pre-transition state by construction - the
+   cancel POST is asynchronous, and #1599's terminal residue keeps
+   `status=queued` forever, so the count-mode re-measure can never
+   distinguish "still queued" from "refused forever" and the tracker
+   it files has no end state the canary can reach (the 2026-12-13
+   canary run
+   [49085096806](https://github.com/kubestellar/kubestellar-mcp/actions/runs/49085096806)
+   filed exactly that body: "cancelled 1 of them and 1 remain
+   queued"). The residue mode reads the SAME server-side window but
+   classifies each run by the sweep's own convergent semantics: a
+   run with zero jobs whose cancel endpoint answers 409 (a refusal
+   the server still lists queued) or 404 (gone) is **resolved
+   residue** - printed as `resolved=<run-id> already_refused` /
+   `resolved=<run-id> gone` and not counted; a run with jobs
+   (`jobs_waiting=<run-id> jobs=<n>`, the runner-capacity wait that
+   must not be cancelled), a live cancel path, or any query failure
+   counts as remaining, so the alarm contract is unchanged for
+   anything genuinely actionable. Prints `run_count=<N>` (the
+   remaining count) and exits 0 whether N is zero or non-zero;
+   exits 1 on a dead list query so a dead re-measure can never read
+   as a resolved window. The mode and the sweep share one anchored
+   409/404/other classification helper, so neither can read a
+   cancel answer the other disagrees with. The by-hand backstop:
+   ```bash
+   REPOSITORY=kubestellar/kubestellar-mcp scripts/startup_failure_patrol.sh stuck-queued-residue-count
+   ```
+   The canary's stuck step still re-measures with
+   `stuck-queued-count` (the workflow half, alert-canary.yml's
+   `COUNT_AFTER` line, waits for a lane that can push
+   `.github/workflows/`). The applying lane's replacement is one
+   line - the re-measure invocation switches from the count mode to
+   the residue mode:
+   ```yaml
+          COUNT_AFTER=$(scripts/startup_failure_patrol.sh stuck-queued-residue-count)
+   ```
+   with the `COUNT_AFTER=${COUNT_AFTER#run_count=}` capture line
+   below it unchanged. Until that line lands, the canary keeps
+   redding daily on the refused cohort by design - the alarm
+   contract is unchanged and correct; what the count-mode
+   re-measure cannot do is give that alarm an end state, which is
+   exactly what the residue mode exists for.
 13. **The alert canary's own run leaves no structured outcome record**
    (the homebrew-tap #978 / console-kb #4183 class, this
    repository's instance): one canary run measures four
