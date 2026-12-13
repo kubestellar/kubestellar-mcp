@@ -223,9 +223,28 @@ jobs:
       - name: Install Syft
         uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
 
-      - name: Create and push tag
+      - name: Changelog pre-flight
+        # kubestellar-mcp#1596, the port of console#25605's gate: the weekly
+        # stable is the release consumers pin, and v0.9.27 shipped with
+        # GoReleaser's auto-generated commit-subject notes while the curated
+        # record sat unpromoted under [Unreleased]. This step fails the
+        # release BEFORE the tag is pushed when CHANGELOG.md is not
+        # release-ready for the version being cut: entry bullets still under
+        # [Unreleased] (the promotion was not performed) or no matching
+        # "## [vX.Y.Z]" section. Nightly channel tags are exempt (the
+        # changelog covers stable releases only - CONTRIBUTING.md); the
+        # checker enforces that exemption itself by tag shape, so this step
+        # runs unconditionally on the release path and stays green on
+        # nightlies. The promotion is the manual pre-tag act CONTRIBUTING.md
+        # already documents; this gate makes forgetting it a red release run
+        # instead of an unannounced stable with commit-subject notes.
         run: |
           VERSION="${{ needs.determine-version.outputs.version }}"
+          TAG="${VERSION}" bash scripts/check-release-changelog.sh
+
+      - name: Create and push tag
+        run: |
+          VERSION="${{ needs.determine-version.outputs.version }}
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
