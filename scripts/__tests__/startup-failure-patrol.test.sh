@@ -2197,8 +2197,10 @@ assert_contains "stuck-queued-cancel failed-list diagnostic names the mode" "$ou
   "stuck-queued-cancel: gh api failed"
 assert_not_contains "stuck-queued-cancel failed-list prints no count line" "$output" "cancelled_count="
 
-# --- 60. a cancel that answers 409 Conflict counts as done
-# (idempotence: a re-run after a partial sweep converges) ---
+# --- 60. a cancel that answers 409 Conflict is a refusal counted on
+# its own leg, never as cancelled (#1599, the console #25804 sibling:
+# the 2026-12-13 first record-bearing sweep answered 409 on its one
+# zombie nobody else could have cancelled, and it stayed queued) ---
 stub_cancel_409="$work_dir/stub_cancel_409"
 mkdir -p "$stub_cancel_409"
 cat > "$stub_cancel_409/gh" <<STUB
@@ -2226,9 +2228,12 @@ chmod +x "$stub_cancel_409/gh"
 output=$(GH="$stub_cancel_409/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
   "$SCRIPT" stuck-queued-cancel 2>&1)
 code=$?
-assert_exit_code "stuck-queued-cancel 409-already-done exit" 0 "$code"
-assert_contains "stuck-queued-cancel 409 counts as cancelled" "$output" "cancelled_count=1"
-assert_contains "stuck-queued-cancel 409 notes already-cancelled on stderr" "$output" "already cancelled"
+assert_exit_code "stuck-queued-cancel 409-refused exit" 0 "$code"
+assert_contains "stuck-queued-cancel 409 never counts as cancelled" "$output" "cancelled_count=0"
+assert_contains "stuck-queued-cancel 409 prints its own refusal leg" "$output" "refused_count=1"
+assert_contains "stuck-queued-cancel 409 prints the refused run line" "$output" "refused=47900771092"
+assert_contains "stuck-queued-cancel 409 names the refusal on stderr" "$output" "cancel refused (409)"
+assert_not_contains "stuck-queued-cancel 409 no already-cancelled wording" "$output" "already cancelled"
 
 # --- 61. a cancel that answers 404 Not Found counts as done (the
 # run vanished between list and cancel; the sweep converges) ---
