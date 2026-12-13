@@ -140,10 +140,20 @@ Covered packages:
   `ClusterVersion` probe (a real dynamic Get that returns not-found here)
   falls through to its vanilla-Kubernetes branch —
   `Discovery().ServerVersion`, `Nodes().List`, and `Pods().List` all run
-  live against the apiserver. The OpenShift/OLM/Helm-only tools
-  (`check_olm_operator_upgrades`, `check_helm_release_upgrades`,
-  `trigger_openshift_upgrade`) need CRDs / Helm-release secrets and stay
-  with the package's unit tests.
+  live against the apiserver. The OpenShift arms of the same four
+  dual-branch tools run in `upgrades_openshift_test.go`
+  (kubestellar-mcp#1604): it seeds the three OpenShift CRDs
+  (`ClusterVersion`, `ClusterOperator`, `MachineConfigPool`) with the same
+  open-schema `createOpenCRD` pattern `policy_test.go` uses, creates a
+  `version` ClusterVersion plus one ClusterOperator and one
+  MachineConfigPool with hand-written status blocks, and asserts each
+  tool's OpenShift render (`**Cluster Type:** OpenShift`, the target
+  version and progress message, the CO/MCP table rows, the
+  OpenShift-specific prerequisite checks) against the live apiserver. The
+  OpenShift/OLM/Helm-only tools (`check_olm_operator_upgrades`,
+  `check_helm_release_upgrades`, `trigger_openshift_upgrade`) still need
+  OLM/Helm machinery beyond plain CRDs and stay with the package's unit
+  tests.
 
 - `pkg/deploy/mcp/gitops` — `sync_from_git`, `reconcile`, `preview_changes`
   (`gitops_test.go`): builds a real local git repository (the same
