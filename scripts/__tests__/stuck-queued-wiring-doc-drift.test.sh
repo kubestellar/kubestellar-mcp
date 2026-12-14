@@ -421,6 +421,39 @@ else
     "the summary above the CANCEL_OUT invocation must keep naming what the arms below do: only a 404 answer counts as done, a 409 is terminal residue counted on the refused_count leg below (#1599) (issue #1611)"
 fi
 
+# Case 12 (issue #1618, the live wiring defect of the #1614 switch):
+# the residue mode's stdout is MULTI-LINE on any window it
+# classifies - one `resolved=<id> already_refused` /
+# `resolved=<id> gone` / `jobs_waiting=<id> jobs=<n>` line per run
+# before the final `run_count=<N>` - so the canary's COUNT_AFTER
+# capture must read the run_count line alone (the anchored
+# `sed -n 's/^run_count=//p'` line read, the same shape the
+# CANCELLED/REFUSED legs use on the cancel mode's multi-line
+# stdout), never the whole stdout through the count mode's prefix
+# strip. The prefix-strip shape served stuck-queued-count, whose
+# stdout contract is one clean line, but on the residue mode's
+# first live run against this repository's 409-refused zombie
+# (canary run 49240910463) it left COUNT_AFTER holding
+# `resolved=47900771092 already_refused\nrun_count=0`, the
+# `[ ... -eq 0 ]` test died with `integer expected`, and the canary
+# red on exactly the refused cohort the residue mode exists to
+# stop redding on. Pinned in both directions: the whole-stdout
+# prefix-strip capture must stay out of the canary, and the
+# anchored line read must stay in.
+if grep -qF 'COUNT_AFTER=${COUNT_AFTER#run_count=}' "$CANARY"; then
+  fail "the canary still captures the residue re-measure through the count mode's prefix strip" \
+    "the residue mode prints one classification line per run before run_count (multi-line stdout), so the whole-stdout prefix strip leaves a non-integer in COUNT_AFTER and reds the canary on resolved residue (issue #1618, canary run 49240910463); read the run_count line alone with the anchored sed line read"
+else
+  pass "the canary no longer captures the residue re-measure through the count mode's prefix strip"
+fi
+
+if grep -qF "COUNT_AFTER=\"\$(printf '%s\\n' \"\$RESIDUE_OUT\" | sed -n 's/^run_count=//p')\"" "$CANARY"; then
+  pass "the canary captures the residue re-measure through the anchored run_count line read"
+else
+  fail "the canary lost the anchored run_count line read on the residue re-measure" \
+    "COUNT_AFTER must be read from the residue mode's run_count line alone (the sed line read), never from the whole multi-line stdout (issue #1618)"
+fi
+
 echo ""
 if [ "$TESTS_FAILED" -ne 0 ]; then
   echo "✗ $TESTS_FAILED of $TESTS_RUN drift checks failed"

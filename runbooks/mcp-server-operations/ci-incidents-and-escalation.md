@@ -434,9 +434,13 @@ down with no one aware, for an unbounded number of weeks.
    The canary's stuck step re-measures with the residue mode
    (issue #1614, the workflow half of #1599's script landing:
    alert-canary.yml's `COUNT_AFTER` line invokes
-   `stuck-queued-residue-count`, with the
-   `COUNT_AFTER=${COUNT_AFTER#run_count=}` capture line below it
-   unchanged), so the refused cohort no longer reds the canary
+   `stuck-queued-residue-count`, captured through the anchored
+   line read `sed -n 's/^run_count=//p'` - issue #1618: the mode's
+   stdout carries one classification line per run before the
+   count, so a whole-stdout capture plus the count mode's prefix
+   strip left a non-integer in `COUNT_AFTER` and redded the canary
+   on the refused cohort the mode exists to stop redding on), so
+   the refused cohort no longer reds the canary
    daily by design - the alarm contract is unchanged and correct
    for anything genuinely actionable; the end state the count-mode
    re-measure could never reach is exactly what the residue mode
