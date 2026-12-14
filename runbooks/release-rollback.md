@@ -60,6 +60,18 @@ the stable, and the next weekly run is green again. Only the missing
 stable for the week is user-visible; nightlies kept publishing
 throughout.
 
+**Performing the promotion will not redden the containment suite.**
+`scripts/__tests__/changelog-tag-containment-drift.test.sh` (the #1457
+mislabel guard) skips a version section whose tag does not exist yet -
+that staged state is exactly what this gate requires before the tag is
+pushed, so the promotion PR's own run stays green on a full checkout
+(kubestellar-mcp#1628; the skip is named in the checker's summary line,
+never silent). A containment red that names a bullet *inside the section
+being cut* after the tag has landed is a genuine post-tag mislabel (a
+merge that missed the tag, the #1447 rebase-collision class) - move that
+bullet to the section whose tag contains its merge, or back under
+`[Unreleased]` if the change is not released at all.
+
 If the red step is anything other than `Changelog pre-flight`, continue
 with the generic steps:
 

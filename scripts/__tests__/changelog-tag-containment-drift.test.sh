@@ -51,6 +51,25 @@
 # --tags --unshallow` before it); this lane's token cannot push
 # workflow files, so the wiring is named here rather than shipped.
 #
+# #1628 corrected two things this header and the skip line claimed:
+#   - "the scheduled full-checkout run asserts the real tree" was
+#     false: build-test.yml (the only workflow running the shell
+#     tests, daily 06:00 UTC) checks out with the default shallow
+#     fetch - its scheduled run 49224704512 printed the skip line
+#     naming a run that does not exist. No CI run asserts the real
+#     tree until the fetch-depth wiring lands (the issue carries the
+#     exact replacement).
+#   - The pre-flight release gate (#1613) requires the changelog
+#     promotion BEFORE the tag is pushed, so a full checkout between
+#     the promotion PR and the tag push holds a version section whose
+#     tag does not exist yet. The checker now skips that section's
+#     bullets (naming it in the exit-0 summary) instead of flagging
+#     every promoted bullet as mislabeled; the moment the tag exists
+#     the ordinary rule applies, and the keyword citation form
+#     (`kubestellar-mcp#N`, the house style 11 of 12 current
+#     [Unreleased] bullets carry) is now read too, not only the
+#     trailing `(#N)` form.
+#
 # These tests verify:
 #   1. Synthetic repository: a released section carrying an entry
 #      whose merge commit is not in the tag fails the check and names
@@ -63,6 +82,16 @@
 #   4. Real tree: clean when the checkout carries tags and history
 #      (both mislabels repaired); loud SKIPPED notice when it does not
 #      (never a silent vacuous pass).
+#   5. Synthetic repository: a pre-tag staged promotion section (tag
+#      not pushed yet) passes, named in the summary - the state the
+#      Changelog pre-flight gate requires must not read as mislabeled
+#      (#1628).
+#   6. Synthetic repository: once the tag lands, a bullet added to the
+#      section AFTER the tag is still caught - the staged-section
+#      guard must not swallow the class this suite exists for.
+#   7. Synthetic repository: a keyword-form citation
+#      (`kubestellar-mcp#N`) on a mislabeled entry is seen and named -
+#      the house citation form the original regex could not read.
 #
 # Usage:
 #   bash scripts/__tests__/changelog-tag-containment-drift.test.sh
@@ -141,6 +170,59 @@ def merges_matching(pr):
     return [l for l in r.stdout.strip().split("\n") if l]
 
 
+def merges_matching_keyword(pr):
+    """Merge commits whose subject cites the bare issue number #N.
+
+    The keyword-citation form (#1628): this changelog's house style
+    writes citations as `kubestellar-mcp#1599` mid-sentence, not as the
+    trailing `(#1599)` the original regex matched - 11 of the 12 bullets
+    under [Unreleased] at main d90da68 carried only the keyword form, so
+    the checker was blind to them. This greps the same history for the
+    bare `#N` with subject-side word boundaries (not a longer number,
+    not part of `kubestellar-mcp#N` already counted, not a slash path
+    like scanner/fix-1599) and is only consulted through find_citations.
+    """
+    r = subprocess.run(
+        ["git", "-C", str(root), "log", "--format=%H %s", f"--grep=#{pr}",
+         "--all"],
+        capture_output=True,
+        text=True,
+    )
+    shas = []
+    for line in r.stdout.strip().split("\n"):
+        if not line:
+            continue
+        sha, _, subject = line.partition(" ")
+        if re.search(rf"(?<![\d/])#{pr}(?!\d)", subject):
+            shas.append(sha)
+    return shas
+
+
+def find_citations(line):
+    """Every issue number a changelog bullet cites, in either house form.
+
+    The two forms this repository writes (#1628): the trailing merge
+    citation `(#1612)` (the original #1457 regex, unchanged in behavior)
+    and the mid-sentence keyword citation `kubestellar-mcp#1599` (also a
+    bare `#1599` where the sentence names the issue without the repo
+    prefix, e.g. "Landed the #1599 workflow half the script half left
+    open"). Both resolve through merges_matching/merges_matching_keyword
+    respectively; a number cited in both forms on one line is deduped.
+    """
+    refs = []
+    for pr in re.findall(r"\(#(\d+)\)", line):
+        if pr not in refs:
+            refs.append(pr)
+    for pr in re.findall(r"kubestellar-mcp#(\d+)", line):
+        if pr not in refs:
+            refs.append(pr)
+    if not refs:
+        for pr in re.findall(r"(?<![\w/-])#(\d+)(?!\d)", line):
+            if pr not in refs:
+                refs.append(pr)
+    return refs
+
+
 def is_ancestor(sha, tag):
     r = subprocess.run(
         ["git", "-C", str(root), "merge-base", "--is-ancestor", sha, tag],
@@ -184,7 +266,32 @@ def line_head_at_tag(line, tag):
     )
 
 
+def tag_exists(tag):
+    """True when the section's tag exists in this repository.
+
+    The pre-tag staged-promotion state (#1628): the Changelog pre-flight
+    gate (kubestellar-mcp#1613) requires the promotion to land BEFORE
+    the tag is pushed - [Unreleased] empty, the bullets under the new
+    version heading - so a full checkout between the promotion PR and
+    the tag push holds a released-looking section whose tag does not
+    exist yet. Every containment question about such a section is
+    unanswerable by construction (the ancestor probe and both at-tag
+    carve-outs all fail on a missing ref), so before this guard the
+    gate-required state read as a whole-section mislabel. The section's
+    bullets are skipped until the tag exists; the moment it does, the
+    ordinary rule applies unchanged, so a post-tag bullet landing in the
+    section is still caught (the case-6 regression below).
+    """
+    r = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--verify", "--quiet",
+         f"refs/tags/{tag}"],
+        capture_output=True,
+    )
+    return r.returncode == 0
+
+
 mislabeled = []
+staged_sections = []
 section = None
 for line in text.split("\n"):
     heading = re.match(r"^## \[(v[\d.]+)\]", line)
@@ -195,13 +302,24 @@ for line in text.split("\n"):
         continue
     if not line.startswith("- "):
         continue
-    refs = re.findall(r"\(#(\d+)\)", line)
+    # The pre-tag staged promotion (#1628): a section whose tag does not
+    # exist yet is the state the Changelog pre-flight gate requires
+    # before the tag is pushed, not a mislabel. Its bullets are skipped
+    # here and the section is named in the exit-0 summary line so the
+    # skip is visible, never silent. The moment the tag exists, the
+    # ordinary rule applies to the section.
+    if not tag_exists(section):
+        if section not in staged_sections:
+            staged_sections.append(section)
+        continue
+    refs = find_citations(line)
     if not refs:
         continue
     resolved_any = False
     contained = False
     for pr in refs:
-        for sha in merges_matching(pr):
+        shas = merges_matching(pr) + merges_matching_keyword(pr)
+        for sha in shas:
             resolved_any = True
             if is_ancestor(sha, section):
                 contained = True
@@ -220,6 +338,20 @@ for line in text.split("\n"):
             )
         else:
             mislabeled.append(f"{section}: {head}")
+
+if mislabeled:
+    print("\n".join(mislabeled))
+    sys.exit(1)
+staged_note = ""
+if staged_sections:
+    staged_note = (
+        " (pre-tag staged sections, tag not pushed yet - bullets skipped"
+        f" until the tag exists, #1628: {', '.join(sorted(staged_sections))})"
+    )
+print(
+    "changelog-tag-containment: every released section matches its tag"
+    + staged_note
+)
 
 if mislabeled:
     print("\n".join(mislabeled))
@@ -423,6 +555,194 @@ else
   fi
 fi
 
+# ─── Test 5: the pre-tag staged promotion passes, named ─────────────────────
+
+echo "── synthetic: a staged promotion section (tag not pushed yet) passes, named"
+
+# The #1628 shape: the Changelog pre-flight gate (#1613) requires the
+# promotion to land BEFORE the tag is pushed, so between the promotion
+# PR and the tag push the changelog holds a v1.1.0 section with no
+# v1.1.0 tag. The pre-guard checker flagged every promoted bullet as a
+# mislabel on a full checkout (the ancestor probe and both carve-outs
+# fail on a missing ref), reddening the exact PR that makes the release
+# green. The section's bullets are skipped, and the exit-0 summary line
+# names the staged section so the skip is visible, never silent.
+cat > "$SYNREPO/CHANGELOG.md" << 'MD'
+# Changelog
+
+## [Unreleased]
+
+## [v1.1.0] - 2026-06-01
+
+### Fixed
+- Fixed the real thing that shipped in v1.0.0 (#100).
+- Staged the promotion the pre-flight gate requires (kubestellar-mcp#1628).
+
+## [v1.0.0] - 2026-01-01
+
+### Fixed
+- Fixed the real thing that shipped in v1.0.0 (#100).
+- Documented the runbook gaps tracked by the inner issue (#200).
+
+MD
+git -C "$SYNREPO" add -A
+git -C "$SYNREPO" commit --quiet -m "docs: stage the v1.1.0 promotion before the tag (kubestellar-mcp#1628)"
+
+if out="$(check "$SYNREPO/CHANGELOG.md" "$SYNREPO")"; then
+  if grep -qF "pre-tag staged sections" <<< "$out" && grep -qF "v1.1.0" <<< "$out"; then
+    pass "a staged promotion section passes, named in the summary"
+  else
+    fail "a staged promotion section passes, named in the summary" "passed but the staged section is not named in the summary: $out"
+  fi
+else
+  fail "a staged promotion section passes, named in the summary" "$out"
+fi
+
+# ─── Test 6: once the tag lands, a post-tag bullet is still caught ──────────
+
+echo "── synthetic: after the tag lands, a post-tag bullet in the section is caught"
+
+# The guard must not swallow the class this suite exists for: the moment
+# the v1.1.0 tag exists, the ordinary rule applies to the section, and a
+# bullet whose merge is NOT an ancestor of the tag (landed after the
+# promotion, before or after the tag) is a genuine mislabel again.
+cat > "$SYNREPO/entry.txt" << 'X'
+the in-tag promotion commit is non-empty
+X
+git -C "$SYNREPO" add -A
+git -C "$SYNREPO" commit --quiet -m "chore: the commit the v1.1.0 tag points at (kubestellar-mcp#1628)"
+git -C "$SYNREPO" tag v1.1.0
+# A post-tag bullet: committed AFTER the tag, so its merge is not an
+# ancestor of v1.1.0 (the fixture order matters - the tag must land on
+# the promotion state before the mislabel commit exists).
+# The post-tag bullet: its merge is committed AFTER the tag and cites a
+# number no earlier synthetic merge used (#103), so neither the ancestor
+# probe nor the at-tag carve-outs can rescue it.
+cat > "$SYNREPO/CHANGELOG.md" << 'MD'
+# Changelog
+
+## [Unreleased]
+
+## [v1.1.0] - 2026-06-01
+
+### Fixed
+- Fixed the real thing that shipped in v1.0.0 (#100).
+- Staged the promotion the pre-flight gate requires (kubestellar-mcp#1628).
+- Added a Community section to the README after the tag (#103).
+
+## [v1.0.0] - 2026-01-01
+
+### Fixed
+- Fixed the real thing that shipped in v1.0.0 (#100).
+- Documented the runbook gaps tracked by the inner issue (#200).
+
+MD
+git -C "$SYNREPO" add -A
+git -C "$SYNREPO" commit --quiet -m "docs: post-tag entry in the released section (#103)"
+
+if out="$(check "$SYNREPO/CHANGELOG.md" "$SYNREPO")"; then
+  fail "after the tag lands, a post-tag bullet in the section is caught" "check passed on the post-tag bullet under the now-existing tag"
+else
+  if grep -q "v1.1.0: .*Community section" <<< "$out"; then
+    pass "after the tag lands, a post-tag bullet in the section is caught, entry named"
+  else
+    fail "after the tag lands, a post-tag bullet in the section is caught, entry named" "wrong output: $out"
+  fi
+fi
+
+# ─── Test 7: keyword-form citations are read ────────────────────────────────
+
+echo "── synthetic: a keyword-form citation (kubestellar-mcp#N) on a mislabeled entry is named"
+
+# The #1628 visibility finding: the house citation form is
+# `kubestellar-mcp#N` mid-sentence - 11 of the 12 bullets under
+# [Unreleased] at main d90da68 carried only that form, so the original
+# `(#N)` regex was blind to them. A mislabeled entry citing the keyword
+# form must fail and be named, or the widened coverage is not real.
+cat > "$SYNREPO/CHANGELOG.md" << 'MD'
+# Changelog
+
+## [Unreleased]
+
+## [v1.0.0] - 2026-01-01
+
+### Fixed
+- Fixed the real thing that shipped in v1.0.0 (#100).
+- Documented the runbook gaps the keyword citation names (kubestellar-mcp#201).
+
+MD
+# The post-tag keyword-cited merge: not an ancestor of v1.0.0.
+git -C "$SYNREPO" add -A
+git -C "$SYNREPO" commit --quiet -m "fix: the follow-up the keyword citation points at (kubestellar-mcp#201)"
+
+if out="$(check "$SYNREPO/CHANGELOG.md" "$SYNREPO")"; then
+  fail "a keyword-form citation on a mislabeled entry is named" "check passed on the keyword-cited mislabel"
+else
+  if grep -q "v1.0.0: .*keyword citation" <<< "$out"; then
+    pass "a keyword-form citation on a mislabeled entry is named"
+  else
+    fail "a keyword-form citation on a mislabeled entry is named" "wrong output: $out"
+  fi
+fi
+
+# ─── Test 7b: the multi-citation form is read ───────────────────────────────
+
+echo "── synthetic: a multi-citation '(#N, ...)' on a mislabeled entry is named"
+
+# The second visibility half of #1628: the form "(#1560, the console
+# #25678 twin)" - a paren citation followed by a comma and more refs,
+# 37 bullets across the real changelog carry it - matched neither the
+# original trailing-paren regex (which requires the close paren right
+# after the digits) nor any keyword arm. The real v0.9.26 x/net
+# mislabel hid behind exactly this shape. The bare-#N arm must read
+# the numbers inside it.
+cat > "$SYNREPO/CHANGELOG.md" << 'MD'
+# Changelog
+
+## [Unreleased]
+
+## [v1.0.0] - 2026-01-01
+
+### Fixed
+- Fixed the real thing that shipped in v1.0.0 (#100).
+- Bumped the dependency and the twin (#104, the console sibling).
+
+MD
+git -C "$SYNREPO" add -A
+git -C "$SYNREPO" commit --quiet -m "fix: the multi-cited follow-up (#104)"
+
+if out="$(check "$SYNREPO/CHANGELOG.md" "$SYNREPO")"; then
+  fail "a multi-citation form on a mislabeled entry is named" "check passed on the multi-cited mislabel"
+else
+  if grep -q "v1.0.0: .*Bumped the dependency" <<< "$out"; then
+    pass "a multi-citation form on a mislabeled entry is named"
+  else
+    fail "a multi-citation form on a mislabeled entry is named" "wrong output: $out"
+  fi
+fi
+
+# ─── Test 7c: the skip line carries no falsified full-checkout claim ────────
+
+echo "── the skip lines name the honest condition, not a nonexistent scheduled run"
+
+# #1628's falsified-claim finding: both skip messages asserted "the
+# scheduled full-checkout run asserts the real tree" while no CI run
+# does (build-test.yml checks out shallow; scheduled run 49224704512
+# printed the claim from inside the very run it named). A skip line is
+# the only signal a shallow CI run gets, so it must state where the
+# real assertion actually happens. Pinned in both directions: the
+# falsified sentence stays out, and the honest pointer stays in.
+SUITE_TEXT="$(cat "$0")"
+if grep -qF "the scheduled full-checkout run asserts the real tree" <<< "$(grep -A1 '^  skip "real-tree containment' "$0" | head -2)"; then
+  fail "the skip lines carry no falsified scheduled-run claim" "a skip message still asserts a scheduled full-checkout run exists"
+else
+  if grep -qF "fetch-depth: 0" <<< "$SUITE_TEXT" && grep -qF "No CI run asserts the real tree today" <<< "$SUITE_TEXT"; then
+    pass "the skip lines carry no falsified scheduled-run claim, honest condition pinned"
+  else
+    fail "the skip lines carry no falsified scheduled-run claim, honest condition pinned" "the skip messages lost the honest condition (the fetch-depth pointer)"
+  fi
+fi
+
 # ─── Test 4: the real tree, when the checkout can verify it ─────────────────
 
 echo "── the real CHANGELOG.md (full-checkout assertion, loud skip when shallow)"
@@ -431,13 +751,24 @@ echo "── the real CHANGELOG.md (full-checkout assertion, loud skip when shal
 # actions/checkout is a shallow, tagless fetch in which nothing
 # resolves - running the assertion there would report a vacuous green
 # (every entry skipped). Detect that condition and skip loudly rather
-# than lie: the scheduled daily run and full checkouts assert for real.
+# than lie. #1628's finding: NO CI run asserts the real tree - the
+# scheduled build-test run checks out shallow too (its checkout has no
+# fetch-depth), so the old skip message ("the scheduled full-checkout
+# run asserts the real tree") named a run that does not exist. The
+# honest condition: this check asserts the real tree only in a full
+# checkout (a developer clone, or CI once build-test.yml's checkout
+# gains fetch-depth: 0 - a workflows-capable lane's one-liner, tracked
+# in the issue). Until then the skip line must not claim otherwise.
 if ! git -C "$ROOT" rev-parse --verify --quiet 'refs/tags/v0.9.26' >/dev/null 2>&1; then
-  skip "real-tree containment: no tags in this checkout (shallow fetch); the checker itself was verified on the synthetic repo above, and the scheduled full-checkout run asserts the real tree"
+  skip "real-tree containment: no tags in this checkout (shallow fetch); the checker itself was verified on the synthetic repo above. No CI run asserts the real tree today (build-test.yml checks out shallow); a full local checkout does, and CI will once its checkout gains fetch-depth: 0 (issue #1628)"
 elif [ "$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 0)" -lt 5 ]; then
-  skip "real-tree containment: shallow history in this checkout; the checker itself was verified on the synthetic repo above, and the scheduled full-checkout run asserts the real tree"
+  skip "real-tree containment: shallow history in this checkout; the checker itself was verified on the synthetic repo above. No CI run asserts the real tree today (build-test.yml checks out shallow); a full local checkout does, and CI will once its checkout gains fetch-depth: 0 (issue #1628)"
 elif out="$(check "$ROOT/CHANGELOG.md" "$ROOT")"; then
-  pass "real tree is clean (both mislabels repaired)"
+  if grep -qF "pre-tag staged sections" <<< "$out"; then
+    pass "real tree is clean (both mislabels repaired); staged pre-tag section skipped by name in the summary"
+  else
+    pass "real tree is clean (both mislabels repaired)"
+  fi
 else
   fail "real tree is clean (both mislabels repaired)" "$out"
 fi
