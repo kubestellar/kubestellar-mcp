@@ -29,10 +29,12 @@ File an issue or comment here to influence what gets prioritized.
 | Structured per-tool-call audit logging | ✅ Shipped - `pkg/mcp/rpcloop.InstrumentToolCall` with trace/span IDs |
 | GitOps SSRF protection | ✅ Shipped - `pkg/security/netguard` blocks disallowed outbound IPs, classified as `blocked_ip` in tool-error metrics |
 | Envtest GitOps integration coverage | ✅ Shipped - `pkg/deploy/mcp/gitops` tools exercised against a live apiserver |
-| Release cadence | ✅ Weekly stable (v0.9.23 Nov 11, v0.9.24 Nov 16, v0.9.25 Nov 23, v0.9.26 Dec 6) plus nightlies |
+| Release cadence | ✅ Weekly stable (v0.9.25 Nov 23, v0.9.26 Dec 6, v0.9.27 Dec 13) plus nightlies |
+| Changelog pre-flight on the stable tag | ✅ Shipped - `Changelog pre-flight` in `release.yml` (#1613, issue #1596, the port of console#25389) runs `scripts/check-release-changelog.sh` before the tag push and fails the release when entry bullets still sit under `[Unreleased]` or the `## [vX.Y.Z]` section for the version being cut does not exist (nightly tags are exempt by tag shape) |
 | OpenSSF Scorecard CI | ✅ Fixed — stale worktree submodule removed (#170) |
 | Dependabot / automated dep updates | ✅ Configured — `.github/dependabot.yml` (#179) |
 | Workflow action pinning | ✅ Shipped - every `uses:` in `.github/workflows/` resolves to a 40-char commit SHA |
+| Scheduled-workflow liveness watch | ✅ Shipped - `startup-failure-patrol.yml` (the `startup_failure` burst class, #1536) plus the `alert-canary.yml` liveness, stuck-queued and dependency-audit legs, and the `incident-label-ensure.yml` liveness leg the canary gained with #1624: every scheduled workflow that carries a guarantee now has a detector for the run-that-never-starts and never-runs classes, with the by-hand backstop recorded in the runbooks |
 | Branch protection on `main` | ⚠️ Partial — a repository ruleset blocks deletion and force-pushes and requests Copilot review, but no rule requires a human approver or status checks yet; the #178 ask (PR + 1 approver + required checks) remains a repo-admin action |
 
 ---
@@ -46,6 +48,7 @@ File an issue or comment here to influence what gets prioritized.
 - [x] Link from main `kubestellar/kubestellar` README ecosystem section - linked in the ecosystem table and the AI-native stack callout
 
 ### Technical debt / hardening
+- [x] Gate the weekly stable tag on the changelog promotion state — the `Changelog pre-flight` step in `release.yml` (#1596, ported from console#25389's gate by PR #1613) runs `scripts/check-release-changelog.sh` between the version calculation and the tag push, failing the release when `[Unreleased]` still carries entry bullets or the version section is missing (the state that shipped v0.9.27 with commit-subject release notes while the curated record sat unpromoted); `scripts/__tests__/check-release-changelog.test.sh` pins both drift classes, the release-ready state and the nightly exemption, and `scripts/__tests__/changelog-tag-containment-drift.test.sh` carries the pre-tag promotion state (#1628) so the containment guard and the pre-flight agree on the staged-promotion shape
 - [x] Fix OpenSSF Scorecard CI — remove stale `.worktrees/docs-61-62` from git index (#170)
 - [x] Configure Dependabot for automated Go module updates (#179)
 - [ ] Enforce branch protection on `main` (require PR + 1 approver + status checks) — repo-admin action, not fixable in a code PR; closed not-planned, remains outstanding (#178). Partial protection exists since January 2026: the "Copilot review for default branch" ruleset blocks deletion and force-pushes and requests Copilot review on default-branch PRs, but adds no human-approver or check requirement
@@ -111,4 +114,4 @@ File an issue or comment here to influence what gets prioritized.
 
 ---
 
-*Maintained by the KubeStellar MCP sub-project. Last updated: 2026-12-10.*
+*Maintained by the KubeStellar MCP sub-project. Last updated: 2026-12-14.*
