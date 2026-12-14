@@ -203,7 +203,8 @@
 #   each other by canary-summary-wiring-doc-drift.test.sh):
 #    57. an all-clean measured window emits the single CANARY_SUMMARY
 #        line with the stable key order (patrol_liveness,
-#        audit_liveness, stuck_status, stuck_run_count, notify_status,
+#        audit_liveness, label_liveness, stuck_status,
+#        stuck_run_count, notify_status,
 #        notify_run_count, action) and exit 0;
 #    58. an unbound leg defaults to the literal "unknown" - never
 #        "success"/"clean"/"pass"/"0" - so an absent measurement
@@ -211,7 +212,8 @@
 #        polarity the tap #978 and kb #4183 script halves landed);
 #    59. a detected window (a failed patrol-liveness step, a failed
 #        audit-liveness step - #1575's record half, bound verbatim
-#        from its step outcome - a stuck
+#        from its step outcome - a failed label-liveness step
+#        (#1624's record half, the same verbatim shape) - a stuck
 #        run, a failing or overdue notify job) is the canary DETECTING
 #        its class, not a record error: the record carries it, the
 #        mode exits 0, the alarm belongs to the step that filed it -
@@ -221,9 +223,9 @@
 #        if: always() and is the step that can wash a red out;
 #    61. an out-of-vocabulary bound value exits 1 BEFORE any emission
 #        (a partial record is worse than none - it reads as a run that
-#        happened), for each leg's vocabulary (the audit leg's
-#        vocabulary is the step-outcome set without query_error - its
-#        step writes no status output to derive one from);
+#        happened), for each leg's vocabulary (the audit and label
+#        legs' vocabulary is the step-outcome set without query_error -
+#        their steps write no status output to derive one from);
 #    62. the status/count cross-checks reject a broken binding pair
 #        before emission: clean requires 0, stuck requires a positive
 #        integer, query_error requires the literal "unknown", pass
@@ -2921,14 +2923,14 @@ assert_contains "stuck-queued-residue-count list argv page size" \
 # --- 67. canary-summary: an all-clean measured window emits the record ---
 # (#1572, the tap #978 / kb #4183 class, this repository's instance.)
 output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
-  PATROL_LIVENESS=success AUDIT_LIVENESS=success \
+  PATROL_LIVENESS=success AUDIT_LIVENESS=success LABEL_LIVENESS=success \
   STUCK_STATUS=clean STUCK_RUN_COUNT=0 STUCK_ACTION=none \
   NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
   "$SCRIPT" canary-summary 2>&1)
 code=$?
 assert_exit_code "canary-summary clean exit" 0 "$code"
 assert_contains "canary-summary clean line" "$output" \
-  'CANARY_SUMMARY: {"patrol_liveness":"success","audit_liveness":"success","stuck_status":"clean","stuck_run_count":"0","notify_status":"pass","notify_run_count":"7","stuck_action":"none","unvalidated_action":"unknown","action":"none"}'
+  'CANARY_SUMMARY: {"patrol_liveness":"success","audit_liveness":"success","label_liveness":"success","stuck_status":"clean","stuck_run_count":"0","notify_status":"pass","notify_run_count":"7","stuck_action":"none","unvalidated_action":"unknown","action":"none"}'
 line_count="$(printf '%s\n' "$output" | grep -c . || true)"
 if [ "$line_count" -eq 1 ]; then
   pass "canary-summary clean single line"
@@ -2951,6 +2953,8 @@ assert_contains "canary-summary unbound patrol leg" "$output" \
   '"patrol_liveness":"unknown"'
 assert_contains "canary-summary unbound audit leg" "$output" \
   '"audit_liveness":"unknown"'
+assert_contains "canary-summary unbound label leg" "$output" \
+  '"label_liveness":"unknown"'
 assert_contains "canary-summary unbound stuck leg" "$output" \
   '"stuck_status":"unknown"'
 assert_contains "canary-summary unbound stuck count leg" "$output" \
@@ -2965,6 +2969,8 @@ assert_not_contains "canary-summary unbound never reads success" "$output" \
   '"patrol_liveness":"success"'
 assert_not_contains "canary-summary unbound audit never reads success" "$output" \
   '"audit_liveness":"success"'
+assert_not_contains "canary-summary unbound label never reads success" "$output" \
+  '"label_liveness":"success"'
 assert_not_contains "canary-summary unbound never reads clean" "$output" \
   '"stuck_status":"clean"'
 assert_not_contains "canary-summary unbound never reads pass" "$output" \
@@ -3010,6 +3016,24 @@ assert_contains "canary-summary detected-audit leg" "$output" \
 assert_not_contains "canary-summary detected-audit patrol stays clean" "$output" \
   '"patrol_liveness":"failure"'
 
+# The label-liveness leg's own detected reading (#1624's record half):
+# a failed label-liveness step (its zero-run alarm branch filed the
+# dead-label-ensure tracker and exited 1) still records as a detected
+# window, exit 0, the same polarity the audit's failure leg carries.
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=success AUDIT_LIVENESS=success LABEL_LIVENESS=failure \
+  STUCK_STATUS=clean STUCK_RUN_COUNT=0 \
+  NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=issue \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary detected-label exit" 0 "$code"
+assert_contains "canary-summary detected-label leg" "$output" \
+  '"label_liveness":"failure"'
+assert_not_contains "canary-summary detected-label patrol stays clean" "$output" \
+  '"patrol_liveness":"failure"'
+assert_not_contains "canary-summary detected-label audit stays clean" "$output" \
+  '"audit_liveness":"failure"'
+
 output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
   PATROL_LIVENESS=success AUDIT_LIVENESS=skipped \
   STUCK_STATUS=clean STUCK_RUN_COUNT=0 \
@@ -3023,7 +3047,7 @@ assert_contains "canary-summary audit skipped passes through" "$output" \
   '"audit_liveness":"skipped"'
 
 output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
-  PATROL_LIVENESS=cancelled AUDIT_LIVENESS=cancelled \
+  PATROL_LIVENESS=cancelled AUDIT_LIVENESS=cancelled LABEL_LIVENESS=cancelled \
   STUCK_STATUS=unknown STUCK_RUN_COUNT=unknown \
   "$SCRIPT" canary-summary 2>&1)
 code=$?
@@ -3032,6 +3056,8 @@ assert_contains "canary-summary cancelled-outcome leg" "$output" \
   '"patrol_liveness":"cancelled"'
 assert_contains "canary-summary cancelled-outcome audit leg" "$output" \
   '"audit_liveness":"cancelled"'
+assert_contains "canary-summary cancelled-outcome label leg" "$output" \
+  '"label_liveness":"cancelled"'
 
 # --- 60. a dead query on any leg emits-then-exits-1 ---
 # The summary step runs if: always() and is the step that can wash a
@@ -3098,6 +3124,21 @@ assert_exit_code "canary-summary bad audit vocab exit" 1 "$code"
 assert_contains "canary-summary bad audit vocab message" "$output" \
   "AUDIT_LIVENESS must be one of unknown|success|failure|cancelled|skipped"
 assert_not_contains "canary-summary bad audit vocab emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+# The label leg's vocabulary is the step-outcome set without
+# query_error (the same shape as the audit leg - the label-liveness
+# step writes no status output to derive it from, #1624's wiring
+# binds the outcome verbatim), so a derived-style binding must be
+# rejected rather than silently read.
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  LABEL_LIVENESS=query_error \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary bad label vocab exit" 1 "$code"
+assert_contains "canary-summary bad label vocab message" "$output" \
+  "LABEL_LIVENESS must be one of unknown|success|failure|cancelled|skipped"
+assert_not_contains "canary-summary bad label vocab emits nothing" "$output" \
   "CANARY_SUMMARY:"
 
 output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
@@ -3175,7 +3216,7 @@ assert_contains "canary-summary notify-queryerror-unknown message" "$output" \
 # the run-wide action), so an existing grep over the earlier keys
 # cannot break.
 output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
-  PATROL_LIVENESS=success AUDIT_LIVENESS=success \
+  PATROL_LIVENESS=success AUDIT_LIVENESS=success LABEL_LIVENESS=success \
   STUCK_STATUS=stuck STUCK_RUN_COUNT=1 \
   STUCK_ACTION=comment UNVALIDATED_ACTION=none \
   NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=issue \
@@ -3183,7 +3224,7 @@ output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
 code=$?
 assert_exit_code "canary-summary stuck-action comment exit" 0 "$code"
 assert_contains "canary-summary stuck-action comment line" "$output" \
-  'CANARY_SUMMARY: {"patrol_liveness":"success","audit_liveness":"success","stuck_status":"stuck","stuck_run_count":"1","notify_status":"pass","notify_run_count":"7","stuck_action":"comment","unvalidated_action":"none","action":"issue"}'
+  'CANARY_SUMMARY: {"patrol_liveness":"success","audit_liveness":"success","label_liveness":"success","stuck_status":"stuck","stuck_run_count":"1","notify_status":"pass","notify_run_count":"7","stuck_action":"comment","unvalidated_action":"none","action":"issue"}'
 
 # The self-heal sweep's cleared exit (the #1578 arm once it lands):
 # detected, swept, re-measured zero, exited green - a MEASURED
@@ -3327,7 +3368,7 @@ assert_contains "canary-summary unknown-status-keeps-action carried" "$output" \
 # --- 63. the GITHUB_STEP_SUMMARY table appends when set ---
 summary_file="$(mktemp)"
 output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
-  PATROL_LIVENESS=success AUDIT_LIVENESS=success \
+  PATROL_LIVENESS=success AUDIT_LIVENESS=success LABEL_LIVENESS=success \
   STUCK_STATUS=clean STUCK_RUN_COUNT=0 STUCK_ACTION=none \
   NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
   GITHUB_STEP_SUMMARY="$summary_file" \
@@ -3337,9 +3378,9 @@ assert_exit_code "canary-summary summary-file exit" 0 "$code"
 assert_contains "canary-summary step-summary heading" "$(cat "$summary_file")" \
   '### Canary summary'
 assert_contains "canary-summary step-summary header row" "$(cat "$summary_file")" \
-  '| patrol_liveness | audit_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | stuck_action | unvalidated_action | action |'
+  '| patrol_liveness | audit_liveness | label_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | stuck_action | unvalidated_action | action |'
 assert_contains "canary-summary step-summary value row" "$(cat "$summary_file")" \
-  '| success | success | clean | 0 | pass | 7 | none | unknown | none |'
+  '| success | success | success | clean | 0 | pass | 7 | none | unknown | none |'
 assert_not_contains "canary-summary step-summary not on stdout" "$output" \
   '### Canary summary'
 rm -f "$summary_file"
