@@ -10,7 +10,9 @@
 # patrol is the only detector for the correlated `pull_request_target`
 # `startup_failure` burst class, so a patrol that never runs again leaves
 # that class undetected forever - the first step below counts the patrol's
-# own runs over a 24h window and alarms on zero.
+# own runs over a 24h window and alarms on zero. It also carries the
+# liveness leg for the dependency-audit gate (#1575) and the
+# incident-label-ensure workflow (#1624), the same never-runs class.
 name: Alert Workflow Canary
 
 on:
@@ -175,6 +177,78 @@ jobs:
           export SEARCH_TITLE="$TITLE"
           EXISTING="$(bash scripts/startup_failure_patrol.sh select-tracker)"
           BODY="No run of \`dependency-audit.yml\` in the last 24h, so the daily govulncheck gate (the #1559 option-A gate) is not running - every reachable Go vulnerability this repository ships is back to waiting for the manual sec-check rotation, the exact pre-gate state the gate was accepted to close. The workflow may be disabled (GitHub's 60-day scheduled-workflow inactivity auto-disable, a dropped or renamed \`schedule:\` block, or a manual disable in the Actions UI); an audit run that merely fails reds its own job, but an audit that never runs produces zero signal, which is exactly what this canary leg exists to catch. Check https://github.com/$REPOSITORY/actions/workflows/dependency-audit.yml and see runbooks/mcp-server-operations/ci-incidents-and-escalation.md (Detecting a Failed Scheduled Workflow, the dependency-audit paragraph). Canary run: https://github.com/$REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --repo "$REPOSITORY" --body "$BODY"
+          else
+            gh label create "workflow-failure" --repo "$REPOSITORY" \
+              --description "Automated: a workflow-failure class the alert gates cannot see" \
+              --color "d93f0b" 2>/dev/null || true
+            gh issue create --repo "$REPOSITORY" --title "$TITLE" \
+              --label "workflow-failure,kind/bug,lifecycle/frozen" --body "$BODY"
+          fi
+          exit 1
+
+      - name: Check incident-label-ensure ran in last 24h
+        id: label-liveness
+        # id: the summary step's LABEL_LIVENESS leg reads this step's
+        # outcome (steps.label-liveness.outcome), the #1572 record
+        # shape. The liveness leg for the incident-label-ensure
+        # workflow (#1624's wiring, the third instance of the #1536
+        # patrol / #1575 audit never-runs class): the label-ensure
+        # workflow (landed 2026-12-12, #1593, the incident-template
+        # half of #1581) is documented as self-signaling like the
+        # patrol and the audit, but that self-signaling covers a run
+        # that fails (it exits 1 when the kind/incident label is
+        # still absent after the create attempt), not one that never
+        # runs again (GitHub's 60-day scheduled-workflow inactivity
+        # auto-disable, a dropped `schedule:` block, a manual disable
+        # in the Actions UI) - the exact hole #1536 closed for the
+        # patrol and #1575 closed for the audit with the steps above.
+        # The stake is the label alone only in name: label creation
+        # is denied to agent tokens (403 mode_denied), so the
+        # repository's own GITHUB_TOKEN in this workflow is the only
+        # identity that can restore kind/incident if a maintainer
+        # deletes it, and a workflow that stops running silently
+        # re-opens the phantom-label defect #886 (GitHub drops a
+        # front-matter label that does not exist, so the next
+        # incident filed through the template arrives label-less and
+        # invisible to any kind/incident-filtered triage view) with
+        # nothing red. The count comes from the same
+        # regression-tested patrol-liveness-count mode, bound to the
+        # label-ensure workflow's file through the LIVENESS_WORKFLOW
+        # env override (#1575's script half, PR #1576); the mode
+        # exits 1 on a failed or unparsable query, and under this
+        # step's set -euo pipefail that status propagates so a dead
+        # query reds the canary job instead of reading as a clean
+        # window. Zero runs is the detected state: the alarm branch
+        # below files a frozen issue and exits 1, so a dead
+        # label-ensure reds this canary run, not just files an issue.
+        # Guard (issue #1590): same independence property as the
+        # patrol-liveness and audit-liveness steps above - a detected
+        # window here must not skip the stuck and notify
+        # measurements below. The step's own exit contract is
+        # unchanged.
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          LIVENESS_WORKFLOW: incident-label-ensure.yml
+        run: |
+          set -euo pipefail
+          COUNT=$(scripts/startup_failure_patrol.sh patrol-liveness-count)
+          COUNT=${COUNT#run_count=}
+          echo "incident-label-ensure runs in the last 24h: $COUNT"
+          if [ "$COUNT" -gt 0 ]; then
+            exit 0
+          fi
+          # Dedup onto one stable title, labeled
+          # workflow-failure,kind/bug,lifecycle/frozen so stale.yml
+          # cannot auto-close it (the patrol-liveness and
+          # audit-liveness steps' shape).
+          TITLE="Workflow failure: incident-label-ensure stopped running"
+          export SEARCH_TITLE="$TITLE"
+          EXISTING="$(bash scripts/startup_failure_patrol.sh select-tracker)"
+          BODY="No run of \`incident-label-ensure.yml\` in the last 24h, so the \`kind/incident\` label has no restorer: the workflow (the #1581 incident-template half) is the only identity that can create the label when missing - label creation is denied to agent tokens, so the repository's own GITHUB_TOKEN in this workflow is the only one that can - and a silent stop re-opens the phantom-label defect #886 (GitHub drops a front-matter label that does not exist, so the next incident filed through the template arrives label-less and invisible to any kind/incident-filtered triage view, with nothing red). It may be disabled (GitHub's 60-day scheduled-workflow inactivity auto-disable, a dropped or renamed \`schedule:\` block, or a manual disable in the Actions UI); a label-ensure run that merely fails reds its own job, but one that never runs produces zero signal, which is exactly what this canary leg exists to catch. Check https://github.com/$REPOSITORY/actions/workflows/incident-label-ensure.yml and see runbooks/mcp-server-operations/ci-incidents-and-escalation.md (Detecting a Failed Scheduled Workflow, the eleventh-workflow paragraph). By-hand backstop: LIVENESS_WORKFLOW=incident-label-ensure.yml REPOSITORY=$REPOSITORY scripts/startup_failure_patrol.sh patrol-liveness-count. Canary run: https://github.com/$REPOSITORY/actions/runs/$GITHUB_RUN_ID."
           if [ -n "$EXISTING" ]; then
             gh issue comment "$EXISTING" --repo "$REPOSITORY" --body "$BODY"
           else
@@ -562,11 +636,13 @@ jobs:
         # CANARY_ACTION keys on the filing steps' outcomes, not only
         # the notify step's (#1573's review fix): every alarm branch
         # above - the patrol-liveness leg's dead-patrol branch, the
-        # audit-liveness leg's dead-audit branch, the stuck-queued
-        # leg's stuck branch and the notify leg's failed and stale
-        # branches - files or comments on a tracker, so a run whose
-        # stuck, audit or patrol-liveness alarm fired while the
-        # notify window was clean must still read action "issue". Any
+        # audit-liveness leg's dead-audit branch, the
+        # label-liveness leg's dead-label-ensure branch, the
+        # stuck-queued leg's stuck branch and the notify leg's failed
+        # and stale branches - files or comments on a tracker, so a
+        # run whose stuck, audit, label or patrol-liveness alarm
+        # fired while the notify window was clean must still read
+        # action "issue". Any
         # detector step's failure means its alarm branch ran and
         # filed (each branch is the only failure path its step has
         # after a successful query); a clean run across every window
@@ -603,6 +679,18 @@ jobs:
           # keeps the absent-measurement default when the step never
           # ran.
           AUDIT_LIVENESS: ${{ steps.audit-liveness.outcome || 'unknown' }}
+          # LABEL_LIVENESS is bound from its step's outcome verbatim
+          # (the #1624 wiring): the same shape as AUDIT_LIVENESS -
+          # the label-liveness step writes no status output to derive
+          # query_error from, and its zero-run alarm branch is the
+          # only failure path after a successful query, so the step
+          # outcome alone carries the measured window (success), the
+          # detected dead label-ensure (failure), a dead query
+          # (failure, from the mode's exit 1 under set -euo
+          # pipefail) and the cancelled/skipped pass-throughs; the
+          # || 'unknown' fallback keeps the absent-measurement
+          # default when the step never ran.
+          LABEL_LIVENESS: ${{ steps.label-liveness.outcome || 'unknown' }}
           STUCK_STATUS: ${{ steps.stuck.outputs.status || 'unknown' }}
           STUCK_RUN_COUNT: ${{ steps.stuck.outputs.count || 'unknown' }}
           # The stuck arm's action leg (#1595): what the arm DID about
@@ -614,5 +702,5 @@ jobs:
           STUCK_ACTION: ${{ steps.stuck.outputs.stuck_action || 'unknown' }}
           NOTIFY_STATUS: ${{ steps.notify.outputs.status || 'unknown' }}
           NOTIFY_RUN_COUNT: ${{ steps.notify.outputs.count || 'unknown' }}
-          CANARY_ACTION: ${{ (steps.patrol-liveness.outcome == 'failure' || steps.audit-liveness.outcome == 'failure' || steps.stuck.outcome == 'failure' || steps.notify.outcome == 'failure') && 'issue' || 'none' }}
+          CANARY_ACTION: ${{ (steps.patrol-liveness.outcome == 'failure' || steps.audit-liveness.outcome == 'failure' || steps.label-liveness.outcome == 'failure' || steps.stuck.outcome == 'failure' || steps.notify.outcome == 'failure') && 'issue' || 'none' }}
         run: scripts/startup_failure_patrol.sh canary-summary
