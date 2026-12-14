@@ -85,8 +85,27 @@ incident template's #1581 half; agent tokens are denied the labels
 API, the repository `GITHUB_TOKEN` is not) and exits 1 if the label
 is still absent after the attempt, so a dead run shows red in the
 Actions tab while a healthy one is a one-line no-op - a run that
-*fails* is its own alert, and a run that *never starts* is covered by
-the stuck-queued detector in `alert-canary.yml` (safeguard 12). For
+*fails* is its own alert, and a run that *enters the queue and never
+starts* is covered by the stuck-queued detector in
+`alert-canary.yml` (safeguard 12). A run that never happens at all -
+the workflow disabled (GitHub's 60-day scheduled-workflow inactivity
+auto-disable, a dropped or renamed `schedule:` block, a manual
+disable in the Actions UI) - is covered by no detector: the
+stuck-queued watch reads run records, and a workflow that produces
+no run produces no record to read, so the phantom-label defect #886
+(the silent front-matter label drop this workflow exists to close)
+re-opens with nothing red
+([#1624](https://github.com/kubestellar/kubestellar-mcp/issues/1624),
+the #1536 patrol / #1575 audit never-runs class, label-ensure
+instance; the canary has
+no `Check incident-label-ensure ran in last 24h` step yet - that
+workflow half waits for a lane that can push `.github/workflows/`).
+The by-hand backstop between canary runs, once the leg lands, is
+`LIVENESS_WORKFLOW=incident-label-ensure.yml
+scripts/startup_failure_patrol.sh patrol-liveness-count` (the mode's
+`LIVENESS_WORKFLOW` override, the #1575 script half; it prints
+`run_count=<N>` over a 24h window and exits 1 on a dead query); it
+works by hand today. For
 the seven auto-alerted workflows,
 `release.yml`'s `notify` job (as of
 [#865](https://github.com/kubestellar/kubestellar-mcp/issues/865)) and
