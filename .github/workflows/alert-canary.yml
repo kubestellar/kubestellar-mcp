@@ -315,8 +315,27 @@ jobs:
           # remaining), so the alarm contract is unchanged for
           # anything genuinely actionable while refused residue
           # stops redding the canary daily.
-          COUNT_AFTER=$(scripts/startup_failure_patrol.sh stuck-queued-residue-count)
-          COUNT_AFTER=${COUNT_AFTER#run_count=}
+          # The capture reads the run_count line alone, not the
+          # whole stdout (issue #1618, the first live wiring of the
+          # #1614 switch): the residue mode prints one line per
+          # classified run BEFORE the count - `resolved=<id>
+          # already_refused`, `resolved=<id> gone`,
+          # `jobs_waiting=<id> jobs=<n>` - so the whole-stdout
+          # capture plus the prefix strip that served the count mode
+          # (whose stdout contract is one clean line) left
+          # COUNT_AFTER holding `resolved=47900771092
+          # already_refused\nrun_count=0` on this repository's
+          # live zombie, and the `[ "$COUNT_AFTER" -eq 0 ]` test
+          # below died with `integer expected` - redding the canary
+          # on exactly the refused cohort the residue mode exists
+          # to stop redding on, and filing the tracker the mode was
+          # supposed to retire (canary run 49240910463). The
+          # anchored line read is the same capture shape the
+          # CANCELLED/REFUSED legs above use on the cancel mode's
+          # own multi-line stdout (`sed -n 's/^cancelled_count=//p'`).
+          RESIDUE_OUT="$(scripts/startup_failure_patrol.sh stuck-queued-residue-count)"
+          echo "$RESIDUE_OUT"
+          COUNT_AFTER="$(printf '%s\n' "$RESIDUE_OUT" | sed -n 's/^run_count=//p')"
           if [ "$COUNT_AFTER" -eq 0 ]; then
             # The self-heal sweep's cleared exit names the resolution
             # (#1595, the reviewer's note on PR #1591): the run

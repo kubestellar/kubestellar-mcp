@@ -237,6 +237,18 @@
 #        it prints - a stray canary line in a captured command
 #        substitution would corrupt the workflow's capture);
 #    66. the unknown-mode error message lists canary-summary.
+#   stuck-queued-residue-count stdout capture (issue #1618, the live
+#   wiring defect of the #1614 switch):
+#    67. on a window with resolved-residue classification lines, the
+#        canary's anchored `sed -n 's/^run_count=//p'` line read over
+#        the mode's real multi-line stdout yields exactly the integer
+#        the `[ -eq 0 ]` test needs (the pre-#1618 whole-stdout
+#        prefix strip held `resolved=<id> already_refused` + newline
+#        + `run_count=0` in COUNT_AFTER and died with `integer
+#        expected`, redding the canary on the refused cohort the
+#        mode exists to stop redding on - canary run 49240910463);
+#    68. the run_count line stays the LAST stdout line, so
+#        line-oriented captures keep working.
 #   error contract:
 #    12. unknown or missing mode exits 1 with the expected message
 #        (the message names every mode).
@@ -2817,6 +2829,40 @@ assert_contains "stuck-queued-residue-count 500-with-Conflict-word still counts 
   "run_count=1"
 assert_not_contains "stuck-queued-residue-count 500-with-Conflict-word never reads as resolved" \
   "$output" "already_refused"
+
+# --- 66m-bis. the residue mode's stdout stays capturable by the
+# canary's anchored line read (issue #1618, the live wiring defect
+# of the #1614 switch): the mode prints one classification line per
+# run (resolved=/jobs_waiting=) BEFORE the final run_count line, so
+# the workflow-side capture `sed -n 's/^run_count=//p'` must always
+# find exactly one integer. This pins the script half of that
+# contract on the 409/404 window the live defect fired on: the
+# run_count line exists, is the LAST stdout line, and the anchored
+# line read over the mode's real multi-line stdout yields the
+# integer the canary's [ -eq 0 ] test needs (with the pre-#1618
+# whole-stdout prefix strip, COUNT_AFTER held
+# `resolved=47900771092 already_refused\nrun_count=0` and the test
+# died with `integer expected`, redding the canary on exactly the
+# refused cohort the residue mode exists to stop redding on -
+# canary run 49240910463). ---
+output=$(GH="$stub_residue_409/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" stuck-queued-residue-count 2>/dev/null)
+code=$?
+assert_exit_code "stuck-queued-residue-count capturable-stdout exit" 0 "$code"
+residue_captured="$(printf '%s\n' "$output" | sed -n 's/^run_count=//p')"
+if [ "$residue_captured" = "0" ]; then
+  pass "stuck-queued-residue-count anchored line read yields the integer over multi-line stdout"
+else
+  fail "stuck-queued-residue-count anchored line read yields the integer over multi-line stdout" \
+    "the canary's sed line read over the mode's stdout must yield exactly 0 on an all-resolved window, got: '$residue_captured' (stdout: $output) (issue #1618)"
+fi
+residue_last_line="$(printf '%s\n' "$output" | grep . | tail -1)"
+if [ "$residue_last_line" = "run_count=0" ]; then
+  pass "stuck-queued-residue-count run_count line stays the last stdout line"
+else
+  fail "stuck-queued-residue-count run_count line stays the last stdout line" \
+    "the run_count line must remain the final stdout line so line-oriented captures keep working; got last line: '$residue_last_line' (issue #1618)"
+fi
 
 # --- 66n. missing REPOSITORY and malformed env bounds refuse
 # before any query (the count mode's refusal shapes) ---
