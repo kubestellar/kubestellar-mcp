@@ -99,13 +99,32 @@ echo ""
 # The wired state: a canary step binding the label-ensure workflow's
 # file into the mode. The anchor is the binding itself; a comment
 # naming the mode without the binding is not wiring (the same rule
-# the stuck-queued suite's invocation anchor carries). Both binding
-# forms match: the workflow's env-map form
-# `LIVENESS_WORKFLOW: incident-label-ensure.yml` and the by-hand
-# inline form `LIVENESS_WORKFLOW=incident-label-ensure.yml` (the
-# backstop command), so a reformat of the env map cannot read as an
-# unwired canary.
-CANARY_WIRED="$(grep -cE 'LIVENESS_WORKFLOW[=:][[:space:]]*incident-label-ensure\.yml' "$CANARY" || true)"
+# the stuck-queued suite's invocation anchor carries). The anchor is
+# the workflow's env-map form ONLY, the full-line
+# `LIVENESS_WORKFLOW: incident-label-ensure.yml` under the step's
+# `env:` map - NOT the by-hand inline form
+# `LIVENESS_WORKFLOW=incident-label-ensure.yml`, which this canary
+# legitimately carries inside the alarm BODY string (the by-hand
+# backstop command the step prints when the window is detected). The
+# sibling audit suite's identical `[=:]` anchor is sound only
+# because its step's BODY carries no inline form; this step's BODY
+# does, so a whole-file `[=:]` grep here is self-satisfied by the
+# BODY text it ships: deleting or retargeting the actual env
+# binding (the step then counting the patrol's own
+# startup-failure-patrol.yml, a daily-run workflow, so COUNT>0 and
+# everything reads green) left the suite green at the wiring PR's
+# head - the exact false-all-clear drift this suite exists to
+# prevent. The full-line shape (leading whitespace, colon, the
+# file, end of line) cannot appear inside the BODY string: the
+# backstop text sits mid-sentence on the BODY line, preceded by
+# "backstop: " and followed by " REPOSITORY=...", so the
+# line-anchored pattern excludes it. A reformat that moves the env
+# binding off its own line (a folded `>`/`|` block scalar, or
+# `LIVENESS_WORKFLOW:` inlined into the step's other YAML) still
+# reads as unwired - a conservative miss the alarm branch's
+# whole-step greps in the other suites catch, and a reformat that
+# drastic fails actionlint or the workflow never runs at all.
+CANARY_WIRED="$(grep -cE '^[[:space:]]+LIVENESS_WORKFLOW: incident-label-ensure\.yml[[:space:]]*$' "$CANARY" || true)"
 
 # The runbook's eleventh-workflow paragraph, sliced from the stable
 # eleventh-workflow opening to the seven-workflows sentence break,

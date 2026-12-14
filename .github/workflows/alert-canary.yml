@@ -460,7 +460,7 @@ jobs:
         # output, which leaves both legs at their safe 'unknown'
         # default in the record (never pass).
         # Guard (issue #1590): same independence property as the
-        # three detector steps above - a detected notify-job window
+        # four detector steps above - a detected notify-job window
         # must not skip any future step appended after this one. The
         # step's own exit contract is unchanged.
         if: always()
@@ -618,9 +618,10 @@ jobs:
         # homebrew-tap #978 / console-kb #4183 class): the canary is
         # the alerting layer's own watchdog, so its run must leave a
         # grep-able record on every exit path - a green window, a
-        # detected dead patrol / dead audit / stuck run / failing or
-        # overdue notify job, and a dead query are distinguishable
-        # only by reading the whole job log without it. Delegated to
+        # detected dead patrol / dead audit / dead label-ensure /
+        # stuck run / failing or overdue notify job, and a dead
+        # query are distinguishable only by reading the whole job
+        # log without it. Delegated to
         # the regression-tested canary-summary mode of
         # scripts/startup_failure_patrol.sh; every leg is bound from
         # its step's own outcome or outputs with the
