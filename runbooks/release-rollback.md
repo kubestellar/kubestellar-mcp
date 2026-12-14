@@ -19,7 +19,49 @@ has now landed (see kubestellar-mcp#865): on a failed *scheduled* run
 (`github.event_name == 'schedule'`), the job opens a `release-alert`-labeled
 tracking issue instead of only writing a `$GITHUB_STEP_SUMMARY`. Manual
 `workflow_dispatch` runs are not alerted, so still check for those
-manually:
+manually.
+
+### First: is the red step `Changelog pre-flight`? (a deliberate gate, not a broken pipeline)
+
+Since kubestellar-mcp#1613 the `release` job runs a `Changelog pre-flight`
+step *before* the tag is pushed: `scripts/check-release-changelog.sh`
+fails the release when entry bullets still sit under `## [Unreleased]`
+(the promotion to the release heading was not performed) or when
+`CHANGELOG.md` has no `## [vX.Y.Z]` section for the version being cut.
+Nightly tags are exempt (the changelog covers stable releases only), so
+this failure class appears on the weekly stable path.
+
+**A red `Changelog pre-flight` is the gate working as designed**, not an
+infrastructure fault like the expired-token / publish-error /
+version-bump failures the generic steps below address. Nothing shipped:
+the step runs before `Create and push tag`, so no tag, GitHub Release,
+GHCR image, or Homebrew formula exists, and nothing needs rolling back.
+Distinguish it by the red step's name in the failed run's job list
+(`Changelog pre-flight`), and by its log line, which names the class
+exactly: `N entry bullet(s) still under [Unreleased]` or
+`CHANGELOG.md has no '## [vX.Y.Z]' section`.
+
+**The remedy is the changelog promotion, not a fix to the workflow.**
+Perform the promotion the gate is asking for (move the `## [Unreleased]`
+bullets under `## [vX.Y.Z] - YYYY-MM-DD` for the version the run was
+cutting - see CONTRIBUTING.md, "Release notes and the changelog"), then
+re-dispatch `release.yml` via `workflow_dispatch` with
+`release_type=weekly`: the version calculation re-derives the same next
+patch version from the latest stable tag, so the re-dispatch cuts the
+same tag the gate blocked. Do **not** follow §1 below ("stop the
+bleeding", disabling the workflow): that path is for a bad release that
+*shipped*; a pre-flight red shipped nothing, and the next nightly is
+exempt from the gate and keeps flowing regardless.
+
+The expected full sequence when the weekly stable reds here: the run
+fails at the pre-flight, the `notify` job opens a `release-alert` issue
+pointing at this section, the promotion PR lands, the re-dispatch cuts
+the stable, and the next weekly run is green again. Only the missing
+stable for the week is user-visible; nightlies kept publishing
+throughout.
+
+If the red step is anything other than `Changelog pre-flight`, continue
+with the generic steps:
 
 1. Compare the most recent GitHub Release timestamp under **Releases**
    against the cron schedule (nightly `0 5 * * *`, weekly `0 5 * * 0`,
