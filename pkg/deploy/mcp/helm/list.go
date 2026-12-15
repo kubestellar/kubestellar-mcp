@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp/fanout"
 	nsval "github.com/kubestellar/kubestellar-mcp/pkg/security/namespace"
 )
 
@@ -42,16 +43,11 @@ func (s *Server) handleHelmList(ctx context.Context, args json.RawMessage) (inte
 		return nil, fmt.Errorf("filter %q must not begin with '-' (possible flag injection)", params.Filter)
 	}
 
-	// Get target clusters
-	targetClusters := params.Clusters
-	if len(targetClusters) == 0 {
-		clusters, err := s.Access.DiscoverClusters()
-		if err != nil {
-			return nil, err
-		}
-		for _, c := range clusters {
-			targetClusters = append(targetClusters, c.Name)
-		}
+	// Resolve target clusters, defaulting to discovery when the caller
+	// passed none (the fan-out prologue every domain shares).
+	targetClusters, err := fanout.ResolveTargets(params.Clusters, s.AsFanout())
+	if err != nil {
+		return nil, err
 	}
 
 	allReleases := make(map[string][]HelmReleaseInfo)
