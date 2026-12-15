@@ -5,6 +5,16 @@
 # generated coverprofile. Coverage may rise above the stored floors, but it
 # must never drop below them.
 #
+# It also detects stale floors (the ceiling half of the ratchet): a floor
+# whose measured coverage exceeds it by more than STALE_FLOOR_TOLERANCE
+# points names the exact lock-in to make, so the silent-tolerance window a
+# stale floor opens (a regression can fall all the way back to the old
+# floor before this gate catches it) cannot grow unbounded. Enforcement of
+# the ceiling is warning-only until a maintainer flips ENFORCE_STALE_FLOORS
+# below, per the accepted ruling on console-kb#4123 ("approve as a ratchet:
+# record the baseline now, fail only on increases, warning-only for one
+# release then enforce").
+#
 # Usage:
 #   ./scripts/check-go-coverage-ratchet.sh <coverprofile> <total-threshold-file> [package-threshold-file] [report-file]
 
@@ -22,9 +32,33 @@ REPORT_FILE="${4:-}"
 MODULE_PREFIX="github.com/kubestellar/kubestellar-mcp/"
 FAILURES=0
 REPORT_ROWS=""
+STALE_FLOORS=""
+
+# Ceiling half of the ratchet (the kb#4123 ruling ported to this repo).
+# Go's coverprofile arithmetic reports one decimal, so the tolerance is one
+# decimal-friendly 0.5: a floor within half a point of the measured value is
+# normal ratchet slack, not staleness.
+STALE_FLOOR_TOLERANCE="0.5"
+
+# While false (the ruling's warning-only window), a stale floor list is
+# reported (::notice::, report rows, STALE_FLOORS summary section) but
+# cannot fail the run; when a maintainer flips this to true, the same list
+# exits 1. Mirrors ENFORCE_STALE_THRESHOLDS in console-kb's
+# scripts/lib/ci-test-summary.mjs (PR #4133 there).
+ENFORCE_STALE_FLOORS="false"
 
 is_number() {
   [[ "$1" =~ ^[0-9]+([.][0-9]+)?$ ]]
+}
+
+# True when measured coverage exceeds its floor by more than the staleness
+# tolerance: the floor is stale and the ::notice:: lock-in has not landed.
+is_stale_floor() {
+  local measured="$1"
+  local floor="$2"
+  local slack
+  slack=$(awk -v m="$measured" -v f="$floor" 'BEGIN { printf "%.1f", m - f }')
+  is_greater_than "$slack" "$STALE_FLOOR_TOLERANCE"
 }
 
 is_less_than() {
@@ -143,6 +177,11 @@ append_row 'total' "$TOTAL_COVERAGE" "$TOTAL_REQUIRED" "$TOTAL_STATUS"
 if is_greater_than "$TOTAL_COVERAGE" "$TOTAL_REQUIRED"; then
   echo "::notice::Total Go coverage improved above the stored floor. Update ${TOTAL_THRESHOLD_FILE} in a follow-up ratchet PR to lock in ${TOTAL_COVERAGE}%."
 fi
+if is_stale_floor "$TOTAL_COVERAGE" "$TOTAL_REQUIRED"; then
+  STALE_FLOORS="${STALE_FLOORS}total ${TOTAL_COVERAGE} ${TOTAL_REQUIRED}
+"
+  echo "::notice::Total floor is stale: measured ${TOTAL_COVERAGE}% exceeds floor ${TOTAL_REQUIRED}% by more than ${STALE_FLOOR_TOLERANCE} points. Lock in ${TOTAL_COVERAGE}% or this will fail once the ceiling is enforced."
+fi
 
 if [ -n "$PACKAGE_THRESHOLD_FILE" ]; then
   while read -r package_path minimum_coverage _rest; do
@@ -181,9 +220,35 @@ if [ -n "$PACKAGE_THRESHOLD_FILE" ]; then
     elif is_greater_than "$current_coverage" "$minimum_coverage"; then
       echo "::notice::Go coverage for ${package_path} improved above the stored floor. Update ${PACKAGE_THRESHOLD_FILE} in a follow-up ratchet PR to lock in ${current_coverage}%."
     fi
+    if is_stale_floor "$current_coverage" "$minimum_coverage"; then
+      STALE_FLOORS="${STALE_FLOORS}${package_path} ${current_coverage} ${minimum_coverage}
+"
+      echo "::notice::Floor for ${package_path} is stale: measured ${current_coverage}% exceeds floor ${minimum_coverage}% by more than ${STALE_FLOOR_TOLERANCE} points. Lock in ${current_coverage}% or this will fail once the ceiling is enforced."
+    fi
 
     append_row "$package_path" "$current_coverage" "$minimum_coverage" "$PACKAGE_STATUS"
   done < "$PACKAGE_THRESHOLD_FILE"
+fi
+
+STALE_SECTION=""
+if [ -n "$STALE_FLOORS" ]; then
+  STALE_SECTION=$(cat <<EOF
+
+## Stale floors (ceiling, warning-only)
+
+Floors whose measured coverage exceeds them by more than ${STALE_FLOOR_TOLERANCE} points. Lock them in (a one-line bump each, values above) so the silent-tolerance window closes. Enforcement is off while the #4123 ruling's warning-only window runs; flip ENFORCE_STALE_FLOORS in scripts/check-go-coverage-ratchet.sh to enforce.
+
+| Scope | Current | Floor |
+|-------|---------|-------|
+EOF
+)
+  STALE_SECTION="${STALE_SECTION}
+"
+  while read -r scope measured floor; do
+    [ -z "${scope:-}" ] && continue
+    STALE_SECTION="${STALE_SECTION}| ${scope} | ${measured}% | ${floor}% |
+"
+  done <<< "$STALE_FLOORS"
 fi
 
 REPORT_CONTENT=$(cat <<EOF
@@ -193,7 +258,7 @@ REPORT_CONTENT=$(cat <<EOF
 - Total floor: **${TOTAL_REQUIRED}%**
 ${PACKAGE_THRESHOLD_FILE:+- Package floors file: \
 \`${PACKAGE_THRESHOLD_FILE}\`}
-
+${STALE_SECTION}
 | Scope | Current | Required | Status |
 |-------|---------|----------|--------|
 ${REPORT_ROWS}
@@ -209,5 +274,15 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 fi
 
 if [ "$FAILURES" -ne 0 ]; then
+  exit 1
+fi
+
+# The ruling's warning-only window: while ENFORCE_STALE_FLOORS is false the
+# stale list above is advisory only. Once flipped to true the same list
+# fails the run, so the ceiling cannot be re-armed without failing main
+# first - exactly the ratchet the kb#4123 ruling specifies.
+if [ "$ENFORCE_STALE_FLOORS" = "true" ] && [ -n "$STALE_FLOORS" ]; then
+  STALE_LIST=$(printf '%s' "$STALE_FLOORS" | tr '\n' ';' | sed 's/;$//')
+  echo "::error::Stale coverage floors exceed the ${STALE_FLOOR_TOLERANCE}-point ceiling tolerance: ${STALE_LIST}" >&2
   exit 1
 fi
