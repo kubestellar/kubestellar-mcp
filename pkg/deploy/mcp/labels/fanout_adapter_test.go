@@ -17,18 +17,18 @@ import (
 // site (handlers, runLabelMutation, Tools, the root adapter, the fakes)
 // keeps compiling unchanged while the domain speaks the canonical interface.
 func TestDepsIsTheCanonicalFanoutInterface(t *testing.T) {
-	var d Deps = &fakeDeps{clusterNames: []string{"beta", "alpha"}}
+	d := Deps(&fakeDeps{clusterNames: []string{"beta", "alpha"}})
 
 	// The alias is bidirectional: a labels.Deps is a fanout.Deps and vice
 	// versa, with no wrapper in between.
-	var canonical fanout.Deps = d
+	canonical := fanout.Deps(d)
 	require.NotNil(t, canonical)
 
 	names, err := canonical.DiscoverClusterNames()
 	require.NoError(t, err)
 	assert.Equal(t, []string{"alpha", "beta"}, names)
 
-	var roundTrip Deps = canonical
+	roundTrip := Deps(canonical)
 	_, err = roundTrip.DiscoverClusterNames()
 	require.NoError(t, err)
 }
