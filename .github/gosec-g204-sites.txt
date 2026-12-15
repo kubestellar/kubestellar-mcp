@@ -23,7 +23,7 @@
 # (.github/go-package-coverage-ratchet.txt): unreviewed sites cannot merge
 # silently.
 
-pkg/deploy/mcp/helm/exec.go:27 helm validateHelmInstallParams+nsval.ValidateNamespace+revalidateHelmHosts
+pkg/deploy/mcp/helm/exec.go:37 helm validateHelmInstallParams+nsval.ValidateNamespace+revalidateHelmHosts
 pkg/deploy/mcp/kustomize/kustomize.go:191 kustomize resolveKustomizePath
 pkg/deploy/mcp/kustomize/kustomize.go:198 kubectl-kustomize resolveKustomizePath
 pkg/deploy/mcp/kustomize/kustomize.go:345 kubectl-apply helm.ValidateClusters
