@@ -9,22 +9,15 @@ import (
 )
 
 // serverLabelsDeps adapts *Server's multicluster manager/executor and the
-// root package's sensitive-kind guards to the labels.Deps interface expected
-// by the extracted sub-package.
+// root package's sensitive-kind guards to the labels.Deps interface (the
+// canonical fanout.Deps, kubestellar-mcp#1638) expected by the extracted
+// sub-package.
 type serverLabelsDeps struct {
 	s *Server
 }
 
 func (d *serverLabelsDeps) DiscoverClusterNames() ([]string, error) {
-	clusters, err := d.s.manager.DiscoverClusters()
-	if err != nil {
-		return nil, err
-	}
-	names := make([]string, 0, len(clusters))
-	for _, c := range clusters {
-		names = append(names, c.Name)
-	}
-	return names, nil
+	return d.s.discoverClusterNames()
 }
 
 func (d *serverLabelsDeps) ExecuteOnSelected(ctx context.Context, clusterNames []string, fn multicluster.ExecuteFunc) ([]multicluster.ClusterResult, error) {
@@ -39,8 +32,13 @@ func (d *serverLabelsDeps) SensitiveKindError(kind string) error {
 	return sensitiveKindError(kind)
 }
 
-// Compile-time interface compliance check.
-var _ labels.Deps = (*serverLabelsDeps)(nil)
+// Compile-time interface compliance checks: the shim satisfies both the
+// canonical fan-out interface labels.Deps now aliases and the
+// labels-specific sensitive-kind half.
+var (
+	_ labels.Deps              = (*serverLabelsDeps)(nil)
+	_ labels.SensitiveKindDeps = (*serverLabelsDeps)(nil)
+)
 
 // labelToolDefs returns the pkg/deploy/mcp/labels sub-package's tools
 // (add_labels, remove_labels) with each handler bound to this *Server via

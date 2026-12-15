@@ -16,21 +16,33 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 
+	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp/fanout"
 	"github.com/kubestellar/kubestellar-mcp/pkg/multicluster"
 )
 
 // Deps is the narrow set of *mcp.Server capabilities the labels tools need:
-// cluster discovery, fan-out execution across selected clusters, and the
-// shared sensitive-kind policy (defined in pkg/deploy/mcp/manifest_util.go,
-// which stays in the root package per the epic's non-goals).
-type Deps interface {
-	// DiscoverClusterNames returns the names of every cluster the manager
-	// currently knows about, used as the fallback target set when the
-	// caller does not specify `clusters`.
-	DiscoverClusterNames() ([]string, error)
-	// ExecuteOnSelected runs fn against each named cluster, fanning out
-	// concurrently and collecting per-cluster results/errors.
-	ExecuteOnSelected(ctx context.Context, clusterNames []string, fn multicluster.ExecuteFunc) ([]multicluster.ClusterResult, error)
+// cluster discovery and fan-out execution across selected clusters. It is
+// the canonical fanout.Deps interface re-exported under the name this
+// package has always used (kubestellar-mcp#1638, child 2 of 3 decomposing
+// kubestellar-mcp#1635): fanout promoted the labels shape to canonical in
+// #1637, so the domain now speaks the shared interface directly at every
+// existing reference site — handlers, runLabelMutation, Tools, the root
+// adapter and every in-package fake — with no local re-declaration to
+// drift again.
+//
+// The sensitive-kind policy this package also needs (defined in
+// pkg/deploy/mcp/manifest_util.go, which stays in the root package per the
+// epic's non-goals) rides the separate SensitiveKindDeps interface below,
+// because it is a labels-specific guard rather than part of the fan-out
+// concern every domain shares.
+type Deps = fanout.Deps
+
+// SensitiveKindDeps is the labels-specific half of the old combined Deps:
+// the shared sensitive-kind policy (defined in
+// pkg/deploy/mcp/manifest_util.go, which stays in the root package per the
+// epic's non-goals). The root adapter satisfies it on the same type that
+// satisfies Deps, so handlers keep taking one value.
+type SensitiveKindDeps interface {
 	// IsSensitiveKind reports whether kind is on the sensitive-kind
 	// blocklist (Secret, ServiceAccount, RBAC, etc.).
 	IsSensitiveKind(kind string) bool
@@ -92,15 +104,16 @@ func HandleAddLabels(ctx context.Context, d Deps, args json.RawMessage) (interfa
 }
 
 // runLabelMutation validates the sensitive-kind policy and namespace,
-// resolves target clusters (falling back to DiscoverClusterNames when the
-// caller specifies none), fans exec out across them via d.ExecuteOnSelected,
-// and aggregates the per-cluster LabelResults into a flat slice plus a
-// success count (per isSuccess). It is shared by HandleAddLabels and
-// HandleRemoveLabels, which differ only in exec and which result status(es)
-// count as success.
+// resolves target clusters (falling back to discovery when the caller
+// specifies none, via the shared fanout.ResolveTargets prologue), fans exec
+// out across them via d.ExecuteOnSelected, and aggregates the per-cluster
+// LabelResults into a flat slice plus a success count (per isSuccess). It is
+// shared by HandleAddLabels and HandleRemoveLabels, which differ only in
+// exec and which result status(es) count as success.
 func runLabelMutation(ctx context.Context, d Deps, kind, name, namespace string, clusters []string, exec multicluster.ExecuteFunc, isSuccess func(status string) bool) (results []LabelResult, targetClusters []string, successCount int, err error) {
-	if d.IsSensitiveKind(kind) {
-		return nil, nil, 0, d.SensitiveKindError(kind)
+	guards := d.(SensitiveKindDeps)
+	if guards.IsSensitiveKind(kind) {
+		return nil, nil, 0, guards.SensitiveKindError(kind)
 	}
 
 	// Validate namespace to prevent access to system namespaces (#377).
@@ -110,14 +123,11 @@ func runLabelMutation(ctx context.Context, d Deps, kind, name, namespace string,
 		}
 	}
 
-	// Get target clusters
-	targetClusters = clusters
-	if len(targetClusters) == 0 {
-		names, err := d.DiscoverClusterNames()
-		if err != nil {
-			return nil, nil, 0, err
-		}
-		targetClusters = append(targetClusters, names...)
+	// Resolve target clusters, defaulting to discovery when the caller
+	// passed none (the fan-out prologue every domain shares).
+	targetClusters, err = fanout.ResolveTargets(clusters, d)
+	if err != nil {
+		return nil, nil, 0, err
 	}
 
 	clusterResults, err := d.ExecuteOnSelected(ctx, targetClusters, exec)
@@ -169,9 +179,9 @@ func AddLabelsInCluster(ctx context.Context, d Deps, client *kubernetes.Clientse
 		Labels:    labels,
 	}
 
-	if d.IsSensitiveKind(kind) {
+	if guards := d.(SensitiveKindDeps); guards.IsSensitiveKind(kind) {
 		result.Status = "failed"
-		result.Message = d.SensitiveKindError(kind).Error()
+		result.Message = guards.SensitiveKindError(kind).Error()
 		return result, nil
 	}
 
@@ -284,9 +294,9 @@ func RemoveLabelsInCluster(ctx context.Context, d Deps, client *kubernetes.Clien
 		Namespace: namespace,
 	}
 
-	if d.IsSensitiveKind(kind) {
+	if guards := d.(SensitiveKindDeps); guards.IsSensitiveKind(kind) {
 		result.Status = "failed"
-		result.Message = d.SensitiveKindError(kind).Error()
+		result.Message = guards.SensitiveKindError(kind).Error()
 		return result, nil
 	}
 
