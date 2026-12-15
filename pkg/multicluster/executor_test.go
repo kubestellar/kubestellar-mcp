@@ -402,7 +402,12 @@ func TestExecutorExecuteSingleRecordsPerClusterMetrics(t *testing.T) {
 	before := map[string]float64{
 		"alpha-success": testutil.ToFloat64(metrics.MulticlusterOperationTotal.WithLabelValues("alpha", "success")),
 		"alpha-error":   testutil.ToFloat64(metrics.MulticlusterOperationTotal.WithLabelValues("alpha", "error")),
-		"beta-error":    testutil.ToFloat64(metrics.MulticlusterOperationTotal.WithLabelValues("beta", "error")),
+		// Arm 3's manager has an empty rawConfig, so its discovery
+		// registers an empty discovered set and the recording boundary
+		// maps the unresolvable name to the fixed "other" label
+		// (kubestellar-mcp#1634) - the exact caller-supplied-name
+		// exposure that boundary exists to bound.
+		"other-error": testutil.ToFloat64(metrics.MulticlusterOperationTotal.WithLabelValues("other", "error")),
 	}
 
 	// Arm 1: fn success on a resolvable cluster.
@@ -438,8 +443,8 @@ func TestExecutorExecuteSingleRecordsPerClusterMetrics(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
-	if got := testutil.ToFloat64(metrics.MulticlusterOperationTotal.WithLabelValues("beta", "error")); got != before["beta-error"]+1 {
-		t.Errorf("beta (GetClient failure) error count = %v, want %v", got, before["beta-error"]+1)
+	if got := testutil.ToFloat64(metrics.MulticlusterOperationTotal.WithLabelValues("other", "error")); got != before["other-error"]+1 {
+		t.Errorf("beta (GetClient failure, bounded to other) error count = %v, want %v", got, before["other-error"]+1)
 	}
 }
 

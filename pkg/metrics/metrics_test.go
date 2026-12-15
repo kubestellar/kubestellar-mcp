@@ -118,6 +118,7 @@ func TestSetActiveClusters(t *testing.T) {
 }
 
 func TestRecordMulticlusterOperationSuccess(t *testing.T) {
+	registerDiscoveredClustersForTest(t, "prod-east")
 	RecordMulticlusterOperation("prod-east", nil)
 
 	families := gather(t)
@@ -133,6 +134,7 @@ func TestRecordMulticlusterOperationSuccess(t *testing.T) {
 }
 
 func TestRecordMulticlusterOperationError(t *testing.T) {
+	registerDiscoveredClustersForTest(t, "prod-west")
 	RecordMulticlusterOperation("prod-west", errors.New("boom"))
 
 	families := gather(t)
@@ -159,6 +161,7 @@ func TestRecordMulticlusterOperationEmptyClusterNormalizesToNone(t *testing.T) {
 }
 
 func TestRecordMulticlusterOperationDuration(t *testing.T) {
+	registerDiscoveredClustersForTest(t, "prod-east")
 	RecordMulticlusterOperationDuration("prod-east", 25*time.Millisecond)
 
 	families := gather(t)

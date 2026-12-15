@@ -15,6 +15,7 @@ import (
 // Executor-recorded metrics.
 
 func TestRecordExecFanoutSuccess(t *testing.T) {
+	registerDiscoveredClustersForTest(t, "prod-east")
 	RecordExecFanout(ExecFanoutHelm, "prod-east", nil)
 
 	families := gather(t)
@@ -32,6 +33,7 @@ func TestRecordExecFanoutSuccess(t *testing.T) {
 }
 
 func TestRecordExecFanoutError(t *testing.T) {
+	registerDiscoveredClustersForTest(t, "prod-west")
 	RecordExecFanout(ExecFanoutKustomize, "prod-west", errors.New("boom"))
 
 	families := gather(t)
@@ -53,6 +55,7 @@ func TestRecordExecFanoutError(t *testing.T) {
 // operator can isolate a failing tool family rather than a merged
 // exec-fan-out blob.
 func TestRecordExecFanoutDomainsAreDistinctSeries(t *testing.T) {
+	registerDiscoveredClustersForTest(t, "shared")
 	RecordExecFanout(ExecFanoutHelm, "shared", nil)
 	RecordExecFanout(ExecFanoutKustomize, "shared", nil)
 
@@ -95,6 +98,7 @@ func TestRecordExecFanoutEmptyDomainIsDropped(t *testing.T) {
 }
 
 func TestRecordExecFanoutDuration(t *testing.T) {
+	registerDiscoveredClustersForTest(t, "prod-east")
 	RecordExecFanoutDuration(ExecFanoutKustomize, "prod-east", 25*time.Millisecond)
 
 	families := gather(t)

@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/cluster"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd/api"
@@ -55,6 +56,15 @@ func NewClientManager(kubeconfig string) (*ClientManager, error) {
 // dropped. The error return is reserved for future failure modes (e.g. if
 // discovery grows to validate against the live API server); it is
 // intentionally never non-nil today.
+//
+// Every call also registers the discovered name set with
+// metrics.SetDiscoveredClusters: this method is the single discovery choke
+// point both binaries share (the executor's fan-out legs, the deploy
+// server's helm/kustomize/gitops domain adapters, and the ops server's
+// tool-call bounding all funnel through it), so registering here keeps the
+// mcpserver_* cluster labels, the mcpserver_active_clusters gauge, and the
+// per-caller bounding helpers all reading one set
+// (kubestellar-mcp#1634).
 func (m *ClientManager) DiscoverClusters() ([]ClusterInfo, error) {
 	var clusters []ClusterInfo
 
@@ -70,6 +80,12 @@ func (m *ClientManager) DiscoverClusters() ([]ClusterInfo, error) {
 			Labels:  make(map[string]string),
 		})
 	}
+
+	discoveredNames := make([]string, 0, len(clusters))
+	for _, c := range clusters {
+		discoveredNames = append(discoveredNames, c.Name)
+	}
+	metrics.SetDiscoveredClusters(discoveredNames)
 
 	return clusters, nil
 }
