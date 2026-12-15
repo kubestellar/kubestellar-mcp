@@ -29,6 +29,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history + tags: the changelog containment suite's
+          # real-tree check (scripts/__tests__/
+          # changelog-tag-containment-drift.test.sh, #1457/#1628) needs
+          # them; a shallow fetch skips that check with a loud notice
+          # instead of asserting the tree (issue #1649).
+          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

@@ -45,20 +45,23 @@
 # independent of the outer checkout's depth) and (b) runs the real-tree
 # check only when the outer repo actually carries tags and history,
 # skipping with a loud SKIPPED notice otherwise instead of reporting a
-# vacuous pass. A shallow PR run still gets the checker verified. To
-# assert the real tree in CI too, a workflows-capable lane can give the
-# Run shell tests step's checkout `fetch-depth: 0` (or `git fetch
-# --tags --unshallow` before it); this lane's token cannot push
-# workflow files, so the wiring is named here rather than shipped.
+# vacuous pass. A shallow PR run still gets the checker verified. The
+# real tree is asserted in CI: build-test.yml's build job (the job
+# whose `Run shell tests` step runs this suite, daily 06:00 UTC via the
+# schedule) checks out with `fetch-depth: 0` (issue #1649), so the
+# scheduled and PR runs carry tags and history and the real-tree check
+# runs for real; a checkout that is shallow for some other reason still
+# gets the loud skip below, never a vacuous pass.
 #
 # #1628 corrected two things this header and the skip line claimed:
 #   - "the scheduled full-checkout run asserts the real tree" was
 #     false: build-test.yml (the only workflow running the shell
-#     tests, daily 06:00 UTC) checks out with the default shallow
+#     tests, daily 06:00 UTC) checked out with the default shallow
 #     fetch - its scheduled run 49224704512 printed the skip line
-#     naming a run that does not exist. No CI run asserts the real
-#     tree until the fetch-depth wiring lands (the issue carries the
-#     exact replacement).
+#     naming a run that does not exist. No CI run asserted the real
+#     tree until the fetch-depth wiring landed (#1649 carried the
+#     exact replacement onto the build job's checkout; until then the
+#     closed #1629 had landed only the script half).
 #   - The pre-flight release gate (#1613) requires the changelog
 #     promotion BEFORE the tag is pushed, so a full checkout between
 #     the promotion PR and the tag push holds a version section whose
@@ -727,19 +730,31 @@ echo "── the skip lines name the honest condition, not a nonexistent schedul
 
 # #1628's falsified-claim finding: both skip messages asserted "the
 # scheduled full-checkout run asserts the real tree" while no CI run
-# does (build-test.yml checks out shallow; scheduled run 49224704512
+# did (build-test.yml checked out shallow; scheduled run 49224704512
 # printed the claim from inside the very run it named). A skip line is
 # the only signal a shallow CI run gets, so it must state where the
-# real assertion actually happens. Pinned in both directions: the
-# falsified sentence stays out, and the honest pointer stays in.
-SUITE_TEXT="$(cat "$0")"
-if grep -qF "the scheduled full-checkout run asserts the real tree" <<< "$(grep -A1 '^  skip "real-tree containment' "$0" | head -2)"; then
+# real assertion actually happens. #1649 landed the wiring half #1629
+# left unlanded: build-test.yml's build job now checks out with
+# `fetch-depth: 0`, so the daily scheduled run (and every PR run of
+# the job) asserts the real tree for real, and the skip line must not
+# claim otherwise. Pinned in both directions: the falsified sentence
+# stays out, and the now-stale unwired-condition sentence (true until
+# #1649, false after) stays out of the skip lines too. The remaining
+# honest pointer names the CI wiring that exists. The skip lines are
+# read with the same two-line extraction the falsified-claim arm uses
+# (the sentence lives inside a skip message, not a comment).
+SKIP_LINES="$(grep -A1 '^  skip "real-tree containment' "$0" | head -4)"
+if grep -qF "the scheduled full-checkout run asserts the real tree" <<< "$SKIP_LINES"; then
   fail "the skip lines carry no falsified scheduled-run claim" "a skip message still asserts a scheduled full-checkout run exists"
 else
-  if grep -qF "fetch-depth: 0" <<< "$SUITE_TEXT" && grep -qF "No CI run asserts the real tree today" <<< "$SUITE_TEXT"; then
-    pass "the skip lines carry no falsified scheduled-run claim, honest condition pinned"
+  if grep -qF "No CI run asserts the real tree" <<< "$SKIP_LINES"; then
+    fail "the skip lines carry no falsified scheduled-run claim, honest condition pinned" "a skip message still says no CI run asserts the real tree, but build-test.yml's build job checks out with fetch-depth: 0 (issue #1649) and its scheduled run does assert it"
   else
-    fail "the skip lines carry no falsified scheduled-run claim, honest condition pinned" "the skip messages lost the honest condition (the fetch-depth pointer)"
+    if grep -qF "build-test.yml's build job" <<< "$SKIP_LINES" && grep -qF "fetch-depth: 0" <<< "$SKIP_LINES"; then
+      pass "the skip lines carry no falsified scheduled-run claim, honest condition pinned"
+    else
+      fail "the skip lines carry no falsified scheduled-run claim, honest condition pinned" "the skip messages lost the honest condition (the fetch-depth pointer)"
+    fi
   fi
 fi
 
@@ -751,18 +766,21 @@ echo "── the real CHANGELOG.md (full-checkout assertion, loud skip when shal
 # actions/checkout is a shallow, tagless fetch in which nothing
 # resolves - running the assertion there would report a vacuous green
 # (every entry skipped). Detect that condition and skip loudly rather
-# than lie. #1628's finding: NO CI run asserts the real tree - the
-# scheduled build-test run checks out shallow too (its checkout has no
-# fetch-depth), so the old skip message ("the scheduled full-checkout
-# run asserts the real tree") named a run that does not exist. The
-# honest condition: this check asserts the real tree only in a full
-# checkout (a developer clone, or CI once build-test.yml's checkout
-# gains fetch-depth: 0 - a workflows-capable lane's one-liner, tracked
-# in the issue). Until then the skip line must not claim otherwise.
+# than lie. #1628's finding: NO CI run asserted the real tree - the
+# scheduled build-test run checked out shallow too (its checkout had
+# no fetch-depth), so the old skip message ("the scheduled
+# full-checkout run asserts the real tree") named a run that did not
+# exist. #1649 landed the wiring: build-test.yml's build job (the job
+# running this suite) checks out with fetch-depth: 0, so CI asserts
+# the real tree on every run of that job and a developer clone does on
+# its own. The skip below still fires on any checkout that is shallow
+# for some other reason (a manual shallow clone, a cache-restored
+# partial fetch) - it names where the assertion actually happens and
+# must not claim CI never runs it.
 if ! git -C "$ROOT" rev-parse --verify --quiet 'refs/tags/v0.9.26' >/dev/null 2>&1; then
-  skip "real-tree containment: no tags in this checkout (shallow fetch); the checker itself was verified on the synthetic repo above. No CI run asserts the real tree today (build-test.yml checks out shallow); a full local checkout does, and CI will once its checkout gains fetch-depth: 0 (issue #1628)"
+  skip "real-tree containment: no tags in this checkout (shallow fetch); the checker itself was verified on the synthetic repo above. CI asserts the real tree: build-test.yml's build job checks out with fetch-depth: 0 (issue #1649), so this checkout is shallow for a reason other than the CI default - check how this checkout was made"
 elif [ "$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 0)" -lt 5 ]; then
-  skip "real-tree containment: shallow history in this checkout; the checker itself was verified on the synthetic repo above. No CI run asserts the real tree today (build-test.yml checks out shallow); a full local checkout does, and CI will once its checkout gains fetch-depth: 0 (issue #1628)"
+  skip "real-tree containment: shallow history in this checkout; the checker itself was verified on the synthetic repo above. CI asserts the real tree: build-test.yml's build job checks out with fetch-depth: 0 (issue #1649), so this checkout is shallow for a reason other than the CI default - check how this checkout was made"
 elif out="$(check "$ROOT/CHANGELOG.md" "$ROOT")"; then
   if grep -qF "pre-tag staged sections" <<< "$out"; then
     pass "real tree is clean (both mislabels repaired); staged pre-tag section skipped by name in the summary"
