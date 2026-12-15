@@ -156,6 +156,7 @@ func HandleDeployApp(ctx context.Context, d Deps, args json.RawMessage) (interfa
 			}
 		} else {
 			// All clusters, via the shared fan-out prologue
+			var err error
 			targetClusters, err = fanout.ResolveTargets(nil, d.AsFanout())
 			if err != nil {
 				return nil, err

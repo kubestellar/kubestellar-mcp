@@ -73,7 +73,7 @@ func TestRunLabelMutationResolvesThroughFanoutPrologue(t *testing.T) {
 // separate narrow interface that the same adapter value satisfies, so a
 // Deps that carries the guards keeps working at every call site.
 func TestSensitiveKindDepsSplitFromFanout(t *testing.T) {
-	deps := &fakeDeps{sensitive: map[string]bool{"secret": true}}
+	var deps Deps = &fakeDeps{sensitive: map[string]bool{"secret": true}}
 
 	guards, ok := deps.(SensitiveKindDeps)
 	require.True(t, ok, "the in-package fake must satisfy both interfaces, as the root adapter does")
