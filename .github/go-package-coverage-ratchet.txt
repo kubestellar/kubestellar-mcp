@@ -20,6 +20,7 @@
 pkg/deploy/mcp 98.7
 pkg/deploy/mcp/app 98.4
 pkg/deploy/mcp/deploy 96.1
+pkg/deploy/mcp/fanout 100.0
 pkg/deploy/mcp/gitops 98.7
 pkg/deploy/mcp/helm 99.4
 pkg/deploy/mcp/kubectl 98.9
