@@ -326,7 +326,16 @@ var (
 	// (kubestellar-mcp#1657). The kustomize side needs no such flag: its
 	// observation site sits in handleKustomizeOperation's per-cluster
 	// loop, around the same action call whose outcome the counter
-	// records.
+	// records. One conservative exclusion remains: a dry-run
+	// helmUninstall is counted by ExecFanoutTotal (its would-uninstall
+	// outcome reaches aggregateHelmResults) but observes no duration,
+	// because helmUninstall returns before execHelm without running a
+	// subprocess - the inverse asymmetry of the probe one (a counted
+	// operation without an observation, never an observation without a
+	// count), so it cannot blend foreign latency into the histogram or
+	// dilute it. helmInstall/helmRollback dry-runs run their subprocess
+	// under --dry-run and observe; handleKustomizeOperation observes
+	// around its would-apply/would-delete actions.
 	ExecFanoutDurationSeconds = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "mcpserver_exec_fanout_duration_seconds",
 		Help:    "Per-cluster latency of exec-based fan-out operations (helm, kustomize), in seconds.",
