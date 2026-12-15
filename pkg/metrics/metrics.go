@@ -5,6 +5,11 @@
 // (tool names come from the fixed tool registry; error kinds are a short
 // enum; cluster names are capped by the discovered cluster set). No raw
 // error messages or unbounded values are ever used as label values.
+// The cluster-name half of that invariant is enforced at the recording
+// boundary itself (kubestellar-mcp#1634): the cluster-labeled Record*
+// functions below map any name outside the set registered via
+// SetDiscoveredClusters to the fixed "other" label, so a recording site
+// cannot bypass the bound by forgetting a per-caller helper.
 //
 // The /metrics HTTP endpoint is only served when an operator explicitly
 // configures --metrics-addr. When no address is configured, no listener is
@@ -16,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -55,6 +61,72 @@ const (
 // unknownCluster is the label value used when a tool call is not scoped to
 // a specific cluster, keeping the "cluster" label bounded.
 const unknownCluster = "none"
+
+// otherCluster is the bounded label value recorded in place of a cluster
+// name that is not in the registered discovered-cluster set (see
+// SetDiscoveredClusters). It reuses the "other" value the per-caller
+// bounding helpers already emit (pkg/mcp/server's boundedClusterLabel,
+// pkg/deploy/mcp/gitops's boundedGitOpsClusterLabel,
+// pkg/multicluster's RecordInBandMutationFailure), so collapsing those
+// sites' unknown-name series and the boundary's unknown-name series onto
+// one label value changes no series shape (kubestellar-mcp#1634).
+const otherCluster = "other"
+
+// discoveredClusters is the registered discovered-cluster name set that
+// bounds the "cluster" label on the multicluster-operation and exec-fanout
+// series. nil means no registration has happened yet; every name then maps
+// to otherCluster (the conservative fallback, matching what
+// pkg/mcp/server's boundedClusterLabel does when discovery fails). Guarded
+// by discoveredClustersMu.
+var discoveredClusters map[string]struct{}
+
+// discoveredClustersMu guards discoveredClusters. RWMutex: recordings take
+// the read lock on every observation, registrations the write lock on
+// every discovery.
+var discoveredClustersMu sync.RWMutex
+
+// SetDiscoveredClusters registers the discovered-cluster name set that
+// bounds the "cluster" label at the recording boundary (kubestellar-mcp
+// #1634). It is fed from ClientManager.DiscoverClusters - the single
+// discovery choke point both binaries share - so every recording site in
+// the process bounds against the same set the mcpserver_active_clusters
+// gauge counts. Re-registering replaces the set (discovery results are
+// whole snapshots, not increments). An empty or never-issued registration
+// maps every non-empty name to otherCluster rather than passing names
+// through, so an unregistered process cannot grow the label space.
+func SetDiscoveredClusters(names []string) {
+	set := make(map[string]struct{}, len(names))
+	for _, name := range names {
+		if name != "" {
+			set[name] = struct{}{}
+		}
+	}
+
+	discoveredClustersMu.Lock()
+	discoveredClusters = set
+	discoveredClustersMu.Unlock()
+}
+
+// boundedClusterLabel maps a cluster name to its recorded label value at
+// the recording boundary: "" normalizes to unknownCluster ("none"), a name
+// in the registered discovered set passes through, and everything else -
+// including every name when no set is registered - maps to otherCluster
+// ("other"). This is the enforcement point for the package doc's "cluster
+// names are capped by the discovered cluster set" invariant: no caller of
+// the Record* functions below can mint a per-name series by forgetting a
+// per-caller bounding helper (kubestellar-mcp#1634).
+func boundedClusterLabel(cluster string) string {
+	if cluster == "" {
+		return unknownCluster
+	}
+
+	discoveredClustersMu.RLock()
+	defer discoveredClustersMu.RUnlock()
+	if _, ok := discoveredClusters[cluster]; !ok {
+		return otherCluster
+	}
+	return cluster
+}
 
 // latencyBucketsAbove10s extends prometheus.DefBuckets with buckets above
 // its 10s top finite bound, for the duration histograms whose companion
@@ -424,13 +496,13 @@ func SetActiveClusters(n int) {
 }
 
 // RecordMulticlusterOperation records a single cluster's outcome from a
-// multi-cluster fan-out operation. cluster must come from the discovered/
-// kubeconfig-context cluster set (see package doc) to keep the label
-// bounded; it is normalized to "none" if empty, matching RecordToolCall.
+// multi-cluster fan-out operation. cluster is bounded at this recording
+// boundary (kubestellar-mcp#1634): "" normalizes to "none" and a name not
+// in the registered discovered set (SetDiscoveredClusters) maps to
+// "other", so a caller-supplied fan-out target can grow the label space by
+// at most {"other"} no matter how many distinct strings it sends.
 func RecordMulticlusterOperation(cluster string, err error) {
-	if cluster == "" {
-		cluster = unknownCluster
-	}
+	cluster = boundedClusterLabel(cluster)
 
 	status := "success"
 	if err != nil {
@@ -441,12 +513,12 @@ func RecordMulticlusterOperation(cluster string, err error) {
 }
 
 // RecordMulticlusterOperationDuration records how long a single cluster's
-// operation took within a multi-cluster fan-out. cluster is normalized to
-// "none" if empty, matching RecordMulticlusterOperation.
+// operation took within a multi-cluster fan-out. cluster is bounded at
+// this recording boundary exactly as RecordMulticlusterOperation bounds
+// it, so the counter and its duration twin can never disagree on the
+// label value for the same observation.
 func RecordMulticlusterOperationDuration(cluster string, duration time.Duration) {
-	if cluster == "" {
-		cluster = unknownCluster
-	}
+	cluster = boundedClusterLabel(cluster)
 
 	MulticlusterOperationDurationSeconds.WithLabelValues(cluster).Observe(duration.Seconds())
 }
@@ -472,19 +544,17 @@ const (
 
 // RecordExecFanout records a single cluster's outcome from an exec-based
 // fan-out operation (a helm or kubectl subprocess run against one
-// cluster). cluster must come from the validated/discovered cluster set
-// (see package doc) to keep the label bounded; it is normalized to
-// "none" if empty, matching RecordMulticlusterOperation. domain must be
-// one of the closed ExecFanoutDomain values; an empty domain is rejected
-// rather than silently widening the label space, mirroring
-// RecordProtocolError.
+// cluster). cluster is bounded at this recording boundary
+// (kubestellar-mcp#1634) exactly as RecordMulticlusterOperation bounds it:
+// "" normalizes to "none" and a name not in the registered discovered set
+// (SetDiscoveredClusters) maps to "other". domain must be one of the
+// closed ExecFanoutDomain values; an empty domain is rejected rather than
+// silently widening the label space, mirroring RecordProtocolError.
 func RecordExecFanout(domain ExecFanoutDomain, cluster string, err error) {
 	if domain == "" {
 		return
 	}
-	if cluster == "" {
-		cluster = unknownCluster
-	}
+	cluster = boundedClusterLabel(cluster)
 
 	status := "success"
 	if err != nil {
@@ -501,9 +571,7 @@ func RecordExecFanoutDuration(domain ExecFanoutDomain, cluster string, duration 
 	if domain == "" {
 		return
 	}
-	if cluster == "" {
-		cluster = unknownCluster
-	}
+	cluster = boundedClusterLabel(cluster)
 
 	ExecFanoutDurationSeconds.WithLabelValues(string(domain), cluster).Observe(duration.Seconds())
 }
@@ -604,8 +672,10 @@ const (
 	// servers' handleToolsCall entry before InstrumentToolCall runs.
 	ProtocolErrorInvalidParams ProtocolErrorKind = "invalid_params"
 	// ProtocolErrorUnknownTool records a decoded "tools/call" whose name
-	// matched no registered tool (kubestellar-ops replies -32602
-	// "Unknown tool", kubestellar-deploy replies -32601), wired in
+	// matched no registered tool (both servers reply the single shared
+	// -32602 "Unknown tool" code since kubestellar-mcp#1643's
+	// rpcloop.ToolsCall skeleton; until #1643 kubestellar-deploy replied
+	// -32601 for the identical condition), wired in
 	// rpcloop.InstrumentToolCall's Found=false arm so both servers share
 	// one wire point. Like the other kinds this request never reaches
 	// the tool-call counters, so without it a client stuck calling a

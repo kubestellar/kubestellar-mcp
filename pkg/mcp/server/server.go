@@ -188,84 +188,82 @@ func (s *Server) handleToolsList(req *Request) {
 	s.sendResult(req.ID, ToolsListResult{Tools: registeredTools()})
 }
 
+// handleToolsCall runs the shared tools/call skeleton
+// (rpcloop.ToolsCall, kubestellar-mcp#1643): the params-decode failure
+// reply, the InstrumentToolCall wrap, the unknown-tool reply code and the
+// deprecated-alias record/log leg all live once in pkg/mcp/rpcloop, so
+// this server and the sibling kubestellar-deploy server cannot drift on
+// them again (the #1017 extraction stopped at the method table; every
+// concern inside this body remained a two-site implementation until
+// #1643). This server supplies only its decode (arguments as a map, so
+// a non-object arguments value is undecodable and gets the shared
+// -32602), its registry lookup and handler invocation, and its typed
+// CallToolResult reply shaping.
 func (s *Server) handleToolsCall(ctx context.Context, req *Request) {
-	var params CallToolParams
-	if err := json.Unmarshal(req.Params, &params); err != nil {
-		// Recorded here because this reply happens before
-		// InstrumentToolCall runs: an undecodable params object never
-		// reaches the tool-call counters, so without this the request is
-		// invisible to metrics entirely (see pkg/metrics package doc).
-		metrics.RecordProtocolError(metrics.ProtocolErrorInvalidParams)
-		s.sendError(req.ID, -32602, "Invalid params", nil)
-		return
-	}
+	resp := rpcloop.ToolsCall(ctx, req, rpcloop.ToolsCallMethods{
+		Decode: func(raw json.RawMessage) (string, string, interface{}, error) {
+			var params CallToolParams
+			if err := json.Unmarshal(raw, &params); err != nil {
+				return "", "", nil, err
+			}
+			// Bounded before use as a span attribute or metrics/log
+			// label: raw tool-call arguments are client-controlled, so
+			// unrecognized cluster names are mapped to a fixed label
+			// (see boundedClusterLabel).
+			return params.Name, s.boundedClusterLabel(clusterArg(params.Arguments)), params, nil
+		},
+		Alias: func(name string) (rpcloop.ToolAlias, bool) {
+			if alias, ok := toolRegistry.Alias(name); ok {
+				return rpcloop.ToolAlias{
+					OldName:        alias.OldName,
+					NewName:        alias.NewName,
+					SinceVersion:   alias.SinceVersion,
+					RemovalVersion: alias.RemovalVersion,
+				}, true
+			}
+			return rpcloop.ToolAlias{}, false
+		},
+		LookupAndInvoke: func(ctx context.Context, params interface{}) (interface{}, rpcloop.ToolCallOutcome) {
+			callParams, _ := params.(CallToolParams)
+			handler := findToolHandler(callParams.Name)
+			if handler == nil {
+				return nil, rpcloop.ToolCallOutcome{Found: false}
+			}
 
-	// Bounded before use as a span attribute or metrics/log label: raw
-	// tool-call arguments are client-controlled, so unrecognized cluster
-	// names are mapped to a fixed label (see boundedClusterLabel).
-	cluster := s.boundedClusterLabel(clusterArg(params.Arguments))
-
-	var result string
-	var isError bool
-
-	// The span/timing/metrics/structured-logging wrapper used to be
-	// hand-written here and mirrored, statement for statement, in the
-	// sibling kubestellar-deploy server; it now lives once in
-	// rpcloop.InstrumentToolCall (see kubestellar-mcp#1017). tool.name is
-	// bounded (a registered tool name or the unknown-tool arm below) and
-	// cluster is bounded by boundedClusterLabel, so neither can widen the
-	// span-attribute or metrics label space.
-	outcome := rpcloop.InstrumentToolCall(ctx, params.Name, cluster, func(ctx context.Context) rpcloop.ToolCallOutcome {
-		handler := findToolHandler(params.Name)
-		if handler == nil {
-			return rpcloop.ToolCallOutcome{Found: false}
-		}
-
-		var errKind metrics.ErrorKind
-
-		// The v1.0 deprecation cycle (kubestellar-mcp#1469): a call that
-		// resolved through a deprecated alias records the sunset counter
-		// and one structured log line carrying the migration target, so
-		// the removal decision is data-driven rather than a guessed date.
-		// Recorded inside the dispatch closure, after the handler was
-		// found but before it runs, so a call through an alias that then
-		// fails is still counted as a deprecated call.
-		if alias, ok := toolRegistry.Alias(params.Name); ok {
-			metrics.RecordDeprecatedToolCall(alias.OldName)
-			klog.V(2).InfoS("deprecated tool alias called",
-				"tool", alias.OldName,
-				"replacement", alias.NewName,
-				"deprecated_since", alias.SinceVersion,
-				"removal_version", alias.RemovalVersion)
-		}
-
-		start := time.Now()
-		result, isError, errKind = handler(ctx, s.deps(), params.Arguments)
-		return rpcloop.ToolCallOutcome{
-			Found:   true,
-			IsError: isError,
-			// The handler's own classification of its failure wins; a
-			// handler that could not classify ("" for an error, or any
-			// value for a success) falls back to the dispatch site's
-			// context signal (issue #1609). metrics.RecordToolCall
-			// normalizes a still-empty kind on an actual error to
-			// ErrorKindUnknown, and ignores the kind entirely on a
-			// success, so a handler that mislabels a success cannot
-			// widen the label space.
-			ErrKind:  firstErrKind(errKind, errKindFromContext(ctx)),
-			Duration: time.Since(start),
-		}
+			start := time.Now()
+			result, isError, errKind := handler(ctx, s.deps(), callParams.Arguments)
+			return result, rpcloop.ToolCallOutcome{
+				Found:   true,
+				IsError: isError,
+				// The handler's own classification of its failure wins; a
+				// handler that could not classify ("" for an error, or any
+				// value for a success) falls back to the dispatch site's
+				// context signal (issue #1609). metrics.RecordToolCall
+				// normalizes a still-empty kind on an actual error to
+				// ErrorKindUnknown, and ignores the kind entirely on a
+				// success, so a handler that mislabels a success cannot
+				// widen the label space.
+				ErrKind:  firstErrKind(errKind, errKindFromContext(ctx)),
+				Duration: time.Since(start),
+			}
+		},
+		Reply: func(req *protocol.Request, reply interface{}, outcome rpcloop.ToolCallOutcome) *protocol.Response {
+			text, _ := reply.(string)
+			return protocol.NewResult(req.ID, CallToolResult{
+				Content: []ContentBlock{{Type: "text", Text: text}},
+				IsError: outcome.IsError,
+			})
+		},
 	})
-
-	if !outcome.Found {
-		s.sendError(req.ID, -32602, fmt.Sprintf("Unknown tool: %s", params.Name), nil)
-		return
+	// This server's handlers reply through s.send (serialized on s.mu
+	// with every other writer, including the Loop's own parse-error
+	// replies), so the skeleton's response is written here and Dispatch's
+	// ToolsCall arm hands back nil - the same write contract the
+	// pre-#1643 handleToolsCall carried, which the direct-call tests in
+	// this package pin.
+	if resp != nil {
+		s.send(*resp)
 	}
-
-	s.sendResult(req.ID, CallToolResult{
-		Content: []ContentBlock{{Type: "text", Text: result}},
-		IsError: isError,
-	})
 }
 
 // errKindFromContext classifies a tool-call error using only the objective
@@ -341,10 +339,6 @@ func (s *Server) boundedClusterLabel(cluster string) string {
 
 func (s *Server) sendResult(id interface{}, result interface{}) {
 	s.send(*protocol.NewResult(id, result))
-}
-
-func (s *Server) sendError(id interface{}, code int, message string, data interface{}) {
-	s.send(*protocol.NewError(id, code, message, data))
 }
 
 // send writes resp to the transport, serialized against every other writer

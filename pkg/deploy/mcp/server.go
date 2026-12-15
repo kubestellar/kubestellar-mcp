@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"k8s.io/client-go/rest"
-	"k8s.io/klog/v2"
 
 	"github.com/kubestellar/kubestellar-mcp/internal/version"
+	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp/tooldef"
 	"github.com/kubestellar/kubestellar-mcp/pkg/gitops"
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/protocol"
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/rpcloop"
@@ -62,10 +62,23 @@ type Server struct {
 	discoveryTimer rpcloop.DiscoveryTimer
 	// deprecatedAliases holds this server's deprecated tool-name aliases
 	// (the v1.0 deprecation cycle, kubestellar-mcp#1469): an old tool name
-	// resolving to its replacement's definition. Mutated only by
-	// RegisterDeprecatedTool before the server starts serving; read-only
-	// during dispatch.
-	deprecatedAliases map[string]deprecatedAlias
+	// resolving to its replacement's definition. An ordered slice, not a
+	// map, since #1643: Go map iteration order is randomized per
+	// response, which broke tools/list output determinism for the alias
+	// entries and diverged from the ops server's registration-order
+	// listing. Mutated only by RegisterDeprecatedTool before the server
+	// starts serving; read-only during dispatch.
+	deprecatedAliases []deprecatedAlias
+	// toolDefsOnce guards cachedToolDefs: the registry is built once per
+	// server (kubestellar-mcp#1643), retiring the per-call rebuild that
+	// reconstructed 23 ToolDefs and 79 nested schema map literals (plus a
+	// fresh helm.Server/gitops.Server) on every tools/call and every
+	// alias resolution, doubled for alias calls via findToolDef's
+	// recursion. The defs are pure wiring over s's factories (each
+	// handler reads the factory at invocation time), so building them
+	// once cannot pin a stale collaborator.
+	toolDefsOnce   sync.Once
+	cachedToolDefs []tooldef.ToolDef
 }
 
 // deprecatedAlias is the deploy server's record for a renamed tool's old
@@ -75,6 +88,7 @@ type Server struct {
 // mcpserver_deprecated_tool_calls_total counter, and the structured log
 // line emitted per call through the old name.
 type deprecatedAlias struct {
+	OldName        string
 	NewName        string
 	SinceVersion   string
 	RemovalVersion string
@@ -213,8 +227,11 @@ func (s *Server) handleInitialize(req *protocol.Request) *protocol.Response {
 // contributed by its domain sub-package's Tools(...) constructor via the
 // <domain>_adapter.go wiring (see registry.go); this loop just projects those
 // definitions into the MCP tools/list response shape, preserving registration
-// order. Deprecated aliases are appended after them, each carrying its
-// deprecation notice (kubestellar-mcp#1469).
+// order. Deprecated aliases are appended after them in registration order
+// (the slice, not map iteration, since #1643 - Go map order is randomized
+// per response, which broke the registry's own tools/list determinism the
+// moment the first real alias landed), each carrying its deprecation notice
+// (kubestellar-mcp#1469).
 func (s *Server) handleListTools(req *protocol.Request) *protocol.Response {
 	defs := s.toolDefs()
 	tools := make([]map[string]interface{}, 0, len(defs)+len(s.deprecatedAliases))
@@ -227,17 +244,19 @@ func (s *Server) handleListTools(req *protocol.Request) *protocol.Response {
 	}
 	// Deprecated aliases stay listed (with their notice) until their
 	// removal version, so existing clients keep discovering the old
-	// names; the order is registration-map order only for aliases, which
-	// carry no contract (kubestellar-mcp#1469).
-	for oldName, alias := range s.deprecatedAliases {
+	// names. The alias inputSchema is the bare `{"type":"object"}` shape
+	// the ops server's registeredTools emits (kubestellar-mcp#1643
+	// unified the two: the pre-#1643 deploy mirror emitted
+	// `{"type":"object","properties":{}}`, a wire-visible divergence of
+	// the #1495/bcdb828 alias-schema class).
+	for _, alias := range s.deprecatedAliases {
 		tools = append(tools, map[string]interface{}{
-			"name": oldName,
+			"name": alias.OldName,
 			"description": fmt.Sprintf("DEPRECATED since %s, removal planned for %s: use %q instead. ",
 				alias.SinceVersion, alias.RemovalVersion, alias.NewName) +
 				"Deprecated alias kept for the v1.0 deprecation cycle (docs/ARCHITECTURE.md); calls through it are counted in mcpserver_deprecated_tool_calls_total.",
 			"inputSchema": map[string]interface{}{
-				"type":       "object",
-				"properties": map[string]interface{}{},
+				"type": "object",
 			},
 		})
 	}
@@ -247,95 +266,102 @@ func (s *Server) handleListTools(req *protocol.Request) *protocol.Response {
 	})
 }
 
-// handleToolCall dispatches tool calls to handlers
+// toolCallParams is the deploy server's decoded "tools/call" params
+// shape: arguments stay raw JSON (each domain handler unmarshals its own
+// argument struct), unlike the ops server's map-decoded shape - the
+// difference the shared skeleton's Decode hook exists to absorb
+// (kubestellar-mcp#1643 keeps each server's params contract its own).
+type toolCallParams struct {
+	Name      string          `json:"name"`
+	Arguments json.RawMessage `json:"arguments"`
+}
+
+// toolCallReply carries a completed deploy-server dispatch's handler
+// result to Reply: the raw result value plus the handler's Go error (nil
+// on the in-band success path - per-cluster failures arrive as result
+// content, not errors).
+type toolCallReply struct {
+	result interface{}
+	err    error
+}
+
+// handleToolCall runs the shared tools/call skeleton
+// (rpcloop.ToolsCall, kubestellar-mcp#1643): the params-decode failure
+// reply, the InstrumentToolCall wrap, the unknown-tool reply code and the
+// deprecated-alias record/log leg all live once in pkg/mcp/rpcloop, so
+// this server and the sibling kubestellar-ops server cannot drift on
+// them again. The unknown-tool reply is the skeleton's single -32602 for
+// both binaries; until #1643 this server replied -32601 for the same
+// condition, a wire-visible divergence the runbook documented as a
+// quirk. This server supplies only its decode (arguments as raw JSON),
+// its registry lookup and handler invocation, and its content-block
+// reply shaping.
 func (s *Server) handleToolCall(ctx context.Context, req *protocol.Request) *protocol.Response {
-	var params struct {
-		Name      string          `json:"name"`
-		Arguments json.RawMessage `json:"arguments"`
-	}
-	if err := json.Unmarshal(req.Params, &params); err != nil {
-		// Recorded here because this reply happens before
-		// InstrumentToolCall runs: an undecodable params object never
-		// reaches the tool-call counters, so without this the request is
-		// invisible to metrics entirely (see pkg/metrics package doc),
-		// mirroring the sibling kubestellar-ops server's wiring.
-		metrics.RecordProtocolError(metrics.ProtocolErrorInvalidParams)
-		return protocol.NewError(req.ID, -32602, "Invalid params", nil)
-	}
+	return rpcloop.ToolsCall(ctx, req, rpcloop.ToolsCallMethods{
+		Decode: func(raw json.RawMessage) (string, string, interface{}, error) {
+			var params toolCallParams
+			if err := json.Unmarshal(raw, &params); err != nil {
+				return "", "", nil, err
+			}
+			// No per-request cluster scoping is available at this
+			// dispatch point, so cluster is left empty and normalized
+			// to the bounded "none" label by metrics.RecordToolCall.
+			return params.Name, "", params, nil
+		},
+		Alias: func(name string) (rpcloop.ToolAlias, bool) {
+			if alias, ok := s.findDeprecatedAlias(name); ok {
+				return rpcloop.ToolAlias{
+					OldName:        alias.OldName,
+					NewName:        alias.NewName,
+					SinceVersion:   alias.SinceVersion,
+					RemovalVersion: alias.RemovalVersion,
+				}, true
+			}
+			return rpcloop.ToolAlias{}, false
+		},
+		LookupAndInvoke: func(ctx context.Context, params interface{}) (interface{}, rpcloop.ToolCallOutcome) {
+			callParams, _ := params.(toolCallParams)
+			def, ok := s.findToolDef(callParams.Name)
+			if !ok {
+				return nil, rpcloop.ToolCallOutcome{Found: false}
+			}
+			start := time.Now()
+			result, err := def.Handler(ctx, callParams.Arguments)
+			errKind := metrics.ErrorKind("")
+			if err != nil {
+				errKind = metrics.ClassifyError(err)
+			}
+			return toolCallReply{result: result, err: err}, rpcloop.ToolCallOutcome{
+				Found:    true,
+				IsError:  err != nil,
+				ErrKind:  errKind,
+				Duration: time.Since(start),
+			}
+		},
+		Reply: func(req *protocol.Request, reply interface{}, outcome rpcloop.ToolCallOutcome) *protocol.Response {
+			r, _ := reply.(toolCallReply)
+			if r.err != nil {
+				return protocol.NewResult(req.ID, map[string]interface{}{
+					"content": []map[string]interface{}{
+						{
+							"type": "text",
+							"text": fmt.Sprintf("Error: %v", r.err),
+						},
+					},
+					"isError": true,
+				})
+			}
 
-	var result interface{}
-	var err error
-
-	// The span/timing/metrics/structured-logging wrapper below used to be
-	// hand-duplicated here (with a comment pointing at the sibling
-	// kubestellar-mcp server's identical block) - it now lives once in
-	// pkg/mcp/rpcloop.InstrumentToolCall (see kubestellar-mcp#1017/#1018).
-	// dispatch performs the single map lookup against the registry built
-	// from every domain sub-package's Tools(...) via the adapters (see
-	// registry.go), then
-	// invokes the handler using the traced ctx InstrumentToolCall hands it.
-	// No per-request cluster scoping is available at this dispatch point,
-	// so cluster is left empty and normalized to the bounded "none" label
-	// by metrics.RecordToolCall.
-	outcome := rpcloop.InstrumentToolCall(ctx, params.Name, "", func(ctx context.Context) rpcloop.ToolCallOutcome {
-		def, ok := s.findToolDef(params.Name)
-		if !ok {
-			return rpcloop.ToolCallOutcome{Found: false}
-		}
-		// The v1.0 deprecation cycle (kubestellar-mcp#1469): a call that
-		// resolved through a deprecated alias records the sunset counter
-		// and one structured log line carrying the migration target, so
-		// the removal decision is data-driven rather than a guessed date.
-		// Recorded after the definition was found but before the handler
-		// runs, so a call through an alias that then fails is still
-		// counted as a deprecated call. Mirrors the kubestellar-ops
-		// server's identical leg.
-		if alias, ok := s.deprecatedAliases[params.Name]; ok {
-			metrics.RecordDeprecatedToolCall(params.Name)
-			klog.V(2).InfoS("deprecated tool alias called",
-				"tool", params.Name,
-				"replacement", alias.NewName,
-				"deprecated_since", alias.SinceVersion,
-				"removal_version", alias.RemovalVersion)
-		}
-		start := time.Now()
-		result, err = def.Handler(ctx, params.Arguments)
-		errKind := metrics.ErrorKind("")
-		if err != nil {
-			errKind = metrics.ClassifyError(err)
-		}
-		return rpcloop.ToolCallOutcome{
-			Found:    true,
-			IsError:  err != nil,
-			ErrKind:  errKind,
-			Duration: time.Since(start),
-		}
-	})
-
-	if !outcome.Found {
-		return protocol.NewError(req.ID, -32601, fmt.Sprintf("Unknown tool: %s", params.Name), nil)
-	}
-
-	if err != nil {
-		return protocol.NewResult(req.ID, map[string]interface{}{
-			"content": []map[string]interface{}{
-				{
-					"type": "text",
-					"text": fmt.Sprintf("Error: %v", err),
+			// Format result as MCP content
+			resultJSON, _ := json.MarshalIndent(r.result, "", "  ")
+			return protocol.NewResult(req.ID, map[string]interface{}{
+				"content": []map[string]interface{}{
+					{
+						"type": "text",
+						"text": string(resultJSON),
+					},
 				},
-			},
-			"isError": true,
-		})
-	}
-
-	// Format result as MCP content
-	resultJSON, _ := json.MarshalIndent(result, "", "  ")
-	return protocol.NewResult(req.ID, map[string]interface{}{
-		"content": []map[string]interface{}{
-			{
-				"type": "text",
-				"text": string(resultJSON),
-			},
+			})
 		},
 	})
 }

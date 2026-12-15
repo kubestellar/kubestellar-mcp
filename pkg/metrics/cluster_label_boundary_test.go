@@ -1,0 +1,197 @@
+package metrics
+
+import (
+	"errors"
+	"testing"
+	"time"
+)
+
+// This file pins the recording-boundary cluster-label bound
+// (kubestellar-mcp#1634): the cluster-labeled Record* functions map any
+// name outside the set registered via SetDiscoveredClusters to the fixed
+// "other" label, so no recording site can mint a per-name series by
+// forgetting a per-caller bounding helper. The bound is enforced inside
+// pkg/metrics itself - the fourth instance of the #790/#794/#815
+// unbounded-cluster-label class (the executor and exec-fanout paths
+// recorded caller-supplied fan-out target names verbatim) is the last one
+// this shape allows.
+
+// registerDiscoveredClustersForTest registers names as the discovered set
+// and restores the previous set on cleanup, so a test's registration
+// cannot leak into later tests in the package. Same-package access to the
+// unexported state is intentional: the restore path must be able to
+// reinstate the nil (never-registered) state the unregistered-fallback
+// test depends on.
+func registerDiscoveredClustersForTest(t *testing.T, names ...string) {
+	t.Helper()
+
+	discoveredClustersMu.RLock()
+	prev := discoveredClusters
+	discoveredClustersMu.RUnlock()
+
+	SetDiscoveredClusters(names)
+
+	t.Cleanup(func() {
+		discoveredClustersMu.Lock()
+		discoveredClusters = prev
+		discoveredClustersMu.Unlock()
+	})
+}
+
+// TestRecordMulticlusterOperationBoundsUnregisteredNameToOther is the
+// red-first pin of the boundary on the counter half: with {"alpha"}
+// registered, a caller-supplied "ghost" name must not mint a series of its
+// own but land on cluster="other" with status="error" - before #1634 the
+// executor's GetClient arm recorded the raw name, so a client sending
+// clusters: ["garbage-<random>"] grew mcpserver_multicluster_operation_total
+// by one series per distinct string with no bound.
+func TestRecordMulticlusterOperationBoundsUnregisteredNameToOther(t *testing.T) {
+	registerDiscoveredClustersForTest(t, "alpha")
+
+	RecordMulticlusterOperation("ghost", errors.New("boom"))
+
+	families := gather(t)
+	for _, m := range families["mcpserver_multicluster_operation_total"].GetMetric() {
+		if labelValue(m, "cluster") == "ghost" {
+			t.Fatal("unregistered cluster name must not mint its own series; expected the fixed 'other' label")
+		}
+	}
+	found := false
+	for _, m := range families["mcpserver_multicluster_operation_total"].GetMetric() {
+		if labelValue(m, "cluster") == otherCluster && labelValue(m, "status") == "error" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("expected mcpserver_multicluster_operation_total series with cluster=other, status=error")
+	}
+}
+
+// TestRecordMulticlusterOperationDurationBoundsUnregisteredNameToOther
+// pins the duration twin: the counter and its histogram must never
+// disagree on the label value for the same observation, so the ghost name
+// maps to "other" here too.
+func TestRecordMulticlusterOperationDurationBoundsUnregisteredNameToOther(t *testing.T) {
+	registerDiscoveredClustersForTest(t, "alpha")
+
+	RecordMulticlusterOperationDuration("ghost", 25*time.Millisecond)
+
+	families := gather(t)
+	for _, m := range families["mcpserver_multicluster_operation_duration_seconds"].GetMetric() {
+		if labelValue(m, "cluster") == "ghost" {
+			t.Fatal("unregistered cluster name must not mint its own duration series; expected the fixed 'other' label")
+		}
+	}
+	found := false
+	for _, m := range families["mcpserver_multicluster_operation_duration_seconds"].GetMetric() {
+		if labelValue(m, "cluster") == otherCluster {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("expected mcpserver_multicluster_operation_duration_seconds series with cluster=other")
+	}
+}
+
+// TestRecordExecFanoutBoundsUnregisteredNameToOther pins the boundary on
+// the exec-fanout pair (helm/kustomize domains): the fan-out target lists
+// are caller-supplied, so an unvalidated name maps to "other" on both the
+// counter and the duration histogram.
+func TestRecordExecFanoutBoundsUnregisteredNameToOther(t *testing.T) {
+	registerDiscoveredClustersForTest(t, "alpha")
+
+	RecordExecFanout(ExecFanoutHelm, "ghost", errors.New("boom"))
+	RecordExecFanoutDuration(ExecFanoutKustomize, "ghost", 25*time.Millisecond)
+
+	families := gather(t)
+	for _, m := range families["mcpserver_exec_fanout_total"].GetMetric() {
+		if labelValue(m, "cluster") == "ghost" {
+			t.Fatal("unregistered cluster name must not mint its own exec-fanout series; expected the fixed 'other' label")
+		}
+	}
+	for _, m := range families["mcpserver_exec_fanout_duration_seconds"].GetMetric() {
+		if labelValue(m, "cluster") == "ghost" {
+			t.Fatal("unregistered cluster name must not mint its own exec-fanout duration series; expected the fixed 'other' label")
+		}
+	}
+	foundCounter, foundDuration := false, false
+	for _, m := range families["mcpserver_exec_fanout_total"].GetMetric() {
+		if labelValue(m, "cluster") == otherCluster && labelValue(m, "status") == "error" {
+			foundCounter = true
+		}
+	}
+	for _, m := range families["mcpserver_exec_fanout_duration_seconds"].GetMetric() {
+		if labelValue(m, "cluster") == otherCluster {
+			foundDuration = true
+		}
+	}
+	if !foundCounter {
+		t.Fatal("expected mcpserver_exec_fanout_total series with cluster=other, status=error")
+	}
+	if !foundDuration {
+		t.Fatal("expected mcpserver_exec_fanout_duration_seconds series with cluster=other")
+	}
+}
+
+// TestUnregisteredDiscoveredSetMapsEveryNameToOther pins the conservative
+// fallback: before any SetDiscoveredClusters call (a process that never
+// ran discovery, or discovery failed), every non-empty name maps to
+// "other" rather than passing through - matching what pkg/mcp/server's
+// boundedClusterLabel does when discovery fails. An unregistered process
+// cannot grow the label space at all.
+func TestUnregisteredDiscoveredSetMapsEveryNameToOther(t *testing.T) {
+	discoveredClustersMu.Lock()
+	prev := discoveredClusters
+	discoveredClusters = nil
+	discoveredClustersMu.Unlock()
+	t.Cleanup(func() {
+		discoveredClustersMu.Lock()
+		discoveredClusters = prev
+		discoveredClustersMu.Unlock()
+	})
+
+	RecordMulticlusterOperation("alpha", nil)
+	RecordExecFanout(ExecFanoutHelm, "alpha", nil)
+
+	families := gather(t)
+	for _, m := range families["mcpserver_multicluster_operation_total"].GetMetric() {
+		if labelValue(m, "cluster") == "alpha" {
+			t.Fatal("with no registered discovered set, no name may pass through; expected the fixed 'other' label")
+		}
+	}
+	for _, m := range families["mcpserver_exec_fanout_total"].GetMetric() {
+		if labelValue(m, "cluster") == "alpha" {
+			t.Fatal("with no registered discovered set, no name may pass through; expected the fixed 'other' label")
+		}
+	}
+}
+
+// TestSetDiscoveredClustersRegistersNameSet pins the registration contract
+// itself: a registered name passes through verbatim, a re-registration
+// replaces (not merges) the set, and empty names never enter it.
+func TestSetDiscoveredClustersRegistersNameSet(t *testing.T) {
+	registerDiscoveredClustersForTest(t, "alpha")
+
+	if got := boundedClusterLabel("alpha"); got != "alpha" {
+		t.Errorf("boundedClusterLabel(alpha) = %q, want pass-through for a registered name", got)
+	}
+	if got := boundedClusterLabel(""); got != unknownCluster {
+		t.Errorf("boundedClusterLabel(\"\") = %q, want %q", got, unknownCluster)
+	}
+
+	SetDiscoveredClusters([]string{"beta"})
+	if got := boundedClusterLabel("beta"); got != "beta" {
+		t.Errorf("boundedClusterLabel(beta) = %q, want pass-through for a re-registered name", got)
+	}
+	if got := boundedClusterLabel("alpha"); got != otherCluster {
+		t.Errorf("boundedClusterLabel(alpha) = %q, want %q after the set was replaced", got, otherCluster)
+	}
+
+	SetDiscoveredClusters([]string{"", "gamma"})
+	if got := boundedClusterLabel("gamma"); got != "gamma" {
+		t.Errorf("boundedClusterLabel(gamma) = %q, want pass-through for a registered non-empty name", got)
+	}
+	if got := boundedClusterLabel(""); got != unknownCluster {
+		t.Errorf("boundedClusterLabel(\"\") = %q, want %q (empty names never register)", got, unknownCluster)
+	}
+}

@@ -58,7 +58,10 @@ func TestHandleToolCallReturnsErrorResponsesForInvalidParamsAndUnknownTool(t *te
 
 	unknown := server.handleToolCall(context.Background(), &protocol.Request{JSONRPC: "2.0", ID: 2, Params: mustMarshalJSON(t, map[string]interface{}{"name": "missing_tool", "arguments": map[string]interface{}{}})})
 	require.NotNil(t, unknown.Error)
-	assert.Equal(t, -32601, unknown.Error.Code)
+	// -32602, the single shared unknown-tool code both binaries reply
+	// since #1643's rpcloop.ToolsCall skeleton (this server previously
+	// replied -32601 for the identical condition).
+	assert.Equal(t, -32602, unknown.Error.Code)
 	assert.Contains(t, unknown.Error.Message, "Unknown tool")
 }
 

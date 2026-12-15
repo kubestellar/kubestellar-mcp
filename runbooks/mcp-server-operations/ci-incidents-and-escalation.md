@@ -111,7 +111,44 @@ run. The canary's `CANARY_SUMMARY` record carries the window as its
 between canary runs is `LIVENESS_WORKFLOW=incident-label-ensure.yml
 scripts/startup_failure_patrol.sh patrol-liveness-count` (the mode's
 `LIVENESS_WORKFLOW` override, the #1575 script half; it prints
-`run_count=<N>` over a 24h window and exits 1 on a dead query). For
+`run_count=<N>` over a 24h window and exits 1 on a dead query).
+Every scheduled workflow therefore carries a never-runs watch as of
+kubestellar-mcp#1636's gate, in one of two forms (or one documented
+exemption): the seven auto-alerted workflows
+(`actionlint.yml`, `build-test.yml`, `codeql.yml`, `fuzz.yml`,
+`release.yml`, `scorecard.yml`, `stale.yml`) are covered by the
+canary's staleness leg (safeguard 8 below, the landed #1432
+replacement): the notify-health step compares each watched
+workflow's newest scheduled run's age against its cron period plus a
+36h grace window - for the weekly rows the same 7d+36h=204h
+arithmetic a dedicated liveness leg would use - and an overdue
+workflow files a distinct `Alert canary: scheduled run overdue for
+...` issue, which catches all three never-runs modes (GitHub's
+60-day scheduled-workflow inactivity auto-disable, a dropped or
+renamed `schedule:` block, a manual disable in the Actions UI),
+because a workflow that stops triggering keeps its last run listed
+and aging. The three detector workflows - `startup-failure-patrol.yml`,
+`dependency-audit.yml` and `incident-label-ensure.yml` - carry no
+`notify` job, so they cannot join the staleness set's notify-health
+loop; they are covered by their dedicated liveness legs (the
+#1536/#1575/#1624 steps above,
+each binding `LIVENESS_WORKFLOW` to its workflow file and counting
+runs over a server-side window through the
+regression-tested `patrol-liveness-count` mode). The one exemption is
+`alert-canary.yml` itself: watching the watcher is explicitly out of
+scope (closed #1432's ruling, recorded above), so it carries no liveness leg
+and no staleness-set entry, and its backstop is safeguard 2's run
+check plus the spot-check in item 8. The
+`scheduled-workflow-liveness-doc-drift.test.sh` suite in
+`scripts/__tests__/` (landed with #1636's
+gate, auto-discovered by `run_shell_tests.sh`) pins this map in both
+directions: every workflow file with a `schedule:` block must carry
+one of the two coverage forms (or be the documented exemption), every
+liveness leg and staleness-set entry must name a workflow that exists
+and triggers on schedule, and this paragraph's enumeration must match
+the repository's scheduled set - so the next scheduled workflow
+cannot land with no never-runs watch, and a dropped or renamed one
+cannot leave a stale leg or staleness entry behind. For
 the seven auto-alerted workflows,
 `release.yml`'s `notify` job (as of
 [#865](https://github.com/kubestellar/kubestellar-mcp/issues/865)) and

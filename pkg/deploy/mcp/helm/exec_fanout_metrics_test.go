@@ -132,6 +132,13 @@ func TestHelmUninstallSuccessRecordsExecFanoutMetric(t *testing.T) {
 // out.
 func TestHelmInstallFailureRecordsExecFanoutMetric(t *testing.T) {
 	setupFakeHelm(t)
+	// handleHelmInstall validates cluster names by identifier rules and
+	// fans out directly (no discovery call on this path), so the test
+	// must register the discovered set itself: since kubestellar-mcp#1634
+	// the cluster label is bounded at the recording boundary against the
+	// registered set, and an unregistered name would correctly land on
+	// cluster="other" instead of "alpha".
+	metrics.SetDiscoveredClusters([]string{"alpha"})
 	// The stub resolver answers per call: first validation pass sees a
 	// public address (chart accepted), then the per-cluster
 	// revalidateHelmHosts call sees a rebind to a blocked IP, which is the
@@ -177,6 +184,10 @@ func TestHelmInstallFailureRecordsExecFanoutMetric(t *testing.T) {
 // cluster it ran against, via the same fake-helm shim the other tests use.
 func TestExecHelmObservesPerClusterDuration(t *testing.T) {
 	setupFakeHelm(t)
+	// execHelm records directly with no discovery on the path; register
+	// the cluster so the recording boundary (kubestellar-mcp#1634) keeps
+	// the observation on the alpha series this test asserts.
+	metrics.SetDiscoveredClusters([]string{"alpha"})
 
 	// The metrics registry is process-global and shared with every other
 	// test in this package, so assert an increase rather than an absolute

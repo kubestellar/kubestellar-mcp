@@ -46,12 +46,27 @@ func (s *failingManifestSyncer) Sync(_ context.Context, _ []gitops.Manifest, clu
 	}, nil
 }
 
+
+// registerDiscoveredForTest registers names as the discovered-cluster set
+// for the duration of the test's assertions: since kubestellar-mcp#1634
+// the cluster label on mcpserver_multicluster_operation_total is bounded
+// at the recording boundary against the set ClientManager.DiscoverClusters
+// registers, and the fake deps these tests dispatch through bypass that
+// discovery, so a test asserting a named series must register the name
+// itself (in production the real fan-out resolves targets through
+// discovery, which registers them).
+func registerDiscoveredForTest(t *testing.T, names ...string) {
+	t.Helper()
+	metrics.SetDiscoveredClusters(names)
+}
+
 // TestHandleDeployAppRecordsInBandFailedResource covers the per-resource
 // in-band arm: a non-dry-run apply whose syncer reports a failed resource
 // with a nil error must record exactly one status="error" observation for
 // that cluster.
 func TestHandleDeployAppRecordsInBandFailedResource(t *testing.T) {
 	fd := newFakeDeps()
+	registerDiscoveredForTest(t, "alpha")
 	fd.clusters = []string{"alpha"}
 	fd.manifestReader = &fakeManifestReader{manifests: []gitops.Manifest{
 		{Kind: "ConfigMap", Metadata: gitops.ManifestMetadata{Name: "demo"}},
@@ -85,6 +100,7 @@ func TestHandleDeployAppRecordsInBandFailedResource(t *testing.T) {
 // observation for it.
 func TestHandleDeployAppDoesNotDoubleCountExecutorError(t *testing.T) {
 	fd := newFakeDeps()
+	registerDiscoveredForTest(t, "alpha", "ghost")
 	fd.configErrs["ghost"] = assert.AnError
 
 	before := testutil.ToFloat64(metrics.MulticlusterOperationTotal.WithLabelValues("ghost", "error"))
