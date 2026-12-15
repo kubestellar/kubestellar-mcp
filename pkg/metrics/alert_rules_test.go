@@ -1,12 +1,16 @@
 package metrics
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	dto "github.com/prometheus/client_model/go"
 	"sigs.k8s.io/yaml"
 )
 
@@ -191,5 +195,131 @@ func TestEveryCounterHasAlertCoverage(t *testing.T) {
 			continue
 		}
 		t.Errorf("%s has no alert rule in docs/alerts/mcpserver-rules.yaml and no exemption in metricsWithoutAlertCoverage; add an alert rule or an explicitly-tracked exemption", name)
+	}
+}
+
+// quantileThresholdRE captures the numeric threshold a histogram_quantile
+// expression is compared against, for the single-line alert expr shapes in
+// docs/alerts/mcpserver-rules.yaml: histogram_quantile(<q>, ...) > <n>
+// (the file's every latency alert compares with ">"). Whitespace is
+// collapsed before matching so the YAML's multi-space layout around the
+// ">" does not need to be reproduced in the pattern.
+var quantileThresholdRE = regexp.MustCompile(`histogram_quantile\(\s*([0-9.]+)\s*,.*\)\s*>\s*([0-9.]+)\s*$`)
+
+// histogramBuckets maps each registered histogram's base metric name to its
+// configured bucket bounds, read from the live collectors on the package
+// Registry (after primeHistogramChildren has given every histogram vec at
+// least one observed child, the only shape Gather reports bounds for), so
+// the expected values always track metrics.go without a second
+// hand-maintained list.
+func histogramBuckets(t *testing.T) map[string][]float64 {
+	t.Helper()
+	mfs, err := Registry.Gather()
+	if err != nil {
+		t.Fatalf("Registry.Gather() error = %v", err)
+	}
+	out := map[string][]float64{}
+	for _, mf := range mfs {
+		if mf.GetType() != dto.MetricType_HISTOGRAM {
+			continue
+		}
+		metrics := mf.GetMetric()
+		if len(metrics) == 0 {
+			continue
+		}
+		var bounds []float64
+		for _, b := range metrics[0].GetHistogram().Bucket {
+			if b.UpperBound != nil && math.IsInf(*b.UpperBound, 1) {
+				continue // +Inf is implicit, never a finite bound
+			}
+			bounds = append(bounds, *b.UpperBound)
+		}
+		if len(bounds) > 0 {
+			out[mf.GetName()] = bounds
+		}
+	}
+	return out
+}
+
+// primeHistogramChildren gives every duration histogram that backs a
+// histogram_quantile alert at least one observed child, because
+// prometheus.Registry.Gather reports no metric family - and therefore no
+// bucket bounds - for a HistogramVec whose label space has never been
+// touched. The observations are sub-second, far below every alert
+// threshold in the file (all >= 2s), so priming cannot satisfy a threshold
+// comparison on its own; it only makes the bounds visible to
+// histogramBuckets.
+func primeHistogramChildren() {
+	RecordToolCall("bucket-threshold-prime", "", time.Millisecond, false, "")
+	RecordAIQuery("bucket-threshold-prime", time.Millisecond, nil, "")
+	RecordDiscoveryLatency(time.Millisecond)
+	RecordGitOpsSync("bucket-threshold-prime", time.Millisecond, map[string]int{"created": 1})
+	RecordGitOpsDrift("bucket-threshold-prime", time.Millisecond, map[string]int{"missing": 1})
+	RecordMulticlusterOperationDuration("bucket-threshold-prime", time.Millisecond)
+	RecordExecFanoutDuration(ExecFanoutHelm, "bucket-threshold-prime", time.Millisecond)
+}
+
+// TestHistogramQuantileAlertThresholdsAreBelowTopBucket guards the
+// histogram_quantile alert class that nothing else in CI can see: an alert
+// of the form histogram_quantile(q, ...) > N can only fire if the
+// histogram's top finite bucket bound is strictly greater than N, because
+// Prometheus's histogram_quantile clamps to that top bound when the target
+// rank falls in the +Inf bucket. Every observation above the top bound
+// lands in +Inf, so an N at or above the bound makes the alert
+// mathematically unable to fire no matter how degraded the measured path
+// is - exactly the dead-alert shape kubestellar-mcp#1645 found on the four
+// 10s-threshold latency alerts when their histograms used DefBuckets
+// (top finite bound 10s). This is the threshold/bucket counterpart of
+// TestAlertRulesReferenceRegisteredMetrics: it reads the same alert file
+// the existing tests already parse and the same Registry they gather, so
+// it adds no new fixture.
+func TestHistogramQuantileAlertThresholdsAreBelowTopBucket(t *testing.T) {
+	primeHistogramChildren()
+	buckets := histogramBuckets(t)
+	if len(buckets) == 0 {
+		t.Fatal("no histograms with bucket bounds found on the Registry - the gather helper is likely broken, or every histogram lacks an observed child")
+	}
+
+	checked := 0
+	for _, g := range readAlertRules(t).Spec.Groups {
+		for _, r := range g.Rules {
+			expr := strings.Join(strings.Fields(r.Expr), " ")
+			for _, m := range quantileThresholdRE.FindAllStringSubmatch(expr, -1) {
+				quantile, err := strconv.ParseFloat(m[1], 64)
+				if err != nil {
+					t.Errorf("alert %q: unparseable quantile %q in expr %q", r.Alert, m[1], expr)
+					continue
+				}
+				threshold, err := strconv.ParseFloat(m[2], 64)
+				if err != nil {
+					t.Errorf("alert %q: unparseable threshold %q in expr %q", r.Alert, m[2], expr)
+					continue
+				}
+
+				// Resolve every mcpserver_* histogram the expr reads.
+				for _, tok := range tokenRE.FindAllString(expr, -1) {
+					base := tok
+					for _, suf := range histogramSuffixes {
+						base = strings.TrimSuffix(base, suf)
+					}
+					bounds, ok := buckets[base]
+					if !ok {
+						// Not one of the quantile's histogram inputs
+						// (e.g. a counter in a mixed expr); the
+						// references test already covers naming.
+						continue
+					}
+					checked++
+					top := bounds[len(bounds)-1]
+					if !(threshold < top) {
+						t.Errorf("alert %q compares histogram_quantile(%g, ...) > %g, but %s's top finite bucket bound is %g: histogram_quantile can never exceed the top finite bound, so this alert cannot fire (raise the histogram's bucket bounds above the threshold; see kubestellar-mcp#1645)",
+							r.Alert, quantile, threshold, base, top)
+					}
+				}
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no histogram_quantile alert exprs checked - the regex is likely broken, or the alerts file lost every latency rule")
 	}
 }

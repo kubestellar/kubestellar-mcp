@@ -159,6 +159,12 @@ spec:
         # succeeds, so this gives an independent latency signal - mirrors
         # MCPServerHighToolLatencyP95's and MCPServerHighAIQueryLatencyP95's
         # pattern of a p95 threshold alongside their respective rate alert.
+        # The 10s threshold sits below the histogram's top finite bucket
+        # bound on purpose (kubestellar-mcp#1645): histogram_quantile is
+        # clamped to that bound, so a threshold at or above it makes the
+        # alert unable to fire. TestHistogramQuantileAlertThresholdsAreBelowTopBucket
+        # in pkg/metrics fails CI if a threshold/bucket pair ever drifts
+        # back into that shape.
         - alert: MCPServerHighGitOpsSyncLatencyP95
           expr: |
             histogram_quantile(0.95, sum by (le) (rate(mcpserver_gitops_sync_duration_seconds_bucket[15m]))) > 10
@@ -188,7 +194,9 @@ spec:
         # latency is still a reasonable operational signal here: unlike
         # the total counter, duration reflects actual operation health
         # (a hung or slow drift check against a degraded cluster) rather
-        # than drift's informational missing/modified counts.
+        # than drift's informational missing/modified counts. Same
+        # threshold-below-top-bucket constraint as
+        # MCPServerHighGitOpsSyncLatencyP95 above (kubestellar-mcp#1645).
         - alert: MCPServerHighGitOpsDriftLatencyP95
           expr: |
             histogram_quantile(0.95, sum by (le) (rate(mcpserver_gitops_drift_duration_seconds_bucket[15m]))) > 10
@@ -339,7 +347,8 @@ spec:
         # eventually succeed and never trip
         # MCPServerHighMulticlusterOperationFailureRate, so this gives an
         # independent latency signal - same pattern as
-        # MCPServerHighGitOpsSyncLatencyP95.
+        # MCPServerHighGitOpsSyncLatencyP95, including its
+        # threshold-below-top-bucket constraint (kubestellar-mcp#1645).
         - alert: MCPServerHighMulticlusterOperationLatencyP95
           expr: |
             histogram_quantile(0.95, sum by (le) (rate(mcpserver_multicluster_operation_duration_seconds_bucket[15m]))) > 10
@@ -494,7 +503,11 @@ spec:
         # still eventually succeed and never trip that failure-rate
         # alert, so this gives an independent latency signal - same
         # pattern as MCPServerHighGitOpsSyncLatencyP95 and
-        # MCPServerHighMulticlusterOperationLatencyP95.
+        # MCPServerHighMulticlusterOperationLatencyP95, including the
+        # threshold-below-top-bucket constraint (kubestellar-mcp#1645):
+        # a hung helm/kubectl subprocess is exactly an above-10s
+        # observation, the class the clamp hid before the histogram's
+        # buckets were extended past the threshold.
         - alert: MCPServerHighExecFanoutLatencyP95
           expr: |
             histogram_quantile(0.95, sum by (le) (rate(mcpserver_exec_fanout_duration_seconds_bucket[15m]))) > 10

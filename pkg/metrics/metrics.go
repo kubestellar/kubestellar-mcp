@@ -56,6 +56,24 @@ const (
 // a specific cluster, keeping the "cluster" label bounded.
 const unknownCluster = "none"
 
+// latencyBucketsAbove10s extends prometheus.DefBuckets with buckets above
+// its 10s top finite bound, for the duration histograms whose companion
+// alert thresholds sit at 10s
+// (MCPServerHighGitOpsSyncLatencyP95/Drift/MulticlusterOperation/ExecFanout
+// in docs/alerts/mcpserver-rules.yaml). Prometheus's histogram_quantile
+// cannot return a value above a histogram's highest finite bucket bound:
+// every observation above the last bound lands in the +Inf bucket, and a
+// rank falling there is clamped to that bound. With DefBuckets alone the
+// four 10s-threshold alerts therefore compared a value that can never
+// exceed 10 against > 10 and could not fire (kubestellar-mcp#1645). The
+// 2s-threshold histograms (tool/AI/discovery) keep plain DefBuckets: 2
+// sits inside DefBuckets' finite range, so their alerts can fire.
+// test HistogramQuantileAlertThresholdsAreBelowTopBucket (alert_rules_test.go)
+// fails if an alert's threshold is not strictly below its metric's top
+// finite bound, so the bucket sets and the alert thresholds cannot drift
+// apart again.
+var latencyBucketsAbove10s = append(append([]float64(nil), prometheus.DefBuckets...), 20, 30, 60, 120, 300)
+
 // Registry is the Prometheus registry used for MCP server metrics. It is
 // intentionally separate from prometheus.DefaultRegisterer so that this
 // package can be wired in without pulling in default Go-runtime collectors.
@@ -129,10 +147,15 @@ var (
 
 	// GitOpsSyncDurationSeconds observes end-to-end latency of a GitOps
 	// sync operation (all manifests synced to one cluster in one call).
+	// latencyBucketsAbove10s, not DefBuckets: its
+	// MCPServerHighGitOpsSyncLatencyP95 alert threshold is 10s, and a
+	// histogram_quantile over DefBuckets is clamped to DefBuckets' 10s
+	// top finite bound, which makes that alert unable to fire
+	// (kubestellar-mcp#1645).
 	GitOpsSyncDurationSeconds = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "mcpserver_gitops_sync_duration_seconds",
 		Help:    "End-to-end latency of GitOps sync operations, in seconds.",
-		Buckets: prometheus.DefBuckets,
+		Buckets: latencyBucketsAbove10s,
 	}, []string{"cluster"})
 
 	// GitOpsDriftTotal counts detected GitOps drifts by cluster and drift
@@ -149,11 +172,14 @@ var (
 
 	// GitOpsDriftDurationSeconds observes end-to-end latency of a GitOps
 	// drift-detection operation (all manifests checked against one cluster
-	// in one call).
+	// in one call). latencyBucketsAbove10s for the same reason as
+	// GitOpsSyncDurationSeconds above: MCPServerHighGitOpsDriftLatencyP95's
+	// 10s threshold cannot fire over DefBuckets' clamped
+	// histogram_quantile (kubestellar-mcp#1645).
 	GitOpsDriftDurationSeconds = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "mcpserver_gitops_drift_duration_seconds",
 		Help:    "End-to-end latency of GitOps drift-detection operations, in seconds.",
-		Buckets: prometheus.DefBuckets,
+		Buckets: latencyBucketsAbove10s,
 	}, []string{"cluster"})
 
 	// MulticlusterOperationTotal counts per-cluster outcomes of a
@@ -174,10 +200,15 @@ var (
 	// pkg/multicluster.Executor's executeAcrossClusters). Same cluster
 	// label bounds as MulticlusterOperationTotal. Surfaces slow-but-
 	// eventually-successful clusters that the outcome counter cannot.
+	// latencyBucketsAbove10s for the same reason as
+	// GitOpsSyncDurationSeconds above:
+	// MCPServerHighMulticlusterOperationLatencyP95's 10s threshold cannot
+	// fire over DefBuckets' clamped histogram_quantile
+	// (kubestellar-mcp#1645).
 	MulticlusterOperationDurationSeconds = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "mcpserver_multicluster_operation_duration_seconds",
 		Help:    "Per-cluster latency of multi-cluster fan-out operations, in seconds.",
-		Buckets: prometheus.DefBuckets,
+		Buckets: latencyBucketsAbove10s,
 	}, []string{"cluster"})
 
 	// ExecFanoutTotal counts per-cluster outcomes of the exec-based
@@ -208,11 +239,15 @@ var (
 	// bounds as ExecFanoutTotal. Mirrors
 	// MulticlusterOperationDurationSeconds's slow-but-eventually-
 	// successful-cluster signal for the fan-out paths that bypass
-	// multicluster.Executor.
+	// multicluster.Executor. latencyBucketsAbove10s for the same reason
+	// as GitOpsSyncDurationSeconds above:
+	// MCPServerHighExecFanoutLatencyP95's 10s threshold cannot fire over
+	// DefBuckets' clamped histogram_quantile (kubestellar-mcp#1645), and
+	// a hung helm/kubectl subprocess is exactly an above-10s observation.
 	ExecFanoutDurationSeconds = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "mcpserver_exec_fanout_duration_seconds",
 		Help:    "Per-cluster latency of exec-based fan-out operations (helm, kustomize), in seconds.",
-		Buckets: prometheus.DefBuckets,
+		Buckets: latencyBucketsAbove10s,
 	}, []string{"domain", "cluster"})
 
 	// DiscoveryLatencySeconds observes the time from a server's "initialize"
