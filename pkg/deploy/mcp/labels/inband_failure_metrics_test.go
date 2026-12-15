@@ -24,12 +24,27 @@ import (
 // process-global registry, the same before/after shape
 // pkg/multicluster/executor_test.go uses.
 
+
+// registerDiscoveredForTest registers names as the discovered-cluster set
+// for the duration of the test's assertions: since kubestellar-mcp#1634
+// the cluster label on mcpserver_multicluster_operation_total is bounded
+// at the recording boundary against the set ClientManager.DiscoverClusters
+// registers, and the fake deps these tests dispatch through bypass that
+// discovery, so a test asserting a named series must register the name
+// itself (in production the real fan-out resolves targets through
+// discovery, which registers them).
+func registerDiscoveredForTest(t *testing.T, names ...string) {
+	t.Helper()
+	metrics.SetDiscoveredClusters(names)
+}
+
 // TestHandleAddLabelsRecordsInBandAPIFailure covers the in-band arm through
 // the real API path: a cluster whose PATCH returns 403 is classified
 // "failed" by ClassifyMutationResult with nil error, and must record
 // exactly one status="error" observation for that cluster.
 func TestHandleAddLabelsRecordsInBandAPIFailure(t *testing.T) {
 	srv := startServerErrServer(t)
+	registerDiscoveredForTest(t, "cA")
 	defer srv.Close()
 
 	deps := &fakeDeps{clients: map[string]*kubernetes.Clientset{"cA": clientForServer(t, srv)}}
@@ -52,6 +67,7 @@ func TestHandleAddLabelsRecordsInBandAPIFailure(t *testing.T) {
 // record a status="error" observation even though it is not a success.
 func TestHandleAddLabelsNotFoundsAreNotFailures(t *testing.T) {
 	srv := startNotFoundServer(t)
+	registerDiscoveredForTest(t, "cA")
 	defer srv.Close()
 
 	deps := &fakeDeps{clients: map[string]*kubernetes.Clientset{"cA": clientForServer(t, srv)}}
@@ -74,6 +90,7 @@ func TestHandleAddLabelsNotFoundsAreNotFailures(t *testing.T) {
 // observation for it.
 func TestHandleAddLabelsDoesNotDoubleCountExecutorError(t *testing.T) {
 	srv := patchAcceptingServer(t, nil)
+	registerDiscoveredForTest(t, "cA", "ghost")
 	defer srv.Close()
 
 	deps := &fakeDeps{clients: map[string]*kubernetes.Clientset{"cA": clientForServer(t, srv)}}

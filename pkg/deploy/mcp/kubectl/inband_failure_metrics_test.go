@@ -23,12 +23,27 @@ import (
 // process-global registry, the same before/after shape
 // pkg/multicluster/executor_test.go uses.
 
+
+// registerDiscoveredForTest registers names as the discovered-cluster set
+// for the duration of the test's assertions: since kubestellar-mcp#1634
+// the cluster label on mcpserver_multicluster_operation_total is bounded
+// at the recording boundary against the set ClientManager.DiscoverClusters
+// registers, and the fake deps these tests dispatch through bypass that
+// discovery, so a test asserting a named series must register the name
+// itself (in production the real fan-out resolves targets through
+// discovery, which registers them).
+func registerDiscoveredForTest(t *testing.T, names ...string) {
+	t.Helper()
+	metrics.SetDiscoveredClusters(names)
+}
+
 // TestHandleKubectlApplyRecordsInBandFailedResource covers the per-resource
 // in-band arm: a dry-run apply whose manifest fails namespace validation
 // returns a "failed" ApplyResult with nil executor error, and must record
 // exactly one status="error" observation for that cluster.
 func TestHandleKubectlApplyRecordsInBandFailedResource(t *testing.T) {
 	deps := newFakeDeps()
+	registerDiscoveredForTest(t, "alpha")
 	deps.clusters = []string{"alpha"}
 
 	before := testutil.ToFloat64(metrics.MulticlusterOperationTotal.WithLabelValues("alpha", "error"))
@@ -61,6 +76,7 @@ func TestHandleKubectlApplyRecordsInBandFailedResource(t *testing.T) {
 // observation for it.
 func TestHandleKubectlApplyDoesNotDoubleCountExecutorError(t *testing.T) {
 	deps := newFakeDeps()
+	registerDiscoveredForTest(t, "alpha")
 	deps.clusters = []string{"alpha"}
 	deps.clusterErrors = map[string]error{"alpha": assert.AnError}
 
@@ -89,6 +105,7 @@ func TestHandleKubectlApplyDoesNotDoubleCountExecutorError(t *testing.T) {
 // so the fan-out continues), and must record one observation.
 func TestHandleDeleteResourceRecordsInBandFailedKind(t *testing.T) {
 	deps := newFakeDeps()
+	registerDiscoveredForTest(t, "alpha")
 	deps.clusters = []string{"alpha"}
 
 	before := testutil.ToFloat64(metrics.MulticlusterOperationTotal.WithLabelValues("alpha", "error"))
@@ -118,6 +135,7 @@ func TestHandleDeleteResourceRecordsInBandFailedKind(t *testing.T) {
 // series for the raw name.
 func TestHandleKubectlApplyBoundsInBandLabelToTargetSet(t *testing.T) {
 	deps := newFakeDeps()
+	registerDiscoveredForTest(t, "alpha")
 	deps.clusters = []string{"alpha"}
 
 	before := testutil.ToFloat64(metrics.MulticlusterOperationTotal.WithLabelValues("other", "error"))
