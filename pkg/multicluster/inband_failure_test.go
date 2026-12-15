@@ -8,6 +8,18 @@ import (
 	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 )
 
+// registerDiscoveredForTest registers names as the discovered-cluster set
+// for the duration of one test, with cleanup restoring the previous set:
+// since #1634 the cluster label is bounded at the recording boundary
+// against the registered set, so a test asserting a named series must
+// register the name first (the real wiring point is
+// ClientManager.DiscoverClusters, which these tests bypass by calling the
+// recorder directly).
+func registerDiscoveredForTest(t *testing.T, names ...string) {
+	t.Helper()
+	metrics.SetDiscoveredClusters(names)
+}
+
 // This file covers RecordInBandMutationFailure (kubestellar-mcp#1577): the
 // recording call the Executor-backed mutation tools' result loops make for
 // an in-band per-cluster failure - fn returned nil error while the result
@@ -23,6 +35,7 @@ import (
 // result loops recorded nothing on this arm, so the series read a clean
 // window while the response entry said failed.
 func TestRecordInBandMutationFailureRecordsErrorStatus(t *testing.T) {
+	registerDiscoveredForTest(t, "alpha")
 	before := testutil.ToFloat64(metrics.MulticlusterOperationTotal.WithLabelValues("alpha", "error"))
 
 	RecordInBandMutationFailure([]string{"alpha"}, "alpha")
@@ -38,6 +51,7 @@ func TestRecordInBandMutationFailureRecordsErrorStatus(t *testing.T) {
 // label - the same fallback boundedGitOpsClusterLabel applies to the gitops
 // whole-cluster arms (#1549's review).
 func TestRecordInBandMutationFailureBoundsUnknownNameToOther(t *testing.T) {
+	registerDiscoveredForTest(t, "alpha")
 	before := testutil.ToFloat64(metrics.MulticlusterOperationTotal.WithLabelValues(otherInBandClusterLabel, "error"))
 
 	RecordInBandMutationFailure([]string{"alpha"}, "ghost")
@@ -51,6 +65,7 @@ func TestRecordInBandMutationFailureBoundsUnknownNameToOther(t *testing.T) {
 // fallback: a handler that cannot build the target set still gets bounded
 // labels rather than raw names.
 func TestRecordInBandMutationFailureNilTargetsBoundsToOther(t *testing.T) {
+	registerDiscoveredForTest(t, "beta")
 	before := testutil.ToFloat64(metrics.MulticlusterOperationTotal.WithLabelValues(otherInBandClusterLabel, "error"))
 
 	RecordInBandMutationFailure(nil, "alpha")
@@ -65,6 +80,7 @@ func TestRecordInBandMutationFailureNilTargetsBoundsToOther(t *testing.T) {
 // "none", so the handler-recorded observation matches every
 // Executor-recorded one and the label space is unchanged.
 func TestRecordInBandMutationFailureEmptyClusterNormalizesToNone(t *testing.T) {
+	registerDiscoveredForTest(t, "alpha")
 	before := testutil.ToFloat64(metrics.MulticlusterOperationTotal.WithLabelValues("none", "error"))
 
 	RecordInBandMutationFailure([]string{"alpha"}, "")
@@ -79,6 +95,7 @@ func TestRecordInBandMutationFailureEmptyClusterNormalizesToNone(t *testing.T) {
 // Executor's nil-error recording cannot make, and must never touch the
 // success side of the series.
 func TestRecordInBandMutationFailureDoesNotRecordSuccess(t *testing.T) {
+	registerDiscoveredForTest(t, "alpha")
 	before := testutil.ToFloat64(metrics.MulticlusterOperationTotal.WithLabelValues("alpha", "success"))
 
 	RecordInBandMutationFailure([]string{"alpha"}, "alpha")
