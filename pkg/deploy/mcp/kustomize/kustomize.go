@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp/fanout"
 	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp/tooldef"
 	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 	"github.com/kubestellar/kubestellar-mcp/pkg/multicluster"
@@ -32,6 +33,53 @@ type Deps struct {
 	ValidateClusters func(clusters []string) error
 	ValidateManifest func(manifest string) error
 }
+
+// DiscoverClusterNames maps the func field's []multicluster.ClusterInfo
+// result to the names-only shape the canonical fanout.Deps interface
+// declares (kubestellar-mcp#1638, child 2 of 3 decomposing
+// kubestellar-mcp#1635). With this and AsFanout below, the struct-of-funcs
+// Deps satisfies fanout.Deps with no change to its fields, so the
+// in-package tests that wire the func fields directly keep compiling
+// unchanged.
+func (d Deps) DiscoverClusterNames() ([]string, error) {
+	clusters, err := d.DiscoverClusters()
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(clusters))
+	for _, c := range clusters {
+		names = append(names, c.Name)
+	}
+	return names, nil
+}
+
+// kustomizeFanoutDeps adapts the struct-of-funcs Deps to the fanout.Deps
+// interface. The kustomize domain carries no ExecuteOnSelected func field
+// (its per-cluster work shells out to kubectl directly), so the wrapper only
+// routes discovery; it exists so the domain can adopt the canonical shape
+// without inventing a fan-out field nothing calls.
+type kustomizeFanoutDeps struct {
+	d Deps
+}
+
+// AsFanout returns this Deps bound to the canonical fanout.Deps interface
+// (kubestellar-mcp#1638), so fanout.ResolveTargets consumes the same
+// DiscoverClusters func field the handlers already use.
+func (d Deps) AsFanout() fanout.Deps {
+	return kustomizeFanoutDeps{d: d}
+}
+
+func (f kustomizeFanoutDeps) DiscoverClusterNames() ([]string, error) {
+	return f.d.DiscoverClusterNames()
+}
+
+func (f kustomizeFanoutDeps) ExecuteOnSelected(ctx context.Context, clusterNames []string, fn multicluster.ExecuteFunc) ([]multicluster.ClusterResult, error) {
+	return nil, fmt.Errorf("kustomize domain fans out through kubectl subprocesses, not the executor")
+}
+
+// Compile-time interface compliance check, mirroring the guard the kubectl
+// domain's adapter carries (kubectl.go).
+var _ fanout.Deps = kustomizeFanoutDeps{}
 
 // KustomizeResult represents the result of a kustomize operation
 type KustomizeResult struct {
@@ -229,16 +277,11 @@ func (d Deps) handleKustomizeOperation(ctx context.Context, args json.RawMessage
 		return nil, err
 	}
 
-	// Get target clusters
-	targetClusters := params.Clusters
-	if len(targetClusters) == 0 {
-		clusters, err := d.DiscoverClusters()
-		if err != nil {
-			return nil, err
-		}
-		for _, c := range clusters {
-			targetClusters = append(targetClusters, c.Name)
-		}
+	// Resolve target clusters, defaulting to discovery when the caller
+	// passed none (the fan-out prologue every domain shares).
+	targetClusters, err := fanout.ResolveTargets(params.Clusters, d.AsFanout())
+	if err != nil {
+		return nil, err
 	}
 
 	if len(targetClusters) == 0 {

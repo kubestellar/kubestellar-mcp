@@ -7,6 +7,10 @@
 package helm
 
 import (
+	"context"
+	"fmt"
+
+	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp/fanout"
 	"github.com/kubestellar/kubestellar-mcp/pkg/multicluster"
 )
 
@@ -23,6 +27,54 @@ type ClusterAccess interface {
 type Server struct {
 	Access ClusterAccess
 }
+
+// DiscoverClusterNames maps the ClusterAccess discovery result to the
+// names-only shape the canonical fanout.Deps interface declares
+// (kubestellar-mcp#1639, child 3 of 3 decomposing kubestellar-mcp#1635).
+// With this and AsFanout below, the concrete helm.Server shape satisfies
+// fanout.Deps with no change to its fields, so the handlers' re-inlined
+// target-resolution prologues collapse to one fanout.ResolveTargets call
+// each.
+func (s *Server) DiscoverClusterNames() ([]string, error) {
+	clusters, err := s.Access.DiscoverClusters()
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(clusters))
+	for _, c := range clusters {
+		names = append(names, c.Name)
+	}
+	return names, nil
+}
+
+// helmFanoutDeps adapts the concrete *Server to the fanout.Deps interface.
+// The helm domain fans out by shelling out to the helm CLI per cluster, so
+// the wrapper's execution arm reports that rather than silently doing
+// nothing; discovery resolves through the DiscoverClusterNames method
+// above.
+type helmFanoutDeps struct {
+	s *Server
+}
+
+// AsFanout returns this Server bound to the canonical fanout.Deps interface
+// (kubestellar-mcp#1639), so fanout.ResolveTargets and any future
+// fan-out-wide concern can consume the helm domain's collaborators without
+// the domain adopting the interface shape itself.
+func (s *Server) AsFanout() fanout.Deps {
+	return helmFanoutDeps{s: s}
+}
+
+func (f helmFanoutDeps) DiscoverClusterNames() ([]string, error) {
+	return f.s.DiscoverClusterNames()
+}
+
+func (f helmFanoutDeps) ExecuteOnSelected(ctx context.Context, clusterNames []string, fn multicluster.ExecuteFunc) ([]multicluster.ClusterResult, error) {
+	return nil, fmt.Errorf("helm domain fans out through the helm CLI per cluster, not the executor")
+}
+
+// Compile-time interface compliance check, mirroring the guard the kubectl
+// domain's adapter carries (kubectl.go).
+var _ fanout.Deps = helmFanoutDeps{}
 
 // HelmReleaseInfo represents information about a Helm release
 type HelmReleaseInfo struct {

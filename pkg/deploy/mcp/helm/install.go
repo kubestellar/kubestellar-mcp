@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp/fanout"
 )
 
 func (s *Server) handleHelmInstall(ctx context.Context, args json.RawMessage) (interface{}, error) {
@@ -62,16 +64,11 @@ func (s *Server) parseHelmInstallArgs(args json.RawMessage) (helmInstallParams, 
 		return params, nil, err
 	}
 
-	// Get target clusters
-	targetClusters := params.Clusters
-	if len(targetClusters) == 0 {
-		clusters, err := s.Access.DiscoverClusters()
-		if err != nil {
-			return params, nil, err
-		}
-		for _, c := range clusters {
-			targetClusters = append(targetClusters, c.Name)
-		}
+	// Resolve target clusters, defaulting to discovery when the caller
+	// passed none (the fan-out prologue every domain shares).
+	targetClusters, err := fanout.ResolveTargets(params.Clusters, s.AsFanout())
+	if err != nil {
+		return params, nil, err
 	}
 
 	if len(targetClusters) == 0 {

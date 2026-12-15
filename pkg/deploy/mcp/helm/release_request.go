@@ -50,7 +50,11 @@ func (s *Server) prepareHelmReleaseRequest(ctx context.Context, releaseName, nam
 		return "", nil, err
 	}
 
-	// Get target clusters
+	// Resolve target clusters. This is not the plain discovery-default
+	// prologue the other fan-out sites share (that one is
+	// fanout.ResolveTargets): the release-aware tools default to the
+	// clusters where the release actually exists, so discovery is only the
+	// candidate set the existence check filters.
 	targetClusters := clusters
 	if len(targetClusters) == 0 {
 		discovered, err := s.Access.DiscoverClusters()

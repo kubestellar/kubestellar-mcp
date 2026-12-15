@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp/fanout"
 	upstreamgitops "github.com/kubestellar/kubestellar-mcp/pkg/gitops"
 	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 	"github.com/kubestellar/kubestellar-mcp/pkg/multicluster"
@@ -58,6 +59,55 @@ type Server struct {
 	// NewDriftDetector is a factory for creating drift detectors.
 	NewDriftDetector func(*rest.Config) (DriftDetector, error)
 }
+
+// DiscoverClusterNames maps the ClusterAccess discovery result to the
+// names-only shape the canonical fanout.Deps interface declares
+// (kubestellar-mcp#1639, child 3 of 3 decomposing kubestellar-mcp#1635).
+// With this and AsFanout below, the concrete gitops.Server shape satisfies
+// fanout.Deps with no change to its fields, so the handlers' re-inlined
+// target-resolution prologues collapse to one fanout.ResolveTargets call
+// each.
+func (s *Server) DiscoverClusterNames() ([]string, error) {
+	clusters, err := s.Access.DiscoverClusters()
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(clusters))
+	for _, c := range clusters {
+		names = append(names, c.Name)
+	}
+	return names, nil
+}
+
+// gitopsFanoutDeps adapts the concrete *Server to the fanout.Deps
+// interface. The gitops domain fans out through its own runClusterTasks
+// worker pool (bounded at maxConcurrentClusters) rather than the shared
+// multicluster.Executor, so the wrapper's execution arm reports that rather
+// than silently doing nothing; discovery resolves through the
+// DiscoverClusterNames method above.
+type gitopsFanoutDeps struct {
+	s *Server
+}
+
+// AsFanout returns this Server bound to the canonical fanout.Deps interface
+// (kubestellar-mcp#1639), so fanout.ResolveTargets and any future
+// fan-out-wide concern can consume the gitops domain's collaborators
+// without the domain adopting the interface shape itself.
+func (s *Server) AsFanout() fanout.Deps {
+	return gitopsFanoutDeps{s: s}
+}
+
+func (f gitopsFanoutDeps) DiscoverClusterNames() ([]string, error) {
+	return f.s.DiscoverClusterNames()
+}
+
+func (f gitopsFanoutDeps) ExecuteOnSelected(ctx context.Context, clusterNames []string, fn multicluster.ExecuteFunc) ([]multicluster.ClusterResult, error) {
+	return nil, fmt.Errorf("gitops domain fans out through its own bounded worker pool, not the executor")
+}
+
+// Compile-time interface compliance check, mirroring the guard the kubectl
+// domain's adapter carries (kubectl.go).
+var _ fanout.Deps = gitopsFanoutDeps{}
 
 // DriftResult aggregates drift results from multiple clusters.
 type DriftResult struct {
@@ -179,16 +229,11 @@ func (s *Server) HandleDetectDrift(ctx context.Context, args json.RawMessage) (i
 		}, nil
 	}
 
-	// Get target clusters
-	targetClusters := params.Clusters
-	if len(targetClusters) == 0 {
-		clusters, err := s.Access.DiscoverClusters()
-		if err != nil {
-			return nil, err
-		}
-		for _, c := range clusters {
-			targetClusters = append(targetClusters, c.Name)
-		}
+	// Resolve target clusters, defaulting to discovery when the caller
+	// passed none (the fan-out prologue every domain shares).
+	targetClusters, err := fanout.ResolveTargets(params.Clusters, s.AsFanout())
+	if err != nil {
+		return nil, err
 	}
 
 	// Detect drift on each cluster
@@ -331,16 +376,11 @@ func (s *Server) HandleSyncFromGit(ctx context.Context, args json.RawMessage) (i
 		}, nil
 	}
 
-	// Get target clusters
-	targetClusters := params.Clusters
-	if len(targetClusters) == 0 {
-		clusters, err := s.Access.DiscoverClusters()
-		if err != nil {
-			return nil, err
-		}
-		for _, c := range clusters {
-			targetClusters = append(targetClusters, c.Name)
-		}
+	// Resolve target clusters, defaulting to discovery when the caller
+	// passed none (the fan-out prologue every domain shares).
+	targetClusters, err := fanout.ResolveTargets(params.Clusters, s.AsFanout())
+	if err != nil {
+		return nil, err
 	}
 
 	// Sync to each cluster

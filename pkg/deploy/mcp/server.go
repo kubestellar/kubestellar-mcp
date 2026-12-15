@@ -112,6 +112,24 @@ func (s *Server) getManifestReader() *gitops.ManifestReader {
 	return gitops.NewManifestReader()
 }
 
+// discoverClusterNames returns the names of every cluster the manager knows
+// about: the names-native discovery half of fanout.Deps
+// (kubestellar-mcp#1635). Every domain adapter that needs the canonical
+// interface's DiscoverClusterNames binds to this one method, so the
+// []ClusterInfo → names mapping the per-domain adapters used to hand-roll
+// (one copy per shape) lives in exactly one place.
+func (s *Server) discoverClusterNames() ([]string, error) {
+	clusters, err := s.manager.DiscoverClusters()
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(clusters))
+	for _, c := range clusters {
+		names = append(names, c.Name)
+	}
+	return names, nil
+}
+
 func (s *Server) getManifestSyncer(config *rest.Config) (manifestSyncer, error) {
 	if s.newManifestSyncer != nil {
 		return s.newManifestSyncer(config)
