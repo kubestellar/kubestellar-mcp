@@ -84,7 +84,7 @@ func (s *Server) helmList(ctx context.Context, cluster, namespace string, allNs 
 		cmdArgs = append(cmdArgs, "--filter", filter)
 	}
 
-	stdout, _, err := execHelm(ctx, nil, cluster, cmdArgs...)
+	stdout, _, err := execHelm(ctx, nil, cluster, false, cmdArgs...)
 	if err != nil {
 		return nil
 	}
@@ -103,6 +103,6 @@ func (s *Server) helmReleaseExists(ctx context.Context, cluster, releaseName, na
 		"--kube-context", cluster,
 	}
 
-	_, _, err := execHelm(ctx, nil, cluster, cmdArgs...)
+	_, _, err := execHelm(ctx, nil, cluster, false, cmdArgs...)
 	return err == nil
 }

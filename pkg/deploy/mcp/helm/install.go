@@ -140,7 +140,7 @@ func (s *Server) helmInstall(ctx context.Context, cluster, releaseName, chart, n
 		stdin = strings.NewReader(valuesYAML)
 	}
 
-	stdout, stderr, err := execHelm(ctx, stdin, cluster, cmdArgs...)
+	stdout, stderr, err := execHelm(ctx, stdin, cluster, true, cmdArgs...)
 
 	if dryRun && err == nil {
 		return HelmResult{

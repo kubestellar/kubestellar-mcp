@@ -185,8 +185,12 @@ is the only per-cluster record of those outcomes.
 5. A `helm list` / `helm status` failure (release discovery) is
    intentionally not counted here: `helmList` returns `nil` and
    `helmReleaseExists` returns `false` on any per-cluster failure, with no
-   `mcpserver_exec_fanout_total` increment (only the duration histogram
-   observes it). If every fan-out target seems missing, check for a
+   `mcpserver_exec_fanout_total` increment and no
+   `mcpserver_exec_fanout_duration_seconds` observation either (the
+   histogram's observation scope is the operation population the counter
+   counts, so a slow discovery sweep can neither fire the latency alert
+   nor dilute the operation latency it reads; kubestellar-mcp#1657). If
+   every fan-out target seems missing, check for a
    kubeconfig or connectivity problem per [Multi-Cluster Connectivity
    Loss](README.md#multi-cluster-connectivity-loss) before assuming the releases
    are gone.

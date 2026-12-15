@@ -498,8 +498,13 @@ spec:
 
         # Exec-based fan-out latency. mcpserver_exec_fanout_duration_seconds
         # observes each per-cluster helm/kubectl subprocess of the exec-
-        # based fan-out tools (same scope as
-        # MCPServerHighExecFanoutFailureRate above). A slow cluster can
+        # based fan-out tools, with the same operation scope as
+        # MCPServerHighExecFanoutFailureRate above: the release/apply
+        # operations ExecFanoutTotal counts observe, the read-only
+        # probes (helm list / helm status release discovery) do not, so
+        # a slow discovery sweep cannot fire this alert or dilute the
+        # operation latency it exists to read (kubestellar-mcp#1657). A
+        # slow cluster can
         # still eventually succeed and never trip that failure-rate
         # alert, so this gives an independent latency signal - same
         # pattern as MCPServerHighGitOpsSyncLatencyP95 and
