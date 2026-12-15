@@ -277,9 +277,11 @@ func TestHandleToolCallWithEmptyParams(t *testing.T) {
 		Params:  mustMarshalJSON(t, map[string]interface{}{}),
 	})
 
-	// Empty name dispatches to default case → unknown tool
+	// Empty name dispatches to default case → unknown tool, at the
+	// shared -32602 code both binaries reply since #1643 (this server
+	// previously replied -32601).
 	require.NotNil(t, resp.Error)
-	assert.Equal(t, -32601, resp.Error.Code)
+	assert.Equal(t, -32602, resp.Error.Code)
 	assert.Contains(t, resp.Error.Message, "Unknown tool")
 }
 
@@ -338,9 +340,11 @@ func TestRunLargeMessageWithinBufferLimit(t *testing.T) {
 
 	var resp protocol.Response
 	require.NoError(t, json.Unmarshal([]byte(lines[0]), &resp))
-	// Should get an "Unknown tool" error for "missing_tool"
+	// Should get an "Unknown tool" error for "missing_tool", at the
+	// shared -32602 code both binaries reply since #1643 (this server
+	// previously replied -32601).
 	require.NotNil(t, resp.Error)
-	assert.Equal(t, -32601, resp.Error.Code)
+	assert.Equal(t, -32602, resp.Error.Code)
 }
 
 // TestHandleInitializeResponseStructure verifies the full structure of the

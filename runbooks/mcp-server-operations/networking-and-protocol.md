@@ -103,9 +103,11 @@ handler ran.
      client/registry version skew (a client built against an older or
      newer tool set), a tool removed or renamed in this server, or an
      LLM-driven client hallucinating a tool name. The reply the client
-     received names the requested tool (`Unknown tool: <name>` - note
-     `kubestellar-ops` replies with code `-32602` while
-     `kubestellar-deploy` replies with `-32601`), so the client-side
+     received names the requested tool (`Unknown tool: <name>`, at the
+     single shared code `-32602` both binaries reply since
+     kubestellar-mcp#1643's `rpcloop.ToolsCall` skeleton - until #1643
+     `kubestellar-deploy` replied `-32601` for the identical condition),
+     so the client-side
      error log identifies the exact tool string; cross-reference it
      against `tools/list` on this server to see what is actually
      registered. The tool name is not recorded in this metric (the label

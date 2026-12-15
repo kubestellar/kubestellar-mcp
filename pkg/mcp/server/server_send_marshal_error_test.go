@@ -18,8 +18,10 @@ import (
 // (*Server).send (server.go:183). The happy path is exercised by every
 // tool-call test in this package, but the marshal-failure arm — which
 // logs and drops the response instead of writing to the transport — is
-// unreachable through the public API because sendResult / sendError
-// only pass Response values whose Result / Error.Data fields are set by
+// unreachable through the public API because sendResult (and the
+// rpcloop.ToolsCall skeleton's protocol.NewError replies, since #1643
+// retired this server's own sendError helper) only pass Response values
+// whose Result / Error.Data fields are set by
 // production code that never inserts unmarshalable types. Without a
 // direct test, a regression in the log-and-return handling (e.g. an
 // accidental panic on marshal error, or a missing early return that

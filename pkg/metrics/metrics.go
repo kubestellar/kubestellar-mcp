@@ -661,8 +661,10 @@ const (
 	// servers' handleToolsCall entry before InstrumentToolCall runs.
 	ProtocolErrorInvalidParams ProtocolErrorKind = "invalid_params"
 	// ProtocolErrorUnknownTool records a decoded "tools/call" whose name
-	// matched no registered tool (kubestellar-ops replies -32602
-	// "Unknown tool", kubestellar-deploy replies -32601), wired in
+	// matched no registered tool (both servers reply the single shared
+	// -32602 "Unknown tool" code since kubestellar-mcp#1643's
+	// rpcloop.ToolsCall skeleton; until #1643 kubestellar-deploy replied
+	// -32601 for the identical condition), wired in
 	// rpcloop.InstrumentToolCall's Found=false arm so both servers share
 	// one wire point. Like the other kinds this request never reaches
 	// the tool-call counters, so without it a client stuck calling a
