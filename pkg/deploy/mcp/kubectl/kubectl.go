@@ -17,6 +17,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
+	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp/fanout"
 	"github.com/kubestellar/kubestellar-mcp/pkg/multicluster"
 	nsval "github.com/kubestellar/kubestellar-mcp/pkg/security/namespace"
 )
@@ -37,6 +38,53 @@ type Deps struct {
 	YAMLToJSON            func(y string) string
 	UnstructuredFromYAML  func(y string, obj *unstructured.Unstructured) error
 }
+
+// DiscoverClusterNames maps the func field's []multicluster.ClusterInfo
+// result to the names-only shape the canonical fanout.Deps interface
+// declares (kubestellar-mcp#1637). With this and AsFanout below, the
+// struct-of-funcs Deps satisfies fanout.Deps with no change to its fields,
+// so the in-package tests that wire the func fields directly keep compiling
+// unchanged.
+func (d Deps) DiscoverClusterNames() ([]string, error) {
+	clusters, err := d.DiscoverClusters()
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(clusters))
+	for _, c := range clusters {
+		names = append(names, c.Name)
+	}
+	return names, nil
+}
+
+// fanoutDeps adapts the struct-of-funcs Deps to the fanout.Deps interface.
+// Go forbids a method named ExecuteOnSelected on a type that also carries an
+// ExecuteOnSelected field, so the binding rides this one-field wrapper
+// instead of Deps' own method set; every other capability resolves through
+// the DiscoverClusterNames method above.
+type fanoutDeps struct {
+	d Deps
+}
+
+// AsFanout returns this Deps bound to the canonical fanout.Deps interface
+// (kubestellar-mcp#1637), so fanout.ResolveTargets and any future
+// fan-out-wide concern can consume the kubectl domain's collaborators
+// without the domain adopting the interface shape itself.
+func (d Deps) AsFanout() fanout.Deps {
+	return fanoutDeps{d: d}
+}
+
+func (f fanoutDeps) DiscoverClusterNames() ([]string, error) {
+	return f.d.DiscoverClusterNames()
+}
+
+func (f fanoutDeps) ExecuteOnSelected(ctx context.Context, clusterNames []string, fn multicluster.ExecuteFunc) ([]multicluster.ClusterResult, error) {
+	return f.d.ExecuteOnSelected(ctx, clusterNames, fn)
+}
+
+// Compile-time interface compliance check, mirroring the guard the labels
+// adapter carries (labels_adapter.go).
+var _ fanout.Deps = fanoutDeps{}
 
 // DeleteResult represents the result of a delete operation.
 type DeleteResult struct {
@@ -92,15 +140,9 @@ func HandleDeleteResource(ctx context.Context, d Deps, args json.RawMessage) (in
 		}
 	}
 
-	targetClusters := params.Clusters
-	if len(targetClusters) == 0 {
-		clusters, err := d.DiscoverClusters()
-		if err != nil {
-			return nil, err
-		}
-		for _, c := range clusters {
-			targetClusters = append(targetClusters, c.Name)
-		}
+	targetClusters, err := fanout.ResolveTargets(params.Clusters, d.AsFanout())
+	if err != nil {
+		return nil, err
 	}
 
 	results, err := d.ExecuteOnSelected(ctx, targetClusters, func(ctx context.Context, client *kubernetes.Clientset, clusterName string) (interface{}, error) {
@@ -171,15 +213,9 @@ func HandleKubectlApply(ctx context.Context, d Deps, args json.RawMessage) (inte
 		}
 	}
 
-	targetClusters := params.Clusters
-	if len(targetClusters) == 0 {
-		clusters, err := d.DiscoverClusters()
-		if err != nil {
-			return nil, err
-		}
-		for _, c := range clusters {
-			targetClusters = append(targetClusters, c.Name)
-		}
+	targetClusters, err := fanout.ResolveTargets(params.Clusters, d.AsFanout())
+	if err != nil {
+		return nil, err
 	}
 
 	results, err := d.ExecuteOnSelected(ctx, targetClusters, func(ctx context.Context, client *kubernetes.Clientset, clusterName string) (interface{}, error) {
