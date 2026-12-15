@@ -23,6 +23,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp/app"
+	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp/fanout"
 	"github.com/kubestellar/kubestellar-mcp/pkg/multicluster"
 )
 
@@ -154,13 +155,10 @@ func HandleDeployApp(ctx context.Context, d Deps, args json.RawMessage) (interfa
 				return nil, fmt.Errorf("failed to find matching clusters: %w", err)
 			}
 		} else {
-			// All clusters
-			clusters, err := d.DiscoverClusters()
+			// All clusters, via the shared fan-out prologue
+			targetClusters, err = fanout.ResolveTargets(nil, d.AsFanout())
 			if err != nil {
 				return nil, err
-			}
-			for _, c := range clusters {
-				targetClusters = append(targetClusters, c.Name)
 			}
 		}
 	}
@@ -303,17 +301,11 @@ func HandlePatchApp(ctx context.Context, d Deps, args json.RawMessage) (interfac
 		patchType = types.JSONPatchType
 	}
 
-	// Get target clusters
-	targetClusters := params.Clusters
-	if len(targetClusters) == 0 {
-		// All clusters
-		clusters, err := d.DiscoverClusters()
-		if err != nil {
-			return nil, err
-		}
-		for _, c := range clusters {
-			targetClusters = append(targetClusters, c.Name)
-		}
+	// Get target clusters, defaulting to discovery when the caller passed
+	// none (the fan-out prologue every domain shares).
+	targetClusters, err := fanout.ResolveTargets(params.Clusters, d.AsFanout())
+	if err != nil {
+		return nil, err
 	}
 
 	// Patch on each cluster

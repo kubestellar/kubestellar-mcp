@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 
+	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp/fanout"
 	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp/tooldef"
 	"github.com/kubestellar/kubestellar-mcp/pkg/gitops"
 	"github.com/kubestellar/kubestellar-mcp/pkg/multicluster"
@@ -40,6 +41,54 @@ type Deps struct {
 	GetManifestSyncer         func(config *rest.Config) (ManifestSyncer, error)
 	ValidateManifestDocs      func(manifest string) error
 }
+
+// DiscoverClusterNames maps the func field's []multicluster.ClusterInfo
+// result to the names-only shape the canonical fanout.Deps interface
+// declares (kubestellar-mcp#1638, child 2 of 3 decomposing
+// kubestellar-mcp#1635). With this and AsFanout below, the struct-of-funcs
+// Deps satisfies fanout.Deps with no change to its fields, so the
+// in-package tests that wire the func fields directly keep compiling
+// unchanged.
+func (d Deps) DiscoverClusterNames() ([]string, error) {
+	clusters, err := d.DiscoverClusters()
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(clusters))
+	for _, c := range clusters {
+		names = append(names, c.Name)
+	}
+	return names, nil
+}
+
+// deployFanoutDeps adapts the struct-of-funcs Deps to the fanout.Deps
+// interface. Go forbids a method named ExecuteOnSelected on a type that
+// also carries an ExecuteOnSelected field, so the binding rides this
+// one-field wrapper instead of Deps' own method set; every other
+// capability resolves through the DiscoverClusterNames method above.
+type deployFanoutDeps struct {
+	d Deps
+}
+
+// AsFanout returns this Deps bound to the canonical fanout.Deps interface
+// (kubestellar-mcp#1638), so fanout.ResolveTargets and any future
+// fan-out-wide concern can consume the deploy domain's collaborators
+// without the domain adopting the interface shape itself.
+func (d Deps) AsFanout() fanout.Deps {
+	return deployFanoutDeps{d: d}
+}
+
+func (f deployFanoutDeps) DiscoverClusterNames() ([]string, error) {
+	return f.d.DiscoverClusterNames()
+}
+
+func (f deployFanoutDeps) ExecuteOnSelected(ctx context.Context, clusterNames []string, fn multicluster.ExecuteFunc) ([]multicluster.ClusterResult, error) {
+	return f.d.ExecuteOnSelected(ctx, clusterNames, fn)
+}
+
+// Compile-time interface compliance check, mirroring the guard the kubectl
+// domain's adapter carries (kubectl.go).
+var _ fanout.Deps = deployFanoutDeps{}
 
 // Tools returns the deploy-domain tool definitions, bound to the given
 // Deps. The order matches the pre-refactor deployToolDefs() in
