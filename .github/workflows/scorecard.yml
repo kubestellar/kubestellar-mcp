@@ -13,6 +13,14 @@ permissions:
   actions: read
   id-token: write
 
+# Scorecard has no pull_request trigger, so the repo's conditional
+# cancel form would reduce to never-cancel and buy nothing; the
+# always-cancel group (actionlint.yml's shape) matches the push-burst
+# merge trains this fix targets (issue #1654).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   analysis:
     uses: kubestellar/infra/.github/workflows/reusable-scorecard.yml@cfe3dcacb317e67ccf3701c98bc0416a7712cfbf  # main

@@ -34,6 +34,15 @@ on:
 
 permissions: read-all # default read; writes scoped to the job below
 
+# Same mechanical edit as scorecard.yml (issue #1654): the workflow is
+# push-triggered with no pull_request trigger, so the always-cancel
+# group is the one that buys anything here. The 8s job makes overlap
+# waste negligible, but the group costs one line and keeps the repo's
+# push-triggered set uniform.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   ensure:
     runs-on: ubuntu-latest
