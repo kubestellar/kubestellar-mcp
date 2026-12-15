@@ -373,6 +373,83 @@ else
   fail "duplicate package (floor + sentinel)" "exit=$EXIT output=$OUT"
 fi
 
+# Case 23: stale-floor ceiling, warning-only arm (kb#4123 ruling ported to
+# this repo). A floor whose measured coverage exceeds it by more than
+# STALE_FLOOR_TOLERANCE (0.5) points is named in a ::notice:: and a report
+# section, but cannot fail the run while ENFORCE_STALE_FLOORS is false.
+# The total fixture is 71.4%, so a floor of 60.0 (slack 1.4) is stale.
+echo "60.0" > "$WORK/total-stale.txt"
+cat > "$WORK/pkg-stale.txt" <<EOF
+pkg/example 100.0
+pkg/example/sub 30.0
+EOF
+set +e
+OUT=$(bash "$SUT" "$FIXTURE" "$WORK/total-stale.txt" "$WORK/pkg-stale.txt" "$WORK/stale.report.md" 2>&1)
+EXIT=$?
+set -e
+if [ "$EXIT" -eq 0 ] \
+   && grep -q "::notice::Total floor is stale: measured 71.4% exceeds floor 60.0% by more than 0.5 points" <<< "$OUT" \
+   && grep -q "::notice::Floor for pkg/example/sub is stale: measured 50.0% exceeds floor 30.0%" <<< "$OUT" \
+   && grep -q "## Stale floors (ceiling, warning-only)" "$WORK/stale.report.md" \
+   && grep -q "^| total | 71.4% | 60.0% |$" "$WORK/stale.report.md" \
+   && grep -q "^| pkg/example/sub | 50.0% | 30.0% |$" "$WORK/stale.report.md" \
+   && ! grep -q "::error::Stale coverage floors" <<< "$OUT"; then
+  pass "stale floor above tolerance is reported warning-only (exit 0, notice + report section)"
+else
+  fail "stale floor warning-only" "exit=$EXIT output=$OUT report=$(cat "$WORK/stale.report.md" 2>&1)"
+fi
+
+# Case 24: slack within the tolerance is NOT staleness - normal ratchet
+# headroom. Total 71.4 vs floor 71.0 (slack 0.4) and sub 50.0 vs 49.7
+# (slack 0.3) must produce no stale notice and no report section.
+echo "71.0" > "$WORK/total-tight.txt"
+cat > "$WORK/pkg-tight.txt" <<EOF
+pkg/example 100.0
+pkg/example/sub 49.7
+EOF
+set +e
+OUT=$(bash "$SUT" "$FIXTURE" "$WORK/total-tight.txt" "$WORK/pkg-tight.txt" "$WORK/tight.report.md" 2>&1)
+EXIT=$?
+set -e
+if [ "$EXIT" -eq 0 ] \
+   && ! grep -q "floor is stale" <<< "$OUT" \
+   && ! grep -q "## Stale floors" "$WORK/tight.report.md"; then
+  pass "slack within the 0.5-point tolerance is not reported as stale"
+else
+  fail "within-tolerance slack" "exit=$EXIT output=$OUT report=$(cat "$WORK/tight.report.md" 2>&1)"
+fi
+
+# Case 25: enforcement arm. With ENFORCE_STALE_FLOORS flipped to true (the
+# state a maintainer lands after the ruling's warning-only window), the
+# same stale list exits 1 with a ::error:: naming the tolerance. The
+# constant is flipped on a copy of the SUT, never the shipped file.
+SUT_ENFORCED="$WORK/check-go-coverage-ratchet-enforced.sh"
+sed 's/^ENFORCE_STALE_FLOORS="false"$/ENFORCE_STALE_FLOORS="true"/' "$SUT" > "$SUT_ENFORCED"
+set +e
+OUT=$(bash "$SUT_ENFORCED" "$FIXTURE" "$WORK/total-stale.txt" 2>&1)
+EXIT=$?
+set -e
+if [ "$EXIT" -eq 1 ] \
+   && grep -q "::error::Stale coverage floors exceed the 0.5-point ceiling tolerance" <<< "$OUT" \
+   && grep -q "total 71.4 60.0" <<< "$OUT"; then
+  pass "flipping ENFORCE_STALE_FLOORS to true fails the run on the same stale list"
+else
+  fail "stale floor enforcement" "exit=$EXIT output=$OUT"
+fi
+
+# Case 26: enforcement arm stays green when nothing is stale - the flip
+# must not fail a clean ratchet (the tolerance exists precisely so a
+# within-slack floor is not a failure).
+set +e
+OUT=$(bash "$SUT_ENFORCED" "$FIXTURE" "$WORK/total-tight.txt" 2>&1)
+EXIT=$?
+set -e
+if [ "$EXIT" -eq 0 ] && ! grep -q "::error::Stale coverage floors" <<< "$OUT"; then
+  pass "enforced ceiling stays green when every floor is within tolerance"
+else
+  fail "enforced ceiling clean pass" "exit=$EXIT output=$OUT"
+fi
+
 echo ""
 echo "──────────────────────────────────────────"
 echo "  ${TESTS_PASSED} passed, ${TESTS_FAILED} failed (${TESTS_RUN} total)"

@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Added
+- Added the ceiling half of the Go coverage ratchet to `scripts/check-go-coverage-ratchet.sh`: a floor whose measured coverage exceeds it by more than 0.5 points is now named in a `::notice::` ("floor is stale ... Lock in N% or this will fail once the ceiling is enforced") and a "Stale floors (ceiling, warning-only)" step-summary section, closing the silent-tolerance window through which a stale floor let coverage regress all the way back to the old floor before the gate caught it (five stale-floor instances in this repository alone: #1349, #1451, #1528, #1602, and the total/deploy/kustomize/rbac set this entry locks in). Warning-only while `ENFORCE_STALE_FLOORS` is false, per the accepted ruling on console-kb#4123 ("approve as a ratchet: record the baseline now, fail only on increases, warning-only for one release then enforce"); flipping that constant to true fails the run on the same list. Four new cases in `scripts/__tests__/check-go-coverage-ratchet.test.sh` (26 total) pin the warning-only arm, the within-tolerance negative, the enforced arm, and the enforced-clean pass.
+
+### Changed
+- Locked in the four Go coverage floors CI measured above their stored values on every main run since 2026-12-15: total 98.8 -> 98.9, `pkg/deploy/mcp/deploy` 96.1 -> 96.2, `pkg/deploy/mcp/kustomize` 97.2 -> 97.3, `pkg/mcp/server/rbac` 99.6 -> 99.8 (Build and Test runs 49490519268, 49494952938, 49496513956, identical notices on all three). The ratchet's `::notice::` lock-in hints disappear with this bump; the floor-up rule the per-package file documents stays intact.
+
 ## [v0.9.28] - 2026-12-20
 
 ### Fixed
