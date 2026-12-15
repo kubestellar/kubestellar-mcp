@@ -37,11 +37,12 @@ func TestDepsAsFanoutBindsTheCanonicalInterface(t *testing.T) {
 	assert.Equal(t, []string{"beta", "alpha"}, got)
 	assert.Equal(t, 0, f.discoveries, "explicit list must not trigger discovery")
 
-	// ResolveTargets with no list defaults to discovery through the adapter.
+	// ResolveTargets with no list defaults to discovery through the adapter
+	// (the second discovery this test makes: the direct call above was first).
 	got, err = fanout.ResolveTargets(nil, asFanout)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"alpha", "beta"}, got)
-	assert.Equal(t, 1, f.discoveries, "empty list must default to discovery once")
+	assert.Equal(t, 2, f.discoveries, "empty list must default to discovery once more")
 }
 
 // TestDepsDiscoverClusterNamesPropagatesDiscoveryError covers the error leg

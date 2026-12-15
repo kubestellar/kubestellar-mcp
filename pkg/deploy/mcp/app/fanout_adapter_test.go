@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp/fanout"
+
+	"k8s.io/client-go/kubernetes"
 )
 
 // TestExecutorAsFanoutBindsTheCanonicalInterface pins the child-2 (#1638)
@@ -64,15 +66,20 @@ func TestExecutorAsFanoutExecuteOnSelectedDelegates(t *testing.T) {
 	executor := &fakeExecutor{order: []string{"alpha", "beta"}}
 	deps := AsFanout(executor, func() ([]string, error) { return nil, nil })
 
-	results, err := deps.ExecuteOnSelected(context.Background(), []string{"alpha", "beta"}, nil)
+	noop := func(ctx context.Context, client *kubernetes.Clientset, cluster string) (interface{}, error) {
+		return "ran:" + cluster, nil
+	}
+	results, err := deps.ExecuteOnSelected(context.Background(), []string{"alpha", "beta"}, noop)
 	require.NoError(t, err)
-	assert.Len(t, results, 0, "fn is nil; the fake records the call and returns no results")
+	require.Len(t, results, 2)
+	assert.Equal(t, "alpha", results[0].Cluster)
+	assert.Equal(t, "beta", results[1].Cluster)
 	require.Len(t, executor.calls, 2)
 	assert.Equal(t, []string{"alpha", "beta"}, executor.calls)
 
 	// The adapter must also propagate an executor-side error unchanged.
 	executor = &fakeExecutor{execErr: context.Canceled}
 	deps = AsFanout(executor, func() ([]string, error) { return nil, nil })
-	_, err = deps.ExecuteOnSelected(context.Background(), nil, nil)
+	_, err = deps.ExecuteOnSelected(context.Background(), nil, noop)
 	assert.ErrorIs(t, err, context.Canceled)
 }

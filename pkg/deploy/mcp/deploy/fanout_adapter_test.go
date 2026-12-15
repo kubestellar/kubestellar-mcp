@@ -9,6 +9,8 @@ import (
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp/fanout"
 	"github.com/kubestellar/kubestellar-mcp/pkg/multicluster"
+
+	"k8s.io/client-go/kubernetes"
 )
 
 // TestDepsAsFanoutBindsTheCanonicalInterface pins the child-2 (#1638)
@@ -69,7 +71,10 @@ func TestDeployFanoutDepsExecuteOnSelectedDelegates(t *testing.T) {
 		return nil, nil
 	}
 
-	_, err := d.AsFanout().ExecuteOnSelected(context.Background(), []string{"alpha"}, nil)
+	noop := func(ctx context.Context, client *kubernetes.Clientset, cluster string) (interface{}, error) {
+		return "ran:" + cluster, nil
+	}
+	_, err := d.AsFanout().ExecuteOnSelected(context.Background(), []string{"alpha"}, noop)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"alpha"}, selected)
 
@@ -78,7 +83,7 @@ func TestDeployFanoutDepsExecuteOnSelectedDelegates(t *testing.T) {
 	f.executeSel = func(ctx context.Context, clusterNames []string, fn multicluster.ExecuteFunc) ([]multicluster.ClusterResult, error) {
 		return nil, context.Canceled
 	}
-	_, err = d.AsFanout().ExecuteOnSelected(context.Background(), []string{"alpha"}, nil)
+	_, err = d.AsFanout().ExecuteOnSelected(context.Background(), []string{"alpha"}, noop)
 	assert.ErrorIs(t, err, context.Canceled)
 }
 
