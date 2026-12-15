@@ -30,18 +30,23 @@ func TestDepsAsFanoutBindsTheCanonicalInterface(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"alpha", "beta"}, names)
 
+	// The warm-up discovery above already bumped the fake's counter, so the
+	// arms below assert deltas from the count captured here rather than
+	// absolute totals.
+	discoveriesAfterWarmup := f.discoveries
+
 	// ResolveTargets with an explicit list must not trigger discovery and
 	// must hand back the caller's slice in the caller's order.
 	got, err := fanout.ResolveTargets([]string{"beta", "alpha"}, asFanout)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"beta", "alpha"}, got)
-	assert.Equal(t, 0, f.discoveries, "explicit list must not trigger discovery")
+	assert.Equal(t, discoveriesAfterWarmup, f.discoveries, "explicit list must not trigger discovery")
 
 	// ResolveTargets with no list defaults to discovery through the adapter.
 	got, err = fanout.ResolveTargets(nil, asFanout)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"alpha", "beta"}, got)
-	assert.Equal(t, 1, f.discoveries, "empty list must default to discovery once")
+	assert.Equal(t, discoveriesAfterWarmup+1, f.discoveries, "empty list must default to discovery once")
 }
 
 // TestDepsDiscoverClusterNamesPropagatesDiscoveryError covers the error leg
