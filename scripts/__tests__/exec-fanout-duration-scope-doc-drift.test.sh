@@ -133,13 +133,20 @@ fi
 
 # The step-5 paragraph is sliced from its stable opening to the next
 # numbered step, so a stale sentence elsewhere in the runbook cannot
-# satisfy the pin (the #1546 lesson).
+# satisfy the pin (the #1546 lesson). The end anchor must match the
+# runbook's flush-left numbered steps ('^[0-9]+\. ', the same form the
+# alert-canary-staleness suite's item-8 anchor uses): the leading-space
+# variant this suite first shipped with ('^ [0-9]+\. ') matched zero
+# lines in this runbook, so the anchor never fired, the wc -l fallback
+# silently sliced to EOF, and the containment this slice exists for was
+# broken in both directions - an edit to an unrelated section could red
+# check 5 on a passing tree (#1658 review).
 STEP5_START="$(grep -nF 'A `helm list` / `helm status` failure (release discovery) is' "$RUNBOOK" | head -1 | cut -d: -f1)"
 if [ -z "$STEP5_START" ]; then
   echo "exec-fanout-duration-scope-doc-drift.test.sh: runbook exec-fan-out step 5 not found in $RUNBOOK" >&2
   exit 2
 fi
-STEP5_END="$(awk -v s="$STEP5_START" 'NR > s && /^ [0-9]+\. /{print NR; exit}' "$RUNBOOK")"
+STEP5_END="$(awk -v s="$STEP5_START" 'NR > s && /^[0-9]+\. /{print NR; exit}' "$RUNBOOK")"
 if [ -z "$STEP5_END" ]; then STEP5_END="$(wc -l < "$RUNBOOK")"; fi
 STEP5_JOINED="$(sed -n "${STEP5_START},${STEP5_END}p" "$RUNBOOK" | tr '\n' ' ' | tr -s ' ')"
 
