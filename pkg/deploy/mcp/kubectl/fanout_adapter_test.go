@@ -35,7 +35,7 @@ func TestDepsAsFanoutBindsTheCanonicalInterface(t *testing.T) {
 	got, err := fanout.ResolveTargets([]string{"beta", "alpha"}, asFanout)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"beta", "alpha"}, got)
-	assert.Equal(t, 0, f.discoveries, "explicit list must not trigger discovery")
+	assert.Equal(t, 1, f.discoveries, "explicit list must not trigger discovery beyond the direct call above")
 
 	// ResolveTargets with no list defaults to discovery through the adapter
 	// (the second discovery this test makes: the direct call above was first).

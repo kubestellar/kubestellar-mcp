@@ -63,13 +63,15 @@ func TestDepsDiscoverClusterNamesPropagatesDiscoveryError(t *testing.T) {
 func TestDeployFanoutDepsExecuteOnSelectedDelegates(t *testing.T) {
 	f := newFakeDeps()
 	f.clusters = []string{"alpha"}
-	d := f.deps()
 
+	// The fake snapshots executeSel when deps() builds the Deps, so the
+	// override must be in place before the binding, not after it.
 	var selected []string
 	f.executeSel = func(ctx context.Context, clusterNames []string, fn multicluster.ExecuteFunc) ([]multicluster.ClusterResult, error) {
 		selected = append([]string(nil), clusterNames...)
 		return nil, nil
 	}
+	d := f.deps()
 
 	noop := func(ctx context.Context, client *kubernetes.Clientset, cluster string) (interface{}, error) {
 		return "ran:" + cluster, nil
@@ -80,10 +82,11 @@ func TestDeployFanoutDepsExecuteOnSelectedDelegates(t *testing.T) {
 
 	// The wrapper's ExecuteOnSelected must also propagate a selection-side
 	// execution error unchanged.
-	f.executeSel = func(ctx context.Context, clusterNames []string, fn multicluster.ExecuteFunc) ([]multicluster.ClusterResult, error) {
+	errSel := &fakeDeps{clusters: []string{"alpha"}}
+	errSel.executeSel = func(ctx context.Context, clusterNames []string, fn multicluster.ExecuteFunc) ([]multicluster.ClusterResult, error) {
 		return nil, context.Canceled
 	}
-	_, err = d.AsFanout().ExecuteOnSelected(context.Background(), []string{"alpha"}, noop)
+	_, err = errSel.deps().AsFanout().ExecuteOnSelected(context.Background(), []string{"alpha"}, noop)
 	assert.ErrorIs(t, err, context.Canceled)
 }
 
