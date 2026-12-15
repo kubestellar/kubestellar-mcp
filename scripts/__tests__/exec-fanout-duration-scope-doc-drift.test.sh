@@ -92,7 +92,7 @@ echo ""
 # itself, not the flag's name: any spelling that observes
 # unconditionally (the pre-#1657 `if cluster != ""`) fails here.
 EXEC_JOINED="$(printf '%s' "$(cat "$EXEC_GO")" | tr '\n' ' ' | tr -s ' ')"
-if printf '%s' "$EXEC_JOINED" | grep -qF 'cluster != "" && observe'; then
+if grep -qF 'cluster != "" && observe' <<< "$EXEC_JOINED"; then
   pass "execHelm gates the duration observation on the observe flag"
 else
   fail "execHelm does not gate the duration observation on the observe flag" \
@@ -108,7 +108,7 @@ for site in "install.go:helmInstall:true" "rollback.go:helmRollback:true" "unins
   handler="${rest%:*}"
   want="${rest##*:}"
   LINE="$(grep -nF 'execHelm(ctx' "$ROOT/pkg/deploy/mcp/helm/$file" | head -1 || true)"
-  if [ -n "$LINE" ] && printf '%s' "$LINE" | grep -qF "cluster, $want,"; then
+  if [ -n "$LINE" ] && grep -qF "cluster, $want," <<< "$LINE"; then
     pass "$handler passes observe=$want to execHelm"
   else
     fail "$handler does not pass observe=$want to execHelm" \
@@ -145,7 +145,7 @@ STEP5_JOINED="$(sed -n "${STEP5_START},${STEP5_END}p" "$RUNBOOK" | tr '\n' ' ' |
 
 # Case 4: step 5 states the probes observe no duration either. The
 # anchor is the scope sentence's stable fragment.
-if printf '%s' "$STEP5_JOINED" | grep -qF 'no `mcpserver_exec_fanout_total` increment and no `mcpserver_exec_fanout_duration_seconds` observation either'; then
+if grep -qF 'no `mcpserver_exec_fanout_total` increment and no `mcpserver_exec_fanout_duration_seconds` observation either' <<< "$STEP5_JOINED"; then
   pass "runbook step 5 records the probes observe neither counter nor duration"
 else
   fail "runbook step 5 no longer states the duration exclusion for the probes" \
@@ -156,7 +156,7 @@ fi
 # documented the asymmetry without naming its cost; if it returns
 # while the code excludes the probes, the runbook documents a blended
 # population that no longer exists.
-if printf '%s' "$STEP5_JOINED" | grep -qF '(only the duration histogram observes it)'; then
+if grep -qF '(only the duration histogram observes it)' <<< "$STEP5_JOINED"; then
   fail "runbook step 5 carries the pre-#1657 '(only the duration histogram observes it)' claim" \
     "the code no longer observes probe durations (kubestellar-mcp#1657); this parenthetical documents a blended population MCPServerHighExecFanoutLatencyP95 no longer reads"
 else
@@ -173,7 +173,7 @@ fi
 # across comment lines, each carrying its own `#`, so a raw join
 # could never see the whole fragment.
 ALERTS_JOINED="$(sed -e 's/^[[:space:]]*#[[:space:]]*//' "$ALERTS" | tr '\n' ' ' | tr -s ' ')"
-if printf '%s' "$ALERTS_JOINED" | grep -qF 'the read-only probes (helm list / helm status release discovery) do not'; then
+if grep -qF 'the read-only probes (helm list / helm status release discovery) do not' <<< "$ALERTS_JOINED"; then
   pass "the latency alert's comment states the probes are out of scope"
 else
   fail "the MCPServerHighExecFanoutLatencyP95 comment no longer states the probe exclusion" \
