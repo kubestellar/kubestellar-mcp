@@ -28,6 +28,7 @@ func mustMarshalJSON(t *testing.T, v interface{}) json.RawMessage {
 type fakeDeps struct {
 	clusters              []string
 	discoverErr           error
+	discoveries           int
 	executeErr            error
 	clusterErrors         map[string]error
 	configErrs            map[string]error
@@ -97,6 +98,7 @@ func newRealDeps(t *testing.T, contexts map[string]string) Deps {
 func (f *fakeDeps) deps() Deps {
 	return Deps{
 		DiscoverClusters: func() ([]multicluster.ClusterInfo, error) {
+			f.discoveries++
 			if f.discoverErr != nil {
 				return nil, f.discoverErr
 			}
