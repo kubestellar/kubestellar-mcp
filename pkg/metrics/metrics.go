@@ -316,6 +316,17 @@ var (
 	// MCPServerHighExecFanoutLatencyP95's 10s threshold cannot fire over
 	// DefBuckets' clamped histogram_quantile (kubestellar-mcp#1645), and
 	// a hung helm/kubectl subprocess is exactly an above-10s observation.
+	// Observation scope: only the operations ExecFanoutTotal counts
+	// observe here. On the helm side execHelm's observe flag separates
+	// the three release operations (which observe) from the read-only
+	// probes (helmList's `helm list`, helmReleaseExists's `helm status`,
+	// which do not), so a slow release-discovery sweep cannot blend into
+	// or dilute the operation latency MCPServerHighExecFanoutLatencyP95
+	// and the Exec fan-out latency dashboard panel read
+	// (kubestellar-mcp#1657). The kustomize side needs no such flag: its
+	// observation site sits in handleKustomizeOperation's per-cluster
+	// loop, around the same action call whose outcome the counter
+	// records.
 	ExecFanoutDurationSeconds = prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "mcpserver_exec_fanout_duration_seconds",
 		Help:    "Per-cluster latency of exec-based fan-out operations (helm, kustomize), in seconds.",
