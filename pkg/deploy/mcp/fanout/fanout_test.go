@@ -102,11 +102,14 @@ func TestResolveTargets(t *testing.T) {
 				t.Fatalf("ResolveTargets() error = %v, want nil", err)
 			}
 
-			// Discovery reports sorted names; ResolveTargets preserves the
-			// order it was handed, so compare as multisets.
+			// ResolveTargets preserves the order it was handed, so the
+			// expectation must be in the same order as the input it
+			// mirrors: sort both sides and compare as multisets.
 			sorted := append([]string(nil), got...)
 			sort.Strings(sorted)
-			if !reflect.DeepEqual(sorted, tc.want) {
+			want := append([]string(nil), tc.want...)
+			sort.Strings(want)
+			if !reflect.DeepEqual(sorted, want) {
 				t.Fatalf("ResolveTargets() = %v, want %v", got, tc.want)
 			}
 			if tc.wantNilForResult && got != nil {
