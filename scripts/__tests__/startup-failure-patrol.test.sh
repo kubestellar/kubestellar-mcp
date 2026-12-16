@@ -2923,14 +2923,14 @@ assert_contains "stuck-queued-residue-count list argv page size" \
 # --- 67. canary-summary: an all-clean measured window emits the record ---
 # (#1572, the tap #978 / kb #4183 class, this repository's instance.)
 output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
-  PATROL_LIVENESS=success AUDIT_LIVENESS=success LABEL_LIVENESS=success \
+  PATROL_LIVENESS=success AUDIT_LIVENESS=success LABEL_LIVENESS=success FOLD_LIVENESS=success \
   STUCK_STATUS=clean STUCK_RUN_COUNT=0 STUCK_ACTION=none \
   NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
   "$SCRIPT" canary-summary 2>&1)
 code=$?
 assert_exit_code "canary-summary clean exit" 0 "$code"
 assert_contains "canary-summary clean line" "$output" \
-  'CANARY_SUMMARY: {"patrol_liveness":"success","audit_liveness":"success","label_liveness":"success","stuck_status":"clean","stuck_run_count":"0","notify_status":"pass","notify_run_count":"7","stuck_action":"none","unvalidated_action":"unknown","action":"none"}'
+  'CANARY_SUMMARY: {"patrol_liveness":"success","audit_liveness":"success","label_liveness":"success","fold_liveness":"success","stuck_status":"clean","stuck_run_count":"0","notify_status":"pass","notify_run_count":"7","stuck_action":"none","unvalidated_action":"unknown","action":"none"}'
 line_count="$(printf '%s\n' "$output" | grep -c . || true)"
 if [ "$line_count" -eq 1 ]; then
   pass "canary-summary clean single line"
@@ -3224,7 +3224,7 @@ output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
 code=$?
 assert_exit_code "canary-summary stuck-action comment exit" 0 "$code"
 assert_contains "canary-summary stuck-action comment line" "$output" \
-  'CANARY_SUMMARY: {"patrol_liveness":"success","audit_liveness":"success","label_liveness":"success","stuck_status":"stuck","stuck_run_count":"1","notify_status":"pass","notify_run_count":"7","stuck_action":"comment","unvalidated_action":"none","action":"issue"}'
+  'CANARY_SUMMARY: {"patrol_liveness":"success","audit_liveness":"success","label_liveness":"success","fold_liveness":"unknown","stuck_status":"stuck","stuck_run_count":"1","notify_status":"pass","notify_run_count":"7","stuck_action":"comment","unvalidated_action":"none","action":"issue"}'
 
 # The self-heal sweep's cleared exit (the #1578 arm once it lands):
 # detected, swept, re-measured zero, exited green - a MEASURED
@@ -3368,7 +3368,7 @@ assert_contains "canary-summary unknown-status-keeps-action carried" "$output" \
 # --- 63. the GITHUB_STEP_SUMMARY table appends when set ---
 summary_file="$(mktemp)"
 output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
-  PATROL_LIVENESS=success AUDIT_LIVENESS=success LABEL_LIVENESS=success \
+  PATROL_LIVENESS=success AUDIT_LIVENESS=success LABEL_LIVENESS=success FOLD_LIVENESS=success \
   STUCK_STATUS=clean STUCK_RUN_COUNT=0 STUCK_ACTION=none \
   NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
   GITHUB_STEP_SUMMARY="$summary_file" \
@@ -3378,7 +3378,7 @@ assert_exit_code "canary-summary summary-file exit" 0 "$code"
 assert_contains "canary-summary step-summary heading" "$(cat "$summary_file")" \
   '### Canary summary'
 assert_contains "canary-summary step-summary header row" "$(cat "$summary_file")" \
-  '| patrol_liveness | audit_liveness | label_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | stuck_action | unvalidated_action | action |'
+  '| patrol_liveness | audit_liveness | label_liveness | fold_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | stuck_action | unvalidated_action | action |'
 assert_contains "canary-summary step-summary value row" "$(cat "$summary_file")" \
   '| success | success | success | clean | 0 | pass | 7 | none | unknown | none |'
 assert_not_contains "canary-summary step-summary not on stdout" "$output" \
