@@ -112,6 +112,37 @@ between canary runs is `LIVENESS_WORKFLOW=incident-label-ensure.yml
 scripts/startup_failure_patrol.sh patrol-liveness-count` (the mode's
 `LIVENESS_WORKFLOW` override, the #1575 script half; it prints
 `run_count=<N>` over a 24h window and exits 1 on a dead query).
+run. A twelfth, `changelog-unreleased-fold.yml` (daily, 06:43 UTC),
+is likewise **not auto-alerted** in the notify-job sense (it has no
+`notify` job) and is self-signaling only for a run that *fails* (a
+red fold run shows red in the Actions tab): it is the standing
+mechanism for the release pre-flight gate's re-arming treadmill
+(#1676's workflow half, the #1675 tracker) - the daily fold of
+`[Unreleased]` bullets into the staged release section, published
+through a PR because main requires the build-gate check on every
+direct push (the kubestellar/console#25882 GH006 lesson) - and a
+fold that *never runs again* (GitHub's 60-day scheduled-workflow
+inactivity auto-disable, a dropped `schedule:` block, a manual
+disable in the Actions UI) re-arms the treadmill with nothing
+standing between armings to empty the block, the exact hole the
+#1536/#1575/#1624 legs closed for the patrol, the audit and the
+label-ensure. It is covered by the same liveness leg:
+`alert-canary.yml`'s `Check changelog-unreleased-fold ran in last
+24h` step counts the fold workflow's own runs over a server-side 24h
+window through the same regression-tested `patrol-liveness-count`
+mode, bound to the workflow's file via the `LIVENESS_WORKFLOW` env
+override (the #1575 script half), and zero runs files a frozen
+`Workflow failure: changelog-unreleased-fold stopped running` issue
+(deduping via the `select-tracker` mode, labeled
+`workflow-failure,kind/bug,lifecycle/frozen` so stale.yml cannot
+auto-close it) and reds the canary run, while a dead query also reds
+it (the mode exits 1 on a failed or unparsable query) - so neither
+failure mode can read as a clean window. The canary's
+`CANARY_SUMMARY` record carries the window as its `fold_liveness`
+leg (the #1572 record shape, #1689's wiring). The by-hand backstop
+between canary runs is `LIVENESS_WORKFLOW=changelog-unreleased-fold.yml
+scripts/startup_failure_patrol.sh patrol-liveness-count` (it prints
+`run_count=<N>` over a 24h window and exits 1 on a dead query).
 Every scheduled workflow therefore carries a never-runs watch as of
 kubestellar-mcp#1636's gate, in one of two forms (or one documented
 exemption): the seven auto-alerted workflows
@@ -127,11 +158,12 @@ workflow files a distinct `Alert canary: scheduled run overdue for
 60-day scheduled-workflow inactivity auto-disable, a dropped or
 renamed `schedule:` block, a manual disable in the Actions UI),
 because a workflow that stops triggering keeps its last run listed
-and aging. The three detector workflows - `startup-failure-patrol.yml`,
-`dependency-audit.yml` and `incident-label-ensure.yml` - carry no
-`notify` job, so they cannot join the staleness set's notify-health
-loop; they are covered by their dedicated liveness legs (the
-#1536/#1575/#1624 steps above,
+and aging. The four detector workflows - `startup-failure-patrol.yml`,
+`dependency-audit.yml`, `incident-label-ensure.yml` and
+`changelog-unreleased-fold.yml` - carry no `notify` job, so they
+cannot join the staleness set's notify-health loop; they are covered
+by their dedicated liveness legs (the #1536/#1575/#1624/#1689 steps
+above,
 each binding `LIVENESS_WORKFLOW` to its workflow file and counting
 runs over a server-side window through the
 regression-tested `patrol-liveness-count` mode). The one exemption is
@@ -200,6 +232,7 @@ down with no one aware, for an unbounded number of weeks.
    gh run list --repo kubestellar/kubestellar-mcp --workflow startup-failure-patrol.yml --limit 5
    gh run list --repo kubestellar/kubestellar-mcp --workflow dependency-audit.yml --limit 5
    gh run list --repo kubestellar/kubestellar-mcp --workflow incident-label-ensure.yml --limit 5
+   gh run list --repo kubestellar/kubestellar-mcp --workflow changelog-unreleased-fold.yml --limit 5
    ```
    A `failure` conclusion on the most recent scheduled (non-push, non-PR,
    non-`workflow_dispatch`) run means the scan/triage did not complete;
@@ -509,7 +542,7 @@ down with no one aware, for an unbounded number of weeks.
    exists for.
 13. **The alert canary's own run leaves no structured outcome record**
    (the homebrew-tap #978 / console-kb #4183 class, this
-   repository's instance): one canary run measures five
+   repository's instance): one canary run measures six
    detector windows in sequence, each independently of the earlier
    detectors' verdicts (every detector step carries `if: always()`,
    #1590: a detected window that reds one step never suppresses a
@@ -520,14 +553,16 @@ down with no one aware, for an unbounded number of weeks.
    dependency-audit liveness window (its `Check dependency-audit
    ran in last 24h` step, #1575's wiring), the incident-label-ensure
    liveness window (its `Check incident-label-ensure ran in last
-   24h` step, #1624's wiring), the stuck-queued window
+   24h` step, #1624's wiring), the changelog-unreleased-fold
+   liveness window (its `Check changelog-unreleased-fold ran in
+   last 24h` step, #1689's wiring), the stuck-queued window
    (its `Check for stuck queued runs` step, #1551/#1557's wiring)
    and the seven-workflow notify-job health
    window with its staleness leg (its `Check notify job health on
    recent scheduled runs` step) - but the run leaves only per-step
    echo lines behind, so a green window, a detected dead patrol /
-   dead audit / dead label-ensure / stuck run / failing or overdue
-   notify job (the
+   dead audit / dead label-ensure / dead fold / stuck run / failing
+   or overdue notify job (the
    alarm branches file issues and exit 1) and a dead query are
    distinguishable only
    by reading the whole job log. Both halves landed: the
@@ -540,7 +575,7 @@ down with no one aware, for an unbounded number of weeks.
    through its `Write canary outcome record` step** (an
    `if: always()` final step): each detector step carries an
    `id:` (`patrol-liveness`, `audit-liveness`, `label-liveness`,
-   `stuck`, `notify`),
+   `fold-liveness`, `stuck`, `notify`),
    the liveness, stuck and notify steps all write their verdict
    (and count, where the window has one) to `$GITHUB_OUTPUT`
    before their alarm branches (one-pass capture: capture the
@@ -554,7 +589,8 @@ down with no one aware, for an unbounded number of weeks.
    path after a successful query, so the final step binds its
    outcome verbatim; the label-liveness step needs no status
    output either - the same one-failure-path shape, #1624's
-   wiring),
+   wiring; the fold-liveness step needs no status output either -
+   the same one-failure-path shape, #1689's wiring),
    and the final step binds every leg from its step's outcome or
    outputs, each with the `|| 'unknown'` absent-measurement
    default (the `PATROL_LIVENESS` binding derives `query_error`
@@ -566,7 +602,7 @@ down with no one aware, for an unbounded number of weeks.
    ```bash
    REPOSITORY=kubestellar/kubestellar-mcp \
      PATROL_LIVENESS=success AUDIT_LIVENESS=success \
-     LABEL_LIVENESS=success \
+     LABEL_LIVENESS=success FOLD_LIVENESS=success \
      STUCK_STATUS=clean STUCK_RUN_COUNT=0 STUCK_ACTION=none \
      NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
      scripts/startup_failure_patrol.sh canary-summary
@@ -583,7 +619,11 @@ down with no one aware, for an unbounded number of weeks.
    query), `LABEL_LIVENESS` the label-liveness step's outcome
    verbatim (`success` a measured live window, `failure` a detected
    dead label-ensure - the step's zero-run alarm branch - or a
-   failed query, #1624's wiring), `STUCK_STATUS`/`STUCK_RUN_COUNT` the
+   failed query, #1624's wiring), `FOLD_LIVENESS` the fold-liveness
+   step's outcome verbatim (`success` a measured live window,
+   `failure` a detected dead fold - the step's zero-run alarm
+   branch - or a failed query, #1689's wiring),
+   `STUCK_STATUS`/`STUCK_RUN_COUNT` the
    stuck step's `clean|stuck|query_error` verdict and count,
    `STUCK_ACTION` the stuck step's `none|issue|comment|cancel_clean`
    action (what the arm did about the window it measured;
@@ -608,10 +648,12 @@ down with no one aware, for an unbounded number of weeks.
    no status output to derive from, and its alarm branch is the
    only failure path after a successful query); `LABEL_LIVENESS`
    from the label-liveness step's outcome verbatim (the same
-   no-status-output shape, #1624's wiring);
+   no-status-output shape, #1624's wiring); `FOLD_LIVENESS` from
+   the fold-liveness step's outcome verbatim (the same
+   no-status-output shape, #1689's wiring);
    `CANARY_ACTION` from
    every filing step's outcome - the patrol-liveness,
-   audit-liveness, label-liveness, stuck and
+   audit-liveness, label-liveness, fold-liveness, stuck and
    notify legs each file or comment on a tracker, so a run whose
    stuck, audit, label or patrol-liveness alarm fired while the
    notify

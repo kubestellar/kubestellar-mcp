@@ -209,14 +209,15 @@ fi
 # Case 5: the item 13 record contract names every leg the mode reads,
 # so the by-hand command and the workflow-half spec cannot silently
 # lose a window. Each leg env the mode validates
-# (PATROL_LIVENESS, LABEL_LIVENESS, STUCK_STATUS, STUCK_RUN_COUNT,
-# NOTIFY_STATUS,
-# NOTIFY_RUN_COUNT, CANARY_ACTION, STUCK_ACTION, UNVALIDATED_ACTION)
+# (PATROL_LIVENESS, LABEL_LIVENESS, FOLD_LIVENESS, STUCK_STATUS,
+# STUCK_RUN_COUNT,
+# NOTIFY_STATUS, NOTIFY_RUN_COUNT, CANARY_ACTION, STUCK_ACTION,
+# UNVALIDATED_ACTION)
 # must appear in the item 13
 # paragraph (the by-hand command binds them; the YAML block binds
 # them again). A dropped name means a future wiring PR learns the
 # binding set from a paragraph that lost one.
-for leg in PATROL_LIVENESS AUDIT_LIVENESS LABEL_LIVENESS STUCK_STATUS STUCK_RUN_COUNT NOTIFY_STATUS NOTIFY_RUN_COUNT CANARY_ACTION STUCK_ACTION UNVALIDATED_ACTION; do
+for leg in PATROL_LIVENESS AUDIT_LIVENESS LABEL_LIVENESS FOLD_LIVENESS STUCK_STATUS STUCK_RUN_COUNT NOTIFY_STATUS NOTIFY_RUN_COUNT CANARY_ACTION STUCK_ACTION UNVALIDATED_ACTION; do
   if grep -qF "$leg" <<< "$ITEM13_JOINED"; then
     pass "item 13 names the $leg binding"
   else
