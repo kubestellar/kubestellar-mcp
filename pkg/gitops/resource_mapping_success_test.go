@@ -21,6 +21,7 @@ import (
 //   - GET /api            → APIVersions with a single "v1" version
 //   - GET /apis           → APIGroupList (empty, but valid JSON)
 //   - GET /api/v1         → APIResourceList (empty, but valid JSON)
+//
 // This is the minimum the discovery client's GetAPIGroupResources needs
 // to complete without error.
 func TestNewRESTMapper_SuccessPath(t *testing.T) {

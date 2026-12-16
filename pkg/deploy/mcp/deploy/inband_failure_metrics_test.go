@@ -46,7 +46,6 @@ func (s *failingManifestSyncer) Sync(_ context.Context, _ []gitops.Manifest, clu
 	}, nil
 }
 
-
 // registerDiscoveredForTest registers names as the discovered-cluster set
 // for the duration of the test's assertions: since kubestellar-mcp#1634
 // the cluster label on mcpserver_multicluster_operation_total is bounded

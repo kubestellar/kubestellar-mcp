@@ -23,7 +23,6 @@ import (
 // process-global registry, the same before/after shape
 // pkg/multicluster/executor_test.go uses.
 
-
 // registerDiscoveredForTest registers names as the discovered-cluster set
 // for the duration of the test's assertions: since kubestellar-mcp#1634
 // the cluster label on mcpserver_multicluster_operation_total is bounded

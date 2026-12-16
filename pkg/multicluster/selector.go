@@ -12,15 +12,15 @@ import (
 
 // ClusterCapabilities represents what a cluster can run
 type ClusterCapabilities struct {
-	Cluster       string            `json:"cluster"`
-	NodeCount     int               `json:"nodeCount"`
-	ReadyNodes    int               `json:"readyNodes"`
-	TotalCPU      string            `json:"totalCpu"`
-	TotalMemory   string            `json:"totalMemory"`
-	AllocatableCPU    string        `json:"allocatableCpu"`
-	AllocatableMemory string        `json:"allocatableMemory"`
-	GPUs          []GPUInfo         `json:"gpus,omitempty"`
-	Labels        map[string]string `json:"labels,omitempty"`
+	Cluster           string            `json:"cluster"`
+	NodeCount         int               `json:"nodeCount"`
+	ReadyNodes        int               `json:"readyNodes"`
+	TotalCPU          string            `json:"totalCpu"`
+	TotalMemory       string            `json:"totalMemory"`
+	AllocatableCPU    string            `json:"allocatableCpu"`
+	AllocatableMemory string            `json:"allocatableMemory"`
+	GPUs              []GPUInfo         `json:"gpus,omitempty"`
+	Labels            map[string]string `json:"labels,omitempty"`
 }
 
 // GPUInfo represents GPU availability
@@ -31,11 +31,11 @@ type GPUInfo struct {
 
 // WorkloadRequirements defines what a workload needs
 type WorkloadRequirements struct {
-	MinCPU      string            `json:"minCpu,omitempty"`
-	MinMemory   string            `json:"minMemory,omitempty"`
-	GPUType     string            `json:"gpuType,omitempty"`
-	MinGPU      int64             `json:"minGpu,omitempty"`
-	NodeLabels  map[string]string `json:"nodeLabels,omitempty"`
+	MinCPU     string            `json:"minCpu,omitempty"`
+	MinMemory  string            `json:"minMemory,omitempty"`
+	GPUType    string            `json:"gpuType,omitempty"`
+	MinGPU     int64             `json:"minGpu,omitempty"`
+	NodeLabels map[string]string `json:"nodeLabels,omitempty"`
 }
 
 // Selector handles cluster selection based on workload requirements

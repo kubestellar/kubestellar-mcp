@@ -91,4 +91,3 @@ func TestFanoutDepsExecuteOnSelectedDelegates(t *testing.T) {
 // Compile-time guard mirroring kubectl.go's own: the wrapper satisfies the
 // canonical interface.
 var _ fanout.Deps = fanoutDeps{}
-

@@ -45,4 +45,3 @@ func TestRunWatchLoopWithTicker_ExitsImmediatelyWhenContextPreCancelled(t *testi
 	assert.Equal(t, 0, renderer.count(),
 		"pre-cancelled fast-exit path must not call bar.Render — no status was fetched")
 }
-

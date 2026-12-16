@@ -122,4 +122,3 @@ func TestRootRunReturnsAfterNaturalLanguageQueryFailure(t *testing.T) {
 	// stderr — the fact that we see "query boom" and only exit=1
 	// confirms the return path was taken.
 }
-
