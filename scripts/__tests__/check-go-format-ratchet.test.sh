@@ -107,7 +107,7 @@ GOFMT_BIN="$STUB_DIR/gofmt" bash "$SCRIPT" "$BASE_SHA" HEAD > /tmp/ratchet-t3.ou
 RC=$?
 set -e
 OUT="$(cat /tmp/ratchet-t3.out)"
-if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q '0 unformatted'; then
+if [ "$RC" -eq 0 ] && grep -q '0 unformatted' <<< "$OUT"; then
   pass "clean window (no changed Go files) exits 0"
 else
   fail "clean window exits 0" "got exit $RC: $OUT"
@@ -137,7 +137,7 @@ GOFMT_BIN="$STUB_DIR/gofmt" bash "$SCRIPT" "$BASE_SHA" HEAD > /tmp/ratchet-t5.ou
 RC=$?
 set -e
 OUT="$(cat /tmp/ratchet-t5.out)"
-if [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q "::error file=pkg/api/dirty.go"; then
+if [ "$RC" -eq 1 ] && grep -q "::error file=pkg/api/dirty.go" <<< "$OUT"; then
   pass "changed unformatted Go file exits 1 with ::error annotation"
 else
   fail "unformatted Go file fails" "got exit $RC: $OUT"
