@@ -566,7 +566,7 @@ down with no one aware, for an unbounded number of weeks.
    ```bash
    REPOSITORY=kubestellar/kubestellar-mcp \
      PATROL_LIVENESS=success AUDIT_LIVENESS=success \
-     LABEL_LIVENESS=success \
+     LABEL_LIVENESS=success FOLD_LIVENESS=success \
      STUCK_STATUS=clean STUCK_RUN_COUNT=0 STUCK_ACTION=none \
      NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
      scripts/startup_failure_patrol.sh canary-summary
@@ -583,7 +583,18 @@ down with no one aware, for an unbounded number of weeks.
    query), `LABEL_LIVENESS` the label-liveness step's outcome
    verbatim (`success` a measured live window, `failure` a detected
    dead label-ensure - the step's zero-run alarm branch - or a
-   failed query, #1624's wiring), `STUCK_STATUS`/`STUCK_RUN_COUNT` the
+   failed query, #1624's wiring), `FOLD_LIVENESS` the
+   fold-liveness step's outcome verbatim (the same
+   no-status-output, one-failure-path shape as `AUDIT_LIVENESS` -
+   the mode reads and validates it, vocabulary
+   `unknown|success|failure|cancelled|skipped`, default `unknown`;
+   **the workflow half is not yet wired**: no `Write canary outcome
+   record` binding and no `Check changelog-unreleased-fold ran in
+   last 24h` step exist yet, both specced on
+   [#1689](https://github.com/kubestellar/kubestellar-mcp/issues/1689)
+   for the fold workflow's own landing, so the leg reads its
+   `unknown` default on every live record until that wiring lands),
+   `STUCK_STATUS`/`STUCK_RUN_COUNT` the
    stuck step's `clean|stuck|query_error` verdict and count,
    `STUCK_ACTION` the stuck step's `none|issue|comment|cancel_clean`
    action (what the arm did about the window it measured;
@@ -608,7 +619,14 @@ down with no one aware, for an unbounded number of weeks.
    no status output to derive from, and its alarm branch is the
    only failure path after a successful query); `LABEL_LIVENESS`
    from the label-liveness step's outcome verbatim (the same
-   no-status-output shape, #1624's wiring);
+   no-status-output shape, #1624's wiring); `FOLD_LIVENESS` is
+   bound by no step yet - the mode reads it (PR #1690, issue
+   #1689's script half) but `alert-canary.yml` carries no fold
+   liveness leg and no summary-step binding for it, both specced
+   on
+   [#1689](https://github.com/kubestellar/kubestellar-mcp/issues/1689)
+   to land with the fold workflow's own wiring, so the leg reads
+   its `unknown` default on every record until then;
    `CANARY_ACTION` from
    every filing step's outcome - the patrol-liveness,
    audit-liveness, label-liveness, stuck and

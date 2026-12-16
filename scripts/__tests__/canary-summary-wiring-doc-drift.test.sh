@@ -208,20 +208,72 @@ fi
 
 # Case 5: the item 13 record contract names every leg the mode reads,
 # so the by-hand command and the workflow-half spec cannot silently
-# lose a window. Each leg env the mode validates
-# (PATROL_LIVENESS, LABEL_LIVENESS, STUCK_STATUS, STUCK_RUN_COUNT,
-# NOTIFY_STATUS,
-# NOTIFY_RUN_COUNT, CANARY_ACTION, STUCK_ACTION, UNVALIDATED_ACTION)
-# must appear in the item 13
-# paragraph (the by-hand command binds them; the YAML block binds
-# them again). A dropped name means a future wiring PR learns the
-# binding set from a paragraph that lost one.
-for leg in PATROL_LIVENESS AUDIT_LIVENESS LABEL_LIVENESS STUCK_STATUS STUCK_RUN_COUNT NOTIFY_STATUS NOTIFY_RUN_COUNT CANARY_ACTION STUCK_ACTION UNVALIDATED_ACTION; do
+# lose a window. The leg set is DERIVED from the canary-summary arm's
+# own env reads (every `${<NAME>:-unknown}` line in that arm), not a
+# hand-copied literal - the same source-driven shape the
+# mode-registry derivation gate (#1691, PR #1692) uses for the
+# dispatch's arm set, closing the mirror gap where a hand-copied list
+# let the mode GAIN a leg with no failing check (the fold_liveness
+# instance, PR #1690's script half landing while item 13 named ten
+# legs and this loop pinned ten). A dropped name means a future wiring
+# PR learns the binding set from a paragraph that lost one; an added
+# name without its doc sentence means a responder greps a record whose
+# shape the runbook does not explain.
+CANARY_ARM_START="$(grep -n '^  canary-summary)' "$PATROL_SCRIPT" | cut -d: -f1 || true)"
+if [ -z "$CANARY_ARM_START" ]; then
+  # The mode arm itself was not found: a renamed or removed mode is
+  # case 3's territory, but reaching here with an empty start would
+  # otherwise die inside the sed range below under set -e with an
+  # unnamed error - name it instead, and count it as a shrunken set
+  # so the minimum guard's failure shape is the one a reader sees.
+  CANARY_ARM_START=0
+  CANARY_ARM_END=0
+else
+  CANARY_ARM_END="$(awk -v s="$CANARY_ARM_START" 'NR > s && /^  [a-z][a-z-]*\)/{print NR; exit}' "$PATROL_SCRIPT")"
+fi
+if [ -z "$CANARY_ARM_END" ]; then CANARY_ARM_END="$(wc -l < "$PATROL_SCRIPT")"; fi
+CANARY_ARM=""
+if [ "$CANARY_ARM_START" -gt 0 ] && [ "$CANARY_ARM_END" -ge "$CANARY_ARM_START" ]; then
+  CANARY_ARM="$(sed -n "${CANARY_ARM_START},${CANARY_ARM_END}p" "$PATROL_SCRIPT")"
+fi
+MODE_LEGS="$(printf '%s' "$CANARY_ARM" | sed -n 's/.*\${\([A-Z_]*\):-unknown}.*/\1/p' | sort -u)"
+MODE_LEG_COUNT="$(printf '%s' "$MODE_LEGS" | grep -c . || true)"
+if [ "$MODE_LEG_COUNT" -lt 8 ]; then
+  # The derivation itself is guarded: a regex change in the mode's
+  # env reads (or an arm-boundary edit) that leaves fewer than the
+  # known-minimum legs read is a broken derivation, not a smaller
+  # mode - fail rather than pinning a shrunken set.
+  fail "the canary-summary arm's env reads fell below the known minimum (${MODE_LEG_COUNT} < 8)" \
+    "the leg derivation reads \${NAME:-unknown} lines between the canary-summary arm and the next arm; if the mode's read shape changed, update the derivation in the same PR, never the minimum"
+else
+  pass "the canary-summary arm's env-read set derived (${MODE_LEG_COUNT} legs)"
+fi
+for leg in $MODE_LEGS; do
   if grep -qF "$leg" <<< "$ITEM13_JOINED"; then
     pass "item 13 names the $leg binding"
   else
     fail "item 13 lost the $leg binding" \
       "the mode validates and reads this leg; the by-hand command and the workflow-half spec in item 13 must keep naming it so a wiring PR binds every window"
+  fi
+done
+
+# Case 5a (inverse): every leg the by-hand command binds is one the
+# mode still reads. A mode edit that drops an env read while item 13
+# keeps teaching the binding is the dead hand-off shape (the tap #978
+# lesson: a bound env the mode never read) - a responder copies the
+# command, sets the env, and the record silently carries the leg's
+# unknown default as if the window were measured. The by-hand
+# command's block is sliced from item 13's fenced bash block; its
+# bindings are every NAME= token (REPOSITORY excluded: it is the
+# API-target env every mode reads, not a record leg).
+ITEM13_COMMAND="$(printf '%s' "$ITEM13" | sed -n '/^ *```bash/,/^ *```$/p' | grep -v '```')"
+COMMAND_BINDINGS="$(printf '%s' "$ITEM13_COMMAND" | grep -oE '[A-Z_]+=' | tr -d '=' | sort -u | grep -v '^REPOSITORY$' || true)"
+for binding in $COMMAND_BINDINGS; do
+  if grep -qxF "$binding" <<< "$MODE_LEGS"; then
+    pass "the by-hand command's $binding binding is a leg the mode reads"
+  else
+    fail "the by-hand command binds $binding but the mode reads no such leg" \
+      "the mode's env-read set (derived from the canary-summary arm) no longer carries this leg; drop it from the command and the binding-set walk in the same PR that removes the read, or restore the read - a bound env the mode ignores reads as its unknown default on every record (the tap #978 dead hand-off)"
   fi
 done
 
