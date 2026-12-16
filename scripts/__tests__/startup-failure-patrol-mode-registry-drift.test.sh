@@ -122,7 +122,7 @@ fi
 # Case 1 and 2: the arm set and the error string agree, both directions.
 missing_in_string=""
 while IFS= read -r arm; do
-  if ! printf '%s\n' "$error_names" | grep -qx "$arm"; then
+  if ! grep -qx "$arm" <<< "$error_names"; then
     missing_in_string="$missing_in_string $arm"
   fi
 done <<< "$derived_arms"
@@ -135,7 +135,7 @@ fi
 
 stale_in_string=""
 while IFS= read -r name; do
-  if ! printf '%s\n' "$derived_arms" | grep -qx "$name"; then
+  if ! grep -qx "$name" <<< "$derived_arms"; then
     stale_in_string="$stale_in_string $name"
   fi
 done <<< "$error_names"
