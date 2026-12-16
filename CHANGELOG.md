@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Added
+- Added a new-file-only gofmt ratchet to the build job (kubestellar-mcp#1667, port of the accepted kubestellar/console#25922 ruling landed there as PR #25925): `scripts/check-go-format-ratchet.sh` fails a PR whose own diff changes a `*.go` file under `pkg/`, `cmd/` or `internal/` that `gofmt -l` would rewrite, emitting an `::error file=...` annotation naming the `gofmt -w` command; the 12-file pre-existing backlog on `main` stays invisible (ratchet-only-tightens, the same rule the coverage and lint ratchets carry), so the gate stops the drift's growth without a whole-tree reformat. The step no-ops on push runs (`main` has no PR base to diff against) and exits 2 on a missing base sha so a shallow checkout can never read as a clean window. New `scripts/__tests__/check-go-format-ratchet.test.sh` (8 checks, auto-discovered by `run_shell_tests.sh`) pins the gate's contract with a stub gofmt: usage error, unknown base sha, clean window, formatted file passes, unformatted files under each of the three roots fail with the annotation, out-of-scope files are skipped, and deleted files are skipped.
+
 ## [v0.9.28] - 2026-12-20
 
 ### Fixed
