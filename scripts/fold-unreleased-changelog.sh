@@ -34,7 +34,14 @@
 #      set this file uses: Added / Changed / Fixed / Security), each
 #      bullet appended after the block's last bullet. A category that
 #      exists under [Unreleased] but not in the staged section is
-#      created there after the section's last existing category.
+#      created there after the section's last existing category, and a
+#      created block always closes the section: when the section's
+#      last existing category also receives bullets at that same tail
+#      line, its bullets append to their own block first and the
+#      created heading follows them (never the reverse - the created
+#      heading would otherwise take the appended bullets with it).
+#      Every entry bullet is single-line: a wrapped bullet (its
+#      continuation lines are not "- " bullets) is refused, exit 2.
 #   3. Leave [Unreleased] holding its subheadings but no bullets (the
 #      shape every prior hand promotion left), so the pre-flight
 #      gate's class-1 check (bullets under [Unreleased]) reads zero.
@@ -52,7 +59,10 @@
 # state, not an error), 1 a fold was pending under --check, 2 usage
 # error or a malformed changelog shape the fold refuses to touch (a
 # missing [Unreleased] heading, an unparsable version heading, a
-# bullet with no category, a staged section with no category blocks).
+# bullet with no category, a non-blank line under [Unreleased] that is
+# neither a heading nor a "- " bullet - the wrapped-bullet shape whose
+# continuation line would strand - a staged section with no category
+# blocks).
 # Malformed input must never fold silently.
 #
 # Usage:
@@ -114,7 +124,15 @@ done
 # A bullet belongs to the nearest preceding "### " heading inside the
 # block. A bullet with no category is refused: the fold must not guess
 # a destination for it (the same never-fold-silently rule the usage
-# errors carry).
+# errors carry). A non-blank line that is neither a "### " heading nor
+# a "- " bullet is refused for the same reason: the concrete shape is
+# a wrapped bullet's continuation line, and both the collection here
+# and the emit walk's drop arm match "- " lines only, so folding would
+# move the bullet and strand its continuation under [Unreleased],
+# where the pre-flight gate's class-1 check (it counts "- " lines)
+# cannot see it - the fold would report clean while release-note
+# content stayed behind. Every bullet in this repository's changelog
+# is single-line; a wrapped one is refused rather than guessed at.
 declare -A BULLETS_BY_CATEGORY
 declare -A CATEGORY_SEEN
 CATEGORY_ORDER=()
@@ -141,6 +159,14 @@ for ((i = UNRELEASED_IDX + 1; i < BLOCK_END; i++)); do
         exit 2
       fi
       BULLETS_BY_CATEGORY["$current_category"]+="${line}"$'\n'
+      ;;
+    *)
+      # Blank lines structure the block and stay; any other line is a
+      # shape the fold's "- "-only model cannot move faithfully.
+      if [ -n "$line" ]; then
+        echo "fold-unreleased-changelog.sh: a line under [Unreleased] that is neither a '### <Category>' heading nor a '- ' bullet (line $((i + 1))): '${line:0:60}...'; a wrapped bullet would leave this line stranded under [Unreleased] where the pre-flight gate cannot see it; refusing to fold" >&2
+        exit 2
+      fi
       ;;
   esac
 done
@@ -282,9 +308,42 @@ done
 # The emit walk: one pass over the original lines, dropping the
 # [Unreleased] bullets, and emitting each staged-section category's
 # folded bullets at its insertion point. A created category emits a
-# blank line and its heading before its bullets.
+# blank line and its heading before its bullets. Insertions at the
+# same index are ordered existing-category first, created-category
+# last: a created category resolves to the section's tail line (the
+# last content line of the section's last category), which is exactly
+# where a section-present category whose last bullet sits on that line
+# also inserts - emitting the created heading first (CATEGORY_ORDER
+# order, [Unreleased]'s own category sequence) would strand that
+# category's folded bullets under the created heading. Existing blocks
+# append in place first; a created block always closes the section.
 NEW_CONTENT=""
 emit() { NEW_CONTENT+="$1"$'\n'; }
+
+# emit_insertions_at <line-index> <created-last:0|1>
+# Emits every category's insertion anchored at the given line index.
+# With created-last=0 only the categories the section already carries
+# fire; with 1 only the created ones do.
+emit_insertions_at() {
+  local idx="$1" created_last="$2" c
+  for c in "${CATEGORY_ORDER[@]:-}"; do
+    [ -n "${c:-}" ] || continue
+    [ -n "${BULLETS_BY_CATEGORY[$c]:-}" ] || continue
+    [ "${INSERT_AT[$c]:-}" = "$idx" ] || continue
+    if [ "$created_last" = 1 ]; then
+      [ -n "${INSERT_IS_HEADING_ADJACENT[$c]:-}" ] || continue
+    else
+      [ -n "${INSERT_IS_HEADING_ADJACENT[$c]:-}" ] && continue
+    fi
+    if [ -n "${INSERT_IS_HEADING_ADJACENT[$c]:-}" ]; then
+      emit ""
+      emit "### ${c}"
+    fi
+    while IFS= read -r bullet; do
+      [ -n "$bullet" ] && emit "$bullet"
+    done <<< "${BULLETS_BY_CATEGORY[$c]}"
+  done
+}
 
 for ((i = 0; i < ${#lines[@]}; i++)); do
   line="${lines[$i]}"
@@ -300,20 +359,11 @@ for ((i = 0; i < ${#lines[@]}; i++)); do
   emit "$line"
 
   # After emitting the line a category's bullets insert at, emit the
-  # category's bullets (and, for a created category, its heading).
-  for c in "${CATEGORY_ORDER[@]:-}"; do
-    [ -n "${c:-}" ] || continue
-    [ -n "${BULLETS_BY_CATEGORY[$c]:-}" ] || continue
-    if [ "${INSERT_AT[$c]:-}" = "$i" ]; then
-      if [ -n "${INSERT_IS_HEADING_ADJACENT[$c]:-}" ]; then
-        emit ""
-        emit "### ${c}"
-      fi
-      while IFS= read -r bullet; do
-        [ -n "$bullet" ] && emit "$bullet"
-      done <<< "${BULLETS_BY_CATEGORY[$c]}"
-    fi
-  done
+  # category's bullets: the section's own categories first, then any
+  # created category (a created block closes the section, so it can
+  # never take another category's bullets with it).
+  emit_insertions_at "$i" 0
+  emit_insertions_at "$i" 1
 done
 
 FOLDED=0

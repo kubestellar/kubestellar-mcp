@@ -74,7 +74,9 @@ clean window writes nothing and reads `status":"clean"` in its
 `UNRELEASED_FOLD_SUMMARY` record). Run it with `--dry-run` first to
 preview the fold, then plainly to write it; commit the result as the
 promotion PR. It refuses malformed input rather than guessing (a bullet
-with no category, an unparsable version heading, a staged section with
+with no category, a wrapped bullet - a continuation line under
+`[Unreleased]` the fold's `- `-line model cannot move without
+stranding it, an unparsable version heading, a staged section with
 no category blocks - each exits 2 naming the line), and when no staged
 section exists (every version's tag is pushed) it is a no-op: the
 entries stay under `[Unreleased]` for the next promotion to create,

@@ -63,6 +63,22 @@
 #  17. the $GITHUB_STEP_SUMMARY table is appended when the variable
 #      is set and not touched when it is unset (the same shape the
 #      patrol-summary mode carries).
+#  19. the created-category collision: a category the section lacks
+#      resolves its insertion to the section's tail line, which is
+#      also where the section's LAST category inserts after its last
+#      bullet - the section-present category's folded bullets must
+#      land under their own heading, with the created block emitted
+#      after them (never first, which would strand the existing
+#      category's bullets under the created heading: found in review,
+#      multiset and gate checks both stay green on the misfiled
+#      shape, so only placement assertions catch it).
+#  20. a wrapped bullet (a continuation line under [Unreleased] that
+#      is neither a heading nor a "- " line) refuses to fold, exit 2,
+#      file untouched: both the collection and the emit walk's drop
+#      arm match "- " lines only, so folding would move the bullet
+#      and strand its continuation under [Unreleased] where the
+#      pre-flight gate's class-1 check (it counts "- " lines) cannot
+#      see it.
 #
 # Uses a synthetic repository (git init + tags) so no Go toolchain and
 # no network are required, and the outer repository's own changelog
@@ -481,6 +497,76 @@ if [ ! -e "$SUMMARY_FILE2" ]; then
   pass "case 17b: no GITHUB_STEP_SUMMARY file is touched when the variable is unset"
 else
   fail "case 17b: stray summary file" "a summary file appeared without the variable set"
+fi
+
+# --- case 19: the created-category tail collision --------------------------------
+# [Unreleased] carries Added then Fixed (CATEGORY_ORDER order); the
+# staged section carries only Fixed, whose last bullet sits on the
+# section's tail line - the exact line the created Added block also
+# inserts at. The pre-fix walk fired the created ### Added heading
+# first (CATEGORY_ORDER order), and the Fixed bullet landed under it.
+make_repo "$work_dir/collide" '## [Unreleased]
+
+### Added
+- Unreleased added bullet.
+
+### Fixed
+- Unreleased fixed bullet.
+
+## [v0.9.28] - 2026-12-20
+
+### Fixed
+- Old fixed bullet.
+
+## [v0.9.27] - 2026-12-13
+
+### Added
+- Released entry.'
+run_fold "$work_dir/collide"
+COLLIDE_SECTION="$(awk '/^## \[v0.9.28\]/{f=1;next} /^## \[v0.9.27\]/{f=0} f' "$work_dir/collide/CHANGELOG.md")"
+COLLIDE_FIXED_BLOCK="$(awk '/^### Fixed/{f=1;next} /^### /{f=0} f' <<< "$COLLIDE_SECTION")"
+COLLIDE_ADDED_BLOCK="$(awk '/^### Added/{f=1;next} /^### /{f=0} f' <<< "$COLLIDE_SECTION")"
+# The existing category's bullets land under their own heading, and
+# the created block follows them (never precedes).
+if [ "$RC" -eq 0 ] \
+  && grep -qF 'Old fixed bullet.' <<< "$COLLIDE_FIXED_BLOCK" \
+  && grep -qF 'Unreleased fixed bullet.' <<< "$COLLIDE_FIXED_BLOCK" \
+  && [ "$(grep -c '^- ' <<< "$COLLIDE_FIXED_BLOCK")" -eq 2 ] \
+  && grep -qF 'Unreleased added bullet.' <<< "$COLLIDE_ADDED_BLOCK" \
+  && [ "$(grep -c '^- ' <<< "$COLLIDE_ADDED_BLOCK")" -eq 1 ]; then
+  pass "case 19: a created category emitted at the tail never takes the tail category's folded bullets with it"
+else
+  fail "case 19: created-category tail collision" "exit $RC, section: $COLLIDE_SECTION"
+fi
+# The created block closes the section (heading order: Fixed then Added).
+if grep -q '^### Fixed$' <<< "$COLLIDE_SECTION" && grep -q '^### Added$' <<< "$COLLIDE_SECTION" \
+  && [ "$(grep -n '^### ' <<< "$COLLIDE_SECTION" | head -1 | cut -d: -f1)" -lt "$(grep -n '^### Added$' <<< "$COLLIDE_SECTION" | cut -d: -f1)" ]; then
+  pass "case 19b: the created block is emitted after the section's existing categories"
+else
+  fail "case 19b: created block placement" "section: $COLLIDE_SECTION"
+fi
+
+# --- case 20: a wrapped bullet refuses -------------------------------------------
+# The continuation line is neither a "### " heading nor a "- " bullet;
+# both the collection and the emit walk's drop arm match "- " lines
+# only, so a fold would strand it under [Unreleased] where the
+# pre-flight gate's class-1 check cannot see it. Refuse instead.
+make_repo "$work_dir/wrapped" '## [Unreleased]
+
+### Fixed
+- A bullet whose text wraps
+  onto a second line.
+
+## [v0.9.28] - 2026-12-20
+
+### Fixed
+- Old fixed bullet.'
+run_fold "$work_dir/wrapped"
+if [ "$RC" -eq 2 ] && grep -q "neither a '### <Category>' heading nor a '- ' bullet" <<< "$OUT" \
+  && git -C "$work_dir/wrapped" diff --quiet; then
+  pass "case 20: a wrapped bullet under [Unreleased] refuses to fold (exit 2, nothing written)"
+else
+  fail "case 20: wrapped bullet" "exit $RC, output: $OUT, dirty: $(git -C "$work_dir/wrapped" status --short)"
 fi
 
 echo ""
