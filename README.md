@@ -408,19 +408,21 @@ App-centric multi-cluster deployment and operations.
 
 ### Slash Commands
 
-| Command | Description |
-|---------|-------------|
-| [`/app-status`](commands/app-status.md) | Show status of an app across all clusters |
-| [`/app-logs`](commands/app-logs.md) | Get aggregated logs from an app |
-| [`/deploy`](commands/deploy.md) | Deploy or update an app |
-| [`/gitops-sync`](commands/gitops-sync.md) | Sync clusters from git |
-| [`/gitops-drift`](commands/gitops-drift.md) | Check for drift from git |
-| [`/delete`](commands/delete.md) | Delete a resource across clusters |
-| [`/helm-install`](commands/helm-install.md) | Install or upgrade a Helm chart across clusters |
-| [`/helm-rollback`](commands/helm-rollback.md) | Rollback a Helm release to a previous revision |
-| [`/helm-uninstall`](commands/helm-uninstall.md) | Uninstall a Helm release from clusters |
-| [`/kustomize`](commands/kustomize.md) | Build and apply a kustomize overlay across clusters |
-| [`/label`](commands/label.md) | Add or remove labels on a resource across clusters |
+| Command | Description | Type |
+|---------|-------------|------|
+| [`/app-status`](commands/app-status.md) | Show status of an app across all clusters | Plugin skill |
+| [`/app-logs`](commands/app-logs.md) | Get aggregated logs from an app | Plugin skill |
+| [`/deploy`](commands/deploy.md) | Deploy or update an app | Plugin skill |
+| [`/gitops-sync`](commands/gitops-sync.md) | Sync clusters from git | Plugin skill |
+| [`/gitops-drift`](commands/gitops-drift.md) | Check for drift from git | Plugin skill |
+| [`/delete`](commands/delete.md) | Delete a resource across clusters | Natural language only |
+| [`/helm-install`](commands/helm-install.md) | Install or upgrade a Helm chart across clusters | Natural language only |
+| [`/helm-rollback`](commands/helm-rollback.md) | Rollback a Helm release to a previous revision | Natural language only |
+| [`/helm-uninstall`](commands/helm-uninstall.md) | Uninstall a Helm release from clusters | Natural language only |
+| [`/kustomize`](commands/kustomize.md) | Build and apply a kustomize overlay across clusters | Natural language only |
+| [`/label`](commands/label.md) | Add or remove labels on a resource across clusters | Natural language only |
+
+Commands marked **Plugin skill** arrive as `/commands` when you install the `kubestellar-deploy` plugin in Claude Code. Commands marked **Natural language only** are not plugin skills; invoke them by asking in natural language (e.g., "install the nginx chart on the gpu cluster") — the underlying MCP tools are fully available to any MCP-compatible client.
 
 Each command has a full reference in [`commands/`](commands/README.md) (usage, examples, and the MCP tools it calls); start from [`commands/TEMPLATE.md`](commands/TEMPLATE.md) when adding a new one.
 

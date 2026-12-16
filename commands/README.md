@@ -1,6 +1,12 @@
 # Commands
 
-Reference docs for every slash command kubestellar-mcp ships: how to ask for it in natural language, examples, step-by-step behavior, and the MCP tools it calls. In Claude Code these commands arrive with the plugin install (see the [README](../README.md#claude-code-plugins)); the same MCP tools are available to any MCP-compatible client.
+Reference docs for every slash command kubestellar-mcp documents: how to ask for it in natural language, examples, step-by-step behavior, and the MCP tools it calls.
+
+**What ships as plugin skills:** The `kubestellar-ops` plugin ships 9 skills (all ops commands below). The `kubestellar-deploy` plugin ships 5 skills: `/app-status`, `/app-logs`, `/deploy`, `/gitops-sync`, `/gitops-drift`. These 14 commands arrive as `/commands` when you install the plugins in Claude Code.
+
+**Natural-language-only:** The remaining 6 deploy commands — `/delete`, `/helm-install`, `/helm-rollback`, `/helm-uninstall`, `/kustomize`, `/label` — are not plugin skills. They are documented natural-language patterns for MCP tools (`delete_resource`, `helm_install`, `helm_rollback`, `helm_uninstall`, `kustomize_apply`/`kustomize_build`/`kustomize_delete`, `add_labels`/`remove_labels`) that are fully available to any MCP-compatible client (including Claude Code via the plugin's MCP server). In Claude Code, invoke them by asking in natural language (e.g., "install the nginx chart on the gpu cluster") rather than typing a `/command`.
+
+The same MCP tools are available to any MCP-compatible client.
 
 > Contributors: start from [TEMPLATE.md](./TEMPLATE.md) when adding a new command reference doc so the structure stays consistent across this directory.
 
