@@ -1,0 +1,117 @@
+name: Changelog Unreleased Fold
+
+# Daily fold of CHANGELOG.md's [Unreleased] entry bullets into the
+# staged release section (the standing mechanism for the re-arming
+# treadmill #1632/#1647/#1665/#1675 recorded: between a promotion and
+# its tag, every merged PR with an operator-visible change re-arms the
+# release pre-flight gate with nothing standing between armings to
+# empty the block - four re-promotions in two days before this workflow
+# landed). The fold this workflow performs is the same act those
+# one-shot re-promotion PRs performed (a6305ea is a working reference),
+# reduced to its mechanical rule and made idempotent and scheduled.
+#
+# Contract (pinned by scripts/__tests__/fold-unreleased-changelog.test.sh):
+#   - moves every [Unreleased] bullet into the staged section's
+#     matching "### <Category>" block, appending after the block's last
+#     bullet; a category the section lacks is created after its last
+#     existing category;
+#   - leaves [Unreleased] holding its subheadings but no bullets;
+#   - idempotent: a clean window exits 0, writes nothing;
+#   - never creates the version section itself - the original promotion
+#     of a version heading into existence stays a deliberate pre-tag act;
+#   - with no staged section (every version's tag exists), bullets stay
+#     under [Unreleased] for the next promotion.
+#
+# The cron is offset from the 05:00/08:00 release cluster so the fold
+# lands well before any tag window and never contends the same minute.
+#
+# Publishing path (kubestellar/console#25882): main requires the
+# build-gate check on every direct push, so the fold can never publish
+# by pushing main (GH006). It publishes through a PR instead: push a
+# dated fold branch, open (or reuse) the fold PR, and let the required
+# checks run before Tide (or a maintainer) merges.
+
+on:
+  schedule:
+    - cron: '43 6 * * *' # Daily 06:43 UTC (offset from release 05:00/08:00)
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run (fold preview, no commit)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write   # push the fold branch holding CHANGELOG.md
+  pull-requests: write # open the fold PR
+
+concurrency:
+  group: changelog-unreleased-fold
+  cancel-in-progress: false
+
+jobs:
+  fold:
+    if: github.repository == 'kubestellar/kubestellar-mcp'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # fold script probes local tags for staged-section resolution
+
+      - name: Fold [Unreleased] bullets into staged section
+        id: fold
+        run: |
+          bash scripts/fold-unreleased-changelog.sh ${{ inputs.dry_run && '--dry-run' || '' }}
+
+      # kubestellar/console#25882: main requires build-gate on every
+      # direct push, so the fold can never publish by pushing main
+      # (GH006). It publishes through a PR instead: push a dated fold
+      # branch, open the PR, let the required checks run on it, and
+      # Tide (or a maintainer) merges. The fold script skips exact
+      # duplicate bullets, so stacking folds on one PR is safe.
+      - name: Mint KubeStellar MCP App token
+        id: app-token
+        continue-on-error: true # fall back to GITHUB_TOKEN if the App is not installed
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.KUBESTELLAR_MCP_APP_ID }}
+          private-key: ${{ secrets.KUBESTELLAR_MCP_APP_PRIVATE_KEY }}
+
+      - name: Open fold PR
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug || 'github-actions' }}
+        run: |
+          BOT_LOGIN="${APP_SLUG}[bot]"
+          BOT_ID=$(gh api "/users/${BOT_LOGIN}" --jq .id)
+          echo "Authoring as ${BOT_LOGIN} (id ${BOT_ID})"
+          git config user.name "$BOT_LOGIN"
+          git config user.email "${BOT_ID}+${BOT_LOGIN}@users.noreply.github.com"
+          git add CHANGELOG.md
+          if git diff --cached --quiet; then
+            echo "No bullets to fold: nothing to commit"
+            exit 0
+          fi
+          BRANCH="changelog/fold-$(date -u +%Y%m%d-%H%M%S)"
+          git checkout -b "$BRANCH"
+          git commit -s -m "docs(changelog): fold [Unreleased] bullets into staged section (scheduled)"
+          git push origin "$BRANCH"
+          # A fold PR still open from a previous day (waiting on review or
+          # Tide) must not make this run fail with "a pull request for this
+          # branch already exists": reuse it by pushing today's fold onto
+          # its branch instead of opening a second PR. The fold script skips
+          # exact duplicate bullets, so stacking folds on one PR is safe.
+          EXISTING=$(gh pr list --state open --limit 100 --json number,headRefName --jq '[.[] | select(.headRefName | startswith("changelog/fold-"))] | sort_by(.number) | .[0].headRefName // empty')
+          if [ -n "${EXISTING}" ]; then
+            echo "Reusing open fold PR branch ${EXISTING}"
+            git push origin "HEAD:${EXISTING}" --force
+          else
+            gh pr create \
+              --title "docs(changelog): fold [Unreleased] bullets into staged section (scheduled)" \
+              --body "Daily scheduled fold of [Unreleased] bullets into the staged release section from the Changelog Unreleased Fold workflow (kubestellar-mcp#1676's workflow half). The fold is deterministic and idempotent; the promotion to a version heading stays a deliberate pre-tag act." \
+              --base main
+          fi

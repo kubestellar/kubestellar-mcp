@@ -260,6 +260,47 @@ jobs:
           fi
           exit 1
 
+      - name: Check changelog-unreleased-fold ran in last 24h
+        id: fold-liveness
+        # id: the summary step's FOLD_LIVENESS leg reads this step's
+        # outcome (steps.fold-liveness.outcome), the #1572 record
+        # shape. The liveness leg for the changelog-unreleased-fold
+        # workflow (the never-runs class's fourth wiring): the fold
+        # workflow has no notify job, so it cannot join the
+        # staleness set's notify-health loop; a fold run that fails
+        # reds its own job, but one that never runs again (GitHub's
+        # 60-day scheduled-workflow inactivity auto-disable, a
+        # dropped `schedule:` block, a manual disable in the Actions
+        # UI) produces zero signal and re-arms the #1675 treadmill
+        # with no standing fold to empty the block.
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          LIVENESS_WORKFLOW: changelog-unreleased-fold.yml
+        run: |
+          set -euo pipefail
+          COUNT=$(scripts/startup_failure_patrol.sh patrol-liveness-count)
+          COUNT=${COUNT#run_count=}
+          echo "changelog-unreleased-fold runs in the last 24h: $COUNT"
+          if [ "$COUNT" -gt 0 ]; then
+            exit 0
+          fi
+          TITLE="Workflow failure: changelog-unreleased-fold stopped running"
+          export SEARCH_TITLE="$TITLE"
+          EXISTING="$(bash scripts/startup_failure_patrol.sh select-tracker)"
+          BODY="No run of \`changelog-unreleased-fold.yml\` in the last 24h, so the daily [Unreleased] fold (#1676's workflow half) has no runner: between a promotion and its tag every merged PR with an operator-visible change re-arms the release pre-flight gate with nothing standing between armings to empty the block (the #1632/#1647/#1665/#1675 treadmill). It may be disabled (GitHub's 60-day scheduled-workflow inactivity auto-disable, a dropped or renamed \`schedule:\` block, or a manual disable in the Actions UI); a fold run that merely fails reds its own job, but one that never runs produces zero signal, which is exactly what this canary leg exists to catch. Check https://github.com/$REPOSITORY/actions/workflows/changelog-unreleased-fold.yml and see runbooks/mcp-server-operations/ci-incidents-and-escalation.md (Detecting a Failed Scheduled Workflow). By-hand backstop: LIVENESS_WORKFLOW=changelog-unreleased-fold.yml REPOSITORY=$REPOSITORY scripts/startup_failure_patrol.sh patrol-liveness-count. Canary run: https://github.com/$REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --repo "$REPOSITORY" --body "$BODY"
+          else
+            gh label create "workflow-failure" --repo "$REPOSITORY" \
+              --description "Automated: a workflow-failure class the alert gates cannot see" \
+              --color "d93f0b" 2>/dev/null || true
+            gh issue create --repo "$REPOSITORY" --title "$TITLE" \
+              --label "workflow-failure,kind/bug,lifecycle/frozen" --body "$BODY"
+          fi
+          exit 1
+
       - name: Check for stuck queued runs
         id: stuck
         # id + outputs: the summary step's stuck legs read this step's
@@ -692,6 +733,7 @@ jobs:
           # || 'unknown' fallback keeps the absent-measurement
           # default when the step never ran.
           LABEL_LIVENESS: ${{ steps.label-liveness.outcome || 'unknown' }}
+          FOLD_LIVENESS: ${{ steps.fold-liveness.outcome || 'unknown' }}
           STUCK_STATUS: ${{ steps.stuck.outputs.status || 'unknown' }}
           STUCK_RUN_COUNT: ${{ steps.stuck.outputs.count || 'unknown' }}
           # The stuck arm's action leg (#1595): what the arm DID about
@@ -703,5 +745,5 @@ jobs:
           STUCK_ACTION: ${{ steps.stuck.outputs.stuck_action || 'unknown' }}
           NOTIFY_STATUS: ${{ steps.notify.outputs.status || 'unknown' }}
           NOTIFY_RUN_COUNT: ${{ steps.notify.outputs.count || 'unknown' }}
-          CANARY_ACTION: ${{ (steps.patrol-liveness.outcome == 'failure' || steps.audit-liveness.outcome == 'failure' || steps.label-liveness.outcome == 'failure' || steps.stuck.outcome == 'failure' || steps.notify.outcome == 'failure') && 'issue' || 'none' }}
+          CANARY_ACTION: ${{ (steps.patrol-liveness.outcome == 'failure' || steps.audit-liveness.outcome == 'failure' || steps.label-liveness.outcome == 'failure' || steps.fold-liveness.outcome == 'failure' || steps.stuck.outcome == 'failure' || steps.notify.outcome == 'failure') && 'issue' || 'none' }}
         run: scripts/startup_failure_patrol.sh canary-summary
