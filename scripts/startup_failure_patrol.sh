@@ -1061,6 +1061,7 @@ EOF2
     canary_patrol_liveness="${PATROL_LIVENESS:-unknown}"
     canary_audit_liveness="${AUDIT_LIVENESS:-unknown}"
     canary_label_liveness="${LABEL_LIVENESS:-unknown}"
+    canary_fold_liveness="${FOLD_LIVENESS:-unknown}"
     canary_stuck_status="${STUCK_STATUS:-unknown}"
     canary_stuck_run_count="${STUCK_RUN_COUNT:-unknown}"
     canary_notify_status="${NOTIFY_STATUS:-unknown}"
@@ -1107,6 +1108,20 @@ EOF2
       unknown|success|failure|cancelled|skipped) ;;
       *)
         echo "startup_failure_patrol.sh: canary-summary: LABEL_LIVENESS must be one of unknown|success|failure|cancelled|skipped (got '${canary_label_liveness}')" >&2
+        exit 1
+        ;;
+    esac
+    # The fold-liveness leg (#1676's workflow half record): the same
+    # shape as the label-liveness leg above - its step has no status
+    # output to derive query_error from, and its zero-run alarm is
+    # the only failure path after a successful query, so the step
+    # outcome alone separates the measured window from the detected
+    # one. The vocabulary is the GitHub Actions step-outcome set plus
+    # the unknown default, the same set the label leg carries.
+    case "$canary_fold_liveness" in
+      unknown|success|failure|cancelled|skipped) ;;
+      *)
+        echo "startup_failure_patrol.sh: canary-summary: FOLD_LIVENESS must be one of unknown|success|failure|cancelled|skipped (got '${canary_fold_liveness}')" >&2
         exit 1
         ;;
     esac
@@ -1234,15 +1249,15 @@ EOF2
     # after notify_run_count, before the run-wide action - the same
     # additive-not-rename shape every prior record extension took, so
     # an existing grep over the record's earlier keys cannot break.
-    printf 'CANARY_SUMMARY: {"patrol_liveness":"%s","audit_liveness":"%s","label_liveness":"%s","stuck_status":"%s","stuck_run_count":"%s","notify_status":"%s","notify_run_count":"%s","stuck_action":"%s","unvalidated_action":"%s","action":"%s"}\n' \
-      "$canary_patrol_liveness" "$canary_audit_liveness" "$canary_label_liveness" "$canary_stuck_status" "$canary_stuck_run_count" \
+    printf 'CANARY_SUMMARY: {"patrol_liveness":"%s","audit_liveness":"%s","label_liveness":"%s","fold_liveness":"%s","stuck_status":"%s","stuck_run_count":"%s","notify_status":"%s","notify_run_count":"%s","stuck_action":"%s","unvalidated_action":"%s","action":"%s"}\n' \
+      "$canary_patrol_liveness" "$canary_audit_liveness" "$canary_label_liveness" "$canary_fold_liveness" "$canary_stuck_status" "$canary_stuck_run_count" \
       "$canary_notify_status" "$canary_notify_run_count" "$canary_stuck_action" "$canary_unvalidated_action" "${CANARY_ACTION:-unknown}"
     if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
       printf '### Canary summary\n\n' >> "$GITHUB_STEP_SUMMARY"
-      printf '| patrol_liveness | audit_liveness | label_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | stuck_action | unvalidated_action | action |\n' >> "$GITHUB_STEP_SUMMARY"
+      printf '| patrol_liveness | audit_liveness | label_liveness | fold_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | stuck_action | unvalidated_action | action |\n' >> "$GITHUB_STEP_SUMMARY"
       printf '|-----------------|----------------|----------------|--------------|-----------------|---------------|------------------|--------------|--------------------|--------|\n' >> "$GITHUB_STEP_SUMMARY"
-      printf '| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n' \
-        "$canary_patrol_liveness" "$canary_audit_liveness" "$canary_label_liveness" "$canary_stuck_status" "$canary_stuck_run_count" \
+      printf '| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n' \
+        "$canary_patrol_liveness" "$canary_audit_liveness" "$canary_label_liveness" "$canary_fold_liveness" "$canary_stuck_status" "$canary_stuck_run_count" \
         "$canary_notify_status" "$canary_notify_run_count" "$canary_stuck_action" "$canary_unvalidated_action" "${CANARY_ACTION:-unknown}" \
         >> "$GITHUB_STEP_SUMMARY"
     fi
