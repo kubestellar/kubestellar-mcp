@@ -82,7 +82,9 @@ handler ran.
    - **`parse_error`** - usually a misbehaving or hand-rolled client, or
      something other than an MCP client writing to the server's stdin
      (e.g. a health check, a human, or a load balancer probe). The
-     structured `mcp request parse error` log line (verbosity 2, see
+     structured `mcp request parse error` log line (verbosity 2, so pass
+     `--v=2` to the binary - both `kubestellar-ops` and
+     `kubestellar-deploy` register klog's flags; see
      [Diagnosing Silent Failures](container-health-metrics-and-telemetry.md#diagnosing-silent-failures)) records
      the `encoding/json` error message, which never embeds the raw line,
      so it is safe to log and read.
