@@ -23,6 +23,18 @@
 #      commit-subject notes instead of the curated record - the exact
 #      gap that produced v0.9.27's release notes (a commit list, while
 #      the curated 59-bullet record sat under [Unreleased], invisible).
+#   3. MALFORMED VERSION HEADING - the "## [vX.Y.Z]" heading line for
+#      the tag being cut does not read "## [vX.Y.Z] - YYYY-MM-DD" with
+#      exactly one date. Observed on main before v0.9.28's tag: commit
+#      f869365 (PR #1674) rewrote the heading to "## [v0.9.28] -
+#      2026-12-20 - 2026-12-20" while appending its [Unreleased] bullet,
+#      and neither class could see it - class 2 greps the bracketed
+#      version as a substring (a match inside a doubled heading passes)
+#      and class 1 counts bullets, not heading shape - so the malformed
+#      heading would have shipped silently into the version line
+#      consumers read. Historical sections are out of scope, the same
+#      scoping class 2 uses: this gate protects the release about to be
+#      cut, not the archive.
 #
 # Usage (the release workflow runs this between the version calculation
 # and the tag push; see the "Changelog pre-flight" step in
@@ -30,7 +42,7 @@
 #
 #   TAG=v0.9.28 bash scripts/check-release-changelog.sh
 #
-# Exit codes: 0 release-ready, 1 changelog drift of either class,
+# Exit codes: 0 release-ready, 1 changelog drift of any class,
 # 2 usage error (TAG missing or malformed).
 #
 # Requirements: bash 4+, grep, awk. Offline and deterministic: no git
@@ -90,6 +102,54 @@ else
 fi
 
 # ============================================================================
+# Class 3: the tag's section heading, when present, carries exactly one
+# date in the house shape "## [vX.Y.Z] - YYYY-MM-DD"
+# ============================================================================
+# Every version heading in this file's history carries exactly one date
+# suffix; the doubled-date variant ("## [v0.9.28] - 2026-12-20 -
+# 2026-12-20", introduced by PR #1674's heading rewrite and caught only by
+# hand) is a malformed version line that classes 1 and 2 cannot see (see
+# the header). The check matches the heading's FULL line against the
+# expected shape - a heading present but malformed fails here, while
+# class 2 separately reports the absent case. A heading for a different
+# version with a malformed date is out of scope: this gate protects the
+# release being cut, and the containment suite owns historical sections.
+
+SECTION_LINE_OK=1
+SECTION_LINE_ACTUAL=""
+while IFS= read -r line; do
+  case "$line" in
+    "${SECTION}"*)
+      # the tag's own heading in ANY shape (dated, doubled, bare, or
+      # carrying trailing junk) - record it and stop reading; the regex
+      # below decides whether the shape is the house form. The prefix
+      # glob anchors at the line's first character, so a bullet that
+      # merely mentions the heading mid-sentence never matches, and the
+      # closing bracket in the pattern keeps a longer version from
+      # matching a shorter tag's prefix ("## [v0.9.2]" does not match
+      # "## [v0.9.28] - ..."). The scan covers the whole file: the
+      # changelog is newest-first, so a section for an older tag being
+      # re-checked sits below every newer version heading.
+      SECTION_LINE_ACTUAL="$line"
+      break
+      ;;
+  esac
+done < "$CHANGELOG"
+
+if [ -n "$SECTION_LINE_ACTUAL" ]; then
+  # The expected shape, as an ERE: the version's dots and brackets are
+  # escaped (an unescaped "## [v0.9.28]" reads as a bracket expression
+  # matching one char from v/0/9/./2/8, which never matches the literal
+  # heading), then exactly one " - YYYY-MM-DD" suffix and end of line -
+  # a doubled or absent date fails, a trailing character of any kind
+  # fails.
+  SECTION_ESCAPED="## \\[${TAG//./\\.}\\]"
+  if ! grep -Eq "^${SECTION_ESCAPED} - [0-9]{4}-[0-9]{2}-[0-9]{2}$" <<<"$SECTION_LINE_ACTUAL"; then
+    SECTION_LINE_OK=0
+  fi
+fi
+
+# ============================================================================
 # Class 1: [Unreleased] carries no entry bullets
 # ============================================================================
 # The [Unreleased] block spans from its heading to the next "## [" level-2
@@ -134,6 +194,11 @@ fi
 
 if [ "$SECTION_PRESENT" -eq 0 ]; then
   echo "check-release-changelog: CHANGELOG.md has no '${SECTION}' section - perform the [Unreleased] promotion before tagging ${TAG} (see CONTRIBUTING.md, 'Release notes and the changelog')" >&2
+  ERRORS=$((ERRORS + 1))
+fi
+
+if [ "$SECTION_LINE_OK" -eq 0 ]; then
+  echo "check-release-changelog: the '${SECTION}' heading is malformed - expected '${SECTION} - YYYY-MM-DD' with exactly one date, found: ${SECTION_LINE_ACTUAL}" >&2
   ERRORS=$((ERRORS + 1))
 fi
 

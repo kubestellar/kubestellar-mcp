@@ -38,13 +38,18 @@ the step runs before `Create and push tag`, so no tag, GitHub Release,
 GHCR image, or Homebrew formula exists, and nothing needs rolling back.
 Distinguish it by the red step's name in the failed run's job list
 (`Changelog pre-flight`), and by its log line, which names the class
-exactly: `N entry bullet(s) still under [Unreleased]` or
-`CHANGELOG.md has no '## [vX.Y.Z]' section`.
+exactly: `N entry bullet(s) still under [Unreleased]`,
+`CHANGELOG.md has no '## [vX.Y.Z]' section`, or
+`the '## [vX.Y.Z]' heading is malformed` (the heading-shape class added
+after a heading rewrite doubled the v0.9.28 date unseen, #1675).
 
 **The remedy is the changelog promotion, not a fix to the workflow.**
 Perform the promotion the gate is asking for (move the `## [Unreleased]`
 bullets under `## [vX.Y.Z] - YYYY-MM-DD` for the version the run was
-cutting - see CONTRIBUTING.md, "Release notes and the changelog"), then
+cutting - see CONTRIBUTING.md, "Release notes and the changelog"; if the
+log line names the malformed-heading class, repair the heading line to
+`## [vX.Y.Z] - YYYY-MM-DD` with exactly one date while performing the
+same promotion), then
 re-dispatch `release.yml` via `workflow_dispatch` with
 `release_type=weekly`: the version calculation re-derives the same next
 patch version from the latest stable tag, so the re-dispatch cuts the
