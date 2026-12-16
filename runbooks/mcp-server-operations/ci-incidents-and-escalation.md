@@ -111,7 +111,36 @@ run. The canary's `CANARY_SUMMARY` record carries the window as its
 between canary runs is `LIVENESS_WORKFLOW=incident-label-ensure.yml
 scripts/startup_failure_patrol.sh patrol-liveness-count` (the mode's
 `LIVENESS_WORKFLOW` override, the #1575 script half; it prints
-`run_count=<N>` over a 24h window and exits 1 on a dead query).
+`run_count=<N>` over a 24h window and exits 1 on a dead query). A
+twelfth, `changelog-unreleased-fold.yml` (daily, 06:43 UTC), is
+likewise **not auto-alerted** in the notify-job sense (it has no
+`notify` job): it is the daily [Unreleased] fold (#1676's workflow
+half, the standing mechanism for the #1632/#1647/#1665/#1675
+re-arming treadmill), and it publishes its fold through a PR rather
+than pushing main (the console #25882 GH006 lesson), so a run that
+*fails* reds its own PR's CI. A run that never happens at all - the
+workflow disabled (GitHub's 60-day scheduled-workflow inactivity
+auto-disable, a dropped or renamed `schedule:` block, a manual
+disable in the Actions UI) - is covered by the canary's liveness leg
+(the #1536 patrol / #1575 audit / #1624 label-ensure never-runs
+class, the fold's wiring per issue #1689):
+`alert-canary.yml`'s `Check changelog-unreleased-fold ran in last
+24h` step counts the fold workflow's own runs over a server-side
+24h window through the same regression-tested
+`patrol-liveness-count` mode, bound to the workflow's file through
+the `LIVENESS_WORKFLOW` env override, and zero runs files a frozen
+`Workflow failure: changelog-unreleased-fold stopped running` issue
+(deduping via the `select-tracker` mode, labeled
+`workflow-failure,kind/bug,lifecycle/frozen` so stale.yml cannot
+auto-close it) and reds the canary run, while a dead query also
+reds it (the mode exits 1 on a failed or unparsable query) - so
+neither failure mode can read as a clean window, and the treadmill
+the fold exists to drain re-opens for at most the 24h between the
+fold's death and the next canary run. The canary's `CANARY_SUMMARY`
+record carries the window as its `fold_liveness` leg (the #1572
+record shape). The by-hand backstop between canary runs is
+`LIVENESS_WORKFLOW=changelog-unreleased-fold.yml
+scripts/startup_failure_patrol.sh patrol-liveness-count`.
 Every scheduled workflow therefore carries a never-runs watch as of
 kubestellar-mcp#1636's gate, in one of two forms (or one documented
 exemption): the seven auto-alerted workflows
@@ -127,11 +156,12 @@ workflow files a distinct `Alert canary: scheduled run overdue for
 60-day scheduled-workflow inactivity auto-disable, a dropped or
 renamed `schedule:` block, a manual disable in the Actions UI),
 because a workflow that stops triggering keeps its last run listed
-and aging. The three detector workflows - `startup-failure-patrol.yml`,
-`dependency-audit.yml` and `incident-label-ensure.yml` - carry no
+and aging. The four detector workflows - `startup-failure-patrol.yml`,
+`dependency-audit.yml`, `incident-label-ensure.yml` and
+`changelog-unreleased-fold.yml` - carry no
 `notify` job, so they cannot join the staleness set's notify-health
 loop; they are covered by their dedicated liveness legs (the
-#1536/#1575/#1624 steps above,
+#1536/#1575/#1624 steps above and the fold's #1689 wiring,
 each binding `LIVENESS_WORKFLOW` to its workflow file and counting
 runs over a server-side window through the
 regression-tested `patrol-liveness-count` mode). The one exemption is
@@ -200,6 +230,7 @@ down with no one aware, for an unbounded number of weeks.
    gh run list --repo kubestellar/kubestellar-mcp --workflow startup-failure-patrol.yml --limit 5
    gh run list --repo kubestellar/kubestellar-mcp --workflow dependency-audit.yml --limit 5
    gh run list --repo kubestellar/kubestellar-mcp --workflow incident-label-ensure.yml --limit 5
+   gh run list --repo kubestellar/kubestellar-mcp --workflow changelog-unreleased-fold.yml --limit 5
    ```
    A `failure` conclusion on the most recent scheduled (non-push, non-PR,
    non-`workflow_dispatch`) run means the scan/triage did not complete;
@@ -588,12 +619,10 @@ down with no one aware, for an unbounded number of weeks.
    no-status-output, one-failure-path shape as `AUDIT_LIVENESS` -
    the mode reads and validates it, vocabulary
    `unknown|success|failure|cancelled|skipped`, default `unknown`;
-   **the workflow half is not yet wired**: no `Write canary outcome
-   record` binding and no `Check changelog-unreleased-fold ran in
-   last 24h` step exist yet, both specced on
-   [#1689](https://github.com/kubestellar/kubestellar-mcp/issues/1689)
-   for the fold workflow's own landing, so the leg reads its
-   `unknown` default on every live record until that wiring lands),
+   wired with the fold workflow's own landing per
+   [#1689](https://github.com/kubestellar/kubestellar-mcp/issues/1689):
+   the `Check changelog-unreleased-fold ran in last 24h` step and
+   its `Write canary outcome record` binding below),
    `STUCK_STATUS`/`STUCK_RUN_COUNT` the
    stuck step's `clean|stuck|query_error` verdict and count,
    `STUCK_ACTION` the stuck step's `none|issue|comment|cancel_clean`
@@ -619,17 +648,13 @@ down with no one aware, for an unbounded number of weeks.
    no status output to derive from, and its alarm branch is the
    only failure path after a successful query); `LABEL_LIVENESS`
    from the label-liveness step's outcome verbatim (the same
-   no-status-output shape, #1624's wiring); `FOLD_LIVENESS` is
-   bound by no step yet - the mode reads it (PR #1690, issue
-   #1689's script half) but `alert-canary.yml` carries no fold
-   liveness leg and no summary-step binding for it, both specced
-   on
-   [#1689](https://github.com/kubestellar/kubestellar-mcp/issues/1689)
-   to land with the fold workflow's own wiring, so the leg reads
-   its `unknown` default on every record until then;
+   no-status-output shape, #1624's wiring); `FOLD_LIVENESS` from
+   the fold-liveness step's outcome verbatim (the same
+   no-status-output shape, wired with the fold workflow's own
+   landing per issue #1689);
    `CANARY_ACTION` from
    every filing step's outcome - the patrol-liveness,
-   audit-liveness, label-liveness, stuck and
+   audit-liveness, label-liveness, fold-liveness, stuck and
    notify legs each file or comment on a tracker, so a run whose
    stuck, audit, label or patrol-liveness alarm fired while the
    notify
