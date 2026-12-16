@@ -46,6 +46,29 @@ jobs:
       - name: Download dependencies
         run: go mod download
 
+      - name: Check go format ratchet (new files only)
+        # New-file-only gofmt gate (issue #1667, port of the accepted
+        # console #25922 ruling landed there as PR #25925):
+        # `gofmt -l pkg cmd internal` lists 12 files on main as
+        # unformatted while the lint job stays green - no
+        # .golangci.yml exists, so golangci-lint's default gofmt
+        # linter reports only changed-line issues in the action's
+        # diff-only mode and a blank-line-class violation merges
+        # green (the #424/#425 incident class). This ratchet fails
+        # only on files THIS PR changed: a changed *.go file under
+        # pkg/, cmd/ or internal/ that gofmt would rewrite is an
+        # ::error annotation. The 12-file backlog stays invisible
+        # (ratchet-only-tightens); it burns down one gofmt -w sweep
+        # per package in its own PR. push events (main) have no PR
+        # base: the step no-ops there, since main's head IS the base
+        # the next PR diffs against. The checkout's fetch-depth: 0
+        # above already guarantees the base sha is present.
+        if: github.event_name == 'pull_request'
+        run: |
+          chmod +x scripts/check-go-format-ratchet.sh
+          scripts/check-go-format-ratchet.sh \
+            "${{ github.event.pull_request.base.sha }}" "$GITHUB_SHA"
+
       - name: Shell lint
         run: make shell-lint
 
