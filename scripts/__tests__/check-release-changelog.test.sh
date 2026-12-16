@@ -22,6 +22,14 @@
 #   6.  unpromoted bullets under [Unreleased] exit 1 naming the count
 #   7.  missing version section exits 1 naming the section
 #   8.  both classes together still exit 1 naming both
+#   8c. a doubled-date version heading fails naming the heading (class 3,
+#       the PR #1674 defect that landed on main unseen)
+#   8d. a heading with no date fails (class 3)
+#   8e. a malformed heading on ANOTHER version is out of scope (the gate
+#       protects the release being cut)
+#   8f. the single-date house shape passes (class 3 negative)
+#   8g. a shorter tag's prefix does not read a longer version's heading
+#       (checking v0.9.2 against a tree holding only v0.9.28)
 #   9.  category headings under [Unreleased] alone (no bullets) stay green
 #   10. bullets in a RELEASED section do not count as unpromoted
 #   11. [Unreleased] absent entirely + section present exits 0 (the
@@ -169,6 +177,97 @@ out="$(run_check "v0.9.28" "$TMP/both")"
 rc=$?
 [ "$rc" -eq 1 ] && ok "case 8: both classes exit 1" || fail "case 8: both exited $rc"
 echo "$out" | grep -q "2 drift class" && ok "case 8b: output names both classes" || fail "case 8b: class count not named: $out"
+
+# --- case 8c: malformed version heading fails (class 3) ----------------------
+# The doubled-date defect PR #1674 landed on main: the heading rewrite
+# appended a second " - 2026-12-20" and neither existing class could see
+# it (class 2 greps the bracketed version as a substring; class 1 counts
+# bullets). A present-but-malformed heading must fail naming the heading.
+make_repo "$TMP/doubleddate" << 'EOF'
+## [Unreleased]
+
+### Added
+
+## [v0.9.28] - 2026-12-14 - 2026-12-14
+
+### Added
+- Released entry.
+EOF
+out="$(run_check "v0.9.28" "$TMP/doubleddate")"
+rc=$?
+[ "$rc" -eq 1 ] && ok "case 8c: doubled-date heading exits 1" || fail "case 8c: doubled date exited $rc: $out"
+echo "$out" | grep -Fq "the '## [v0.9.28]' heading is malformed" && ok "case 8c-b: output names the malformed heading" || fail "case 8c-b: heading not named: $out"
+
+# --- case 8d: heading with no date fails (class 3) ---------------------------
+make_repo "$TMP/nodate" << 'EOF'
+## [Unreleased]
+
+### Added
+
+## [v0.9.28]
+
+### Added
+- Released entry.
+EOF
+out="$(run_check "v0.9.28" "$TMP/nodate")"
+rc=$?
+[ "$rc" -eq 1 ] && ok "case 8d: dateless heading exits 1" || fail "case 8d: dateless heading exited $rc: $out"
+
+# --- case 8e: a malformed heading on ANOTHER version is out of scope ---------
+# The gate protects the release being cut; historical sections are the
+# containment suite's scope. A doubled date on v0.9.27 must not fail a
+# v0.9.28 check.
+make_repo "$TMP/othermalformed" << 'EOF'
+## [Unreleased]
+
+### Added
+
+## [v0.9.28] - 2026-12-14
+
+### Added
+- Released entry.
+
+## [v0.9.27] - 2026-12-13 - 2026-12-13
+
+### Added
+- Older released entry.
+EOF
+out="$(run_check "v0.9.28" "$TMP/othermalformed")"
+rc=$?
+[ "$rc" -eq 0 ] && ok "case 8e: another version's malformed heading stays green" || fail "case 8e: out-of-scope heading reddened: $out"
+
+# --- case 8f: the single-date house shape passes (class 3 negative) ----------
+make_repo "$TMP/singledate" << 'EOF'
+## [Unreleased]
+
+### Added
+
+## [v0.9.28] - 2026-12-14
+
+### Added
+- Released entry.
+EOF
+out="$(run_check "v0.9.28" "$TMP/singledate")"
+rc=$?
+[ "$rc" -eq 0 ] && ok "case 8f: single-date heading stays green" || fail "case 8f: single date exited $rc: $out"
+
+# --- case 8g: a shorter tag's prefix does not read a longer heading -----------
+# "## [v0.9.2]" must not match "## [v0.9.28] - ..." when checking v0.9.2
+# against a tree whose only v0.9.2-prefixed heading is v0.9.28's.
+make_repo "$TMP/prefixtrap" << 'EOF'
+## [Unreleased]
+
+### Added
+
+## [v0.9.28] - 2026-12-14
+
+### Added
+- Released entry.
+EOF
+out="$(run_check "v0.9.2" "$TMP/prefixtrap")"
+rc=$?
+[ "$rc" -eq 1 ] && ok "case 8g: absent v0.9.2 section still fails (no cross-version match)" || fail "case 8g: exited $rc: $out"
+echo "$out" | grep -Fq "no '## [v0.9.2]' section" && ok "case 8g-b: the failure names the missing section, not a malformed heading" || fail "case 8g-b: wrong class named: $out"
 
 # --- case 9: category headings alone stay green ------------------------------
 make_repo "$TMP/headings" << 'EOF'
