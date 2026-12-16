@@ -114,7 +114,7 @@ GOFMT_BIN="$STUB_DIR/gofmt" bash "$SCRIPT" "$BASE_SHA" HEAD > "$T_DIR/ratchet-t3
 RC=$?
 set -e
 OUT="$(cat "$T_DIR/ratchet-t3.out")"
-if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q '0 unformatted'; then
+if [ "$RC" -eq 0 ] && grep -q '0 unformatted' <<< "$OUT"; then
   pass "clean window (no changed Go files) exits 0"
 else
   fail "clean window exits 0" "got exit $RC: $OUT"
@@ -145,7 +145,7 @@ GOFMT_BIN="$STUB_DIR/gofmt" bash "$SCRIPT" "$BASE_SHA" HEAD > "$T_DIR/ratchet-t4
 RC=$?
 set -e
 OUT="$(cat "$T_DIR/ratchet-t4b.out")"
-if [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q "::error file=internal/version/dirty.go"; then
+if [ "$RC" -eq 1 ] && grep -q "::error file=internal/version/dirty.go" <<< "$OUT"; then
   pass "changed unformatted Go file under internal/ exits 1 with ::error annotation"
 else
   fail "internal/ dirty file fails" "got exit $RC: $OUT"
@@ -161,7 +161,7 @@ GOFMT_BIN="$STUB_DIR/gofmt" bash "$SCRIPT" "$BASE_SHA" HEAD > "$T_DIR/ratchet-t5
 RC=$?
 set -e
 OUT="$(cat "$T_DIR/ratchet-t5.out")"
-if [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q "::error file=cmd/server/dirty.go"; then
+if [ "$RC" -eq 1 ] && grep -q "::error file=cmd/server/dirty.go" <<< "$OUT"; then
   pass "changed unformatted Go file under cmd/ exits 1 with ::error annotation"
 else
   fail "cmd/ dirty file fails" "got exit $RC: $OUT"
