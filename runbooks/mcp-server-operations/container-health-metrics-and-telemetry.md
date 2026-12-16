@@ -454,10 +454,14 @@ never calls the GitOps `Syncer` or constructs a `multicluster.Executor`.
    `Failed to create syncer` arms) also records one `action="failed"`
    observation since kubestellar-mcp#1548 - before that, a whole-cluster
    failure showed only in the tool response's summary while this counter
-   read nothing for it. A name that is not in the kubeconfig records on
-   the fixed `cluster="other"` label instead (#1549's review), so the
-   counter's label set stays capped by the discovered cluster set; the
-   sync summary in the tool response carries the unrecognized name.
+   read nothing for it. A name that is not in the discovered set the
+   server registered records on the fixed `cluster="other"` label
+   instead; since kubestellar-mcp#1634 the bound is enforced at the
+   recording boundary in `pkg/metrics` itself (`SetDiscoveredClusters`,
+   fed from `ClientManager.DiscoverClusters`), so it holds at every
+   recording site and the label set stays capped by the discovered
+   cluster set. The sync summary in the tool response carries the
+   unrecognized name.
 
 4. For `MCPServerHighMulticlusterOperationFailureRate`: this reflects a
    per-cluster failure within a fan-out call — other clusters in the same
@@ -470,13 +474,22 @@ never calls the GitOps `Syncer` or constructs a `multicluster.Executor`.
    `"failed"` records its own `status="error"` observation here, so a
    fan-out where every cluster's apply/label/delete result failed is no
    longer a clean window. Before #1577 only the Go-error arms (a cluster
-   that never resolved, an `fn` that returned an error) recorded; an
-   entry on the fixed `cluster="other"` label is a result entry whose
-   cluster name was not among the call's targets, which should not
-   happen — if it appears, check the handler's target-set bounding. A
-   `not-found` label/delete result is discovery, not an operation
-   failure, and records nothing (matching the exec-fanout domains'
-   treatment of a not-found release).
+   that never resolved, an `fn` that returned an error) recorded. An
+   entry on the fixed `cluster="other"` label means the name was outside
+   the discovered set at record time — by design for a result entry whose
+   cluster name was not among the call's targets, and for **every** name
+   while discovery has not registered a set (kubestellar-mcp#1634: the
+   bound lives at the recording boundary in `pkg/metrics`, with
+   `SetDiscoveredClusters` fed from `ClientManager.DiscoverClusters`, so
+   a fan-out during a discovery outage reads all-`other` rather than
+   all-per-cluster). A handful of `other` entries with unrecognized names
+   in the tool response is the bound working; an all-`other` reading
+   across clusters that are individually reachable is a discovery
+   problem, not a handler defect — check [Cluster Discovery
+   Failures](README.md#cluster-discovery-failures) before suspecting the
+   handlers. A `not-found` label/delete result is discovery, not an
+   operation failure, and records nothing (matching the exec-fanout
+   domains' treatment of a not-found release).
 
 5. For `MCPServerHighMulticlusterOperationLatencyP95`: a slow/degraded
    cluster in a fan-out call can stall and still eventually record
@@ -542,12 +555,15 @@ cluster-isolation step below can see them.
    a cluster with a lone error count and no per-resource entries in the
    tool response is the `GetConfig`/`NewDriftDetector` arm, not a
    per-resource denial. A whole-cluster failure for a cluster name that is
-   **not** in the kubeconfig (a typo or a stale context) instead records on
-   the fixed `cluster="other"` label (#1549's review): the raw name never
-   becomes a series, so the label set stays capped by the discovered
-   cluster set, and the tool response (not the metrics) is what names the
+   **not** in the discovered set the server registered (a typo or a stale
+   context) instead records on the fixed `cluster="other"` label: the raw
+   name never becomes a series. Since kubestellar-mcp#1634 that bound
+   is enforced at the recording boundary in `pkg/metrics` itself
+   (`SetDiscoveredClusters`, fed from `ClientManager.DiscoverClusters`),
+   so the label set stays capped by the discovered cluster set at every
+   recording site. The tool response (not the metrics) is what names the
    unrecognized string. An `other` count with no matching response entry
-   means a caller passed a name the kubeconfig does not know.
+   means a caller passed a name discovery does not know.
 
 3. Identify the failing resources from the `detect_drift` tool response:
    its summary line `Check errors (state unknown, not drift): N` and each

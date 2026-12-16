@@ -132,7 +132,7 @@ Both servers share one stdio loop: `pkg/mcp/rpcloop` owns newline-delimited fram
 When Claude Code invokes `tools/call`:
 
 1. the server unmarshals the tool name and arguments
-2. `handleToolsCall` / `handleToolCall` switches on the tool name
+2. `handleToolsCall` / `handleToolCall` looks the tool up by name in its registry — `findToolHandler` over the package-level `handlers.Registry` in `pkg/mcp/server/server.go`, `findToolDef` over the server's once-built `toolDefs()` slice in `pkg/deploy/mcp/server.go`; there is no per-tool switch in either server (registration is the only dispatch wiring)
 3. the selected handler validates input and performs the operation
 
 Examples:
@@ -156,7 +156,7 @@ Finally the server wraps the result into an MCP `tools/call` response and writes
 
 There is one important implementation difference:
 
-- `kubestellar-ops` handlers usually return `(string, bool)` where the string is preformatted human-readable output and the boolean marks error state
+- `kubestellar-ops` handlers usually return `(string, bool, metrics.ErrorKind)` where the string is preformatted human-readable output, the boolean marks error state, and the third value is the handler's own classification of its failure into the closed `error_kind` enum (`kubestellar-mcp#1609`; see the `ToolHandler` doc in `pkg/mcp/server/handlers/registry.go`)
 - `kubestellar-deploy` handlers usually return structured Go values that `server.go` marshals into formatted JSON text for the MCP response body
 
 ## How to add a new tool
@@ -202,15 +202,15 @@ Implementation conventions differ slightly by binary:
 
 #### `kubestellar-ops`
 
-- implement a plain function with the `handlers.ToolHandler` signature: `func(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool)`; handlers never receive `*Server`
+- implement a plain function with the `handlers.ToolHandler` signature: `func(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind)`; handlers never receive `*Server`
 - use `d.GetClientForCluster`, `d.GetDynamicClientForCluster`, `d.GetRESTConfigForCluster`, `d.Discoverer`, or shared helpers
-- return a readable text summary and whether the call should be marked as an error
+- return a readable text summary, whether the call should be marked as an error, and the handler's own `error_kind` classification of the failure ("" for a success, or when the cause cannot be classified; `metrics.ClassifyError` at typed failure points, hand-set kinds only where the classification is the point - see `pkg/mcp/server/handlers/registry.go`, kubestellar-mcp#1609)
 
 #### `kubestellar-deploy`
 
-- implement a plain function in the domain sub-package that receives its dependencies (typically an `Executor`) as arguments and returns a structured response object and an `error`
+- implement a plain function in the domain sub-package that receives the domain's `Deps` as an argument and returns a structured response object and an `error`
 - unmarshal the raw arguments into a typed request struct
-- use `Executor`, `Selector`, `ClientManager`, and `pkg/gitops` helpers as needed
+- the canonical dependency shape for multi-cluster domains is `fanout.Deps` (`pkg/deploy/mcp/fanout`): `DiscoverClusterNames()` plus `ExecuteOnSelected(ctx, clusterNames, fn)`, with `fanout.ResolveTargets(clusters, deps)` supplying the shared "default the target clusters to discovery when the caller passed none" prologue (kubestellar-mcp#1637-#1639). The struct-of-funcs `Deps` shapes in `kubectl`, `kustomize`, `deploy` and the `labels` alias satisfy it through an `AsFanout()` adapter; the `helm` and `gitops` `Server` shapes expose it as a method. `Executor`, `Selector`, and `ClientManager` remain what the root `*Server` wires underneath
 - the domain's `Tools(...)` constructor binds the handler into the `tooldef.ToolDef`; handlers are not methods on `*Server`
 
 ### Step 5: add tests
