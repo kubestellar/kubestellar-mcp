@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -157,6 +158,26 @@ Examples:
 
 	cmd.PersistentFlags().BoolVar(&mcpServer, "mcp-server", false, "Run as MCP server for Claude Code integration")
 	cmd.PersistentFlags().StringVar(&metricsAddr, "metrics-addr", "", "Address to serve Prometheus /metrics on (e.g. 127.0.0.1:9091); disabled unless explicitly set")
+
+	// Wire klog's flags (--v, --logtostderr, etc.) into the cobra flag
+	// set, mirroring pkg/cmd/root.go's kubestellar-ops wiring (#697)
+	// (kubestellar-mcp#1672). Without this, klog runs at its default
+	// verbosity 0 and every V(2) line this binary's code paths emit is
+	// unreachable: the shared rpcloop skeleton's "mcp request parse
+	// error" and "deprecated tool alias called" correlation lines (the
+	// ones runbooks/mcp-server-operations/networking-and-protocol.md's
+	// parse_error arm and docs/alerts/README.md's MCPServerDeprecatedToolCalls
+	// entry tell responders to read), pkg/gitops's sync/drift
+	// started/completed pair (deploy-only for sync - only this binary
+	// constructs the GitOps Syncer), and instrument.go's success-side
+	// "tool call succeeded" line. klog.InitFlags binds the flags to
+	// klog's process-global state, so one fresh FlagSet per
+	// NewRootCommand call re-registers the same bound variables - the
+	// binary keeps a single effective --v, and the repeated-construction
+	// pattern the tests use stays safe.
+	klogFlags := flag.NewFlagSet("klog", flag.ContinueOnError)
+	klog.InitFlags(klogFlags)
+	cmd.PersistentFlags().AddGoFlagSet(klogFlags)
 
 	cmd.AddCommand(newVersionCommand())
 
