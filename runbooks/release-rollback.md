@@ -65,6 +65,27 @@ the stable, and the next weekly run is green again. Only the missing
 stable for the week is user-visible; nightlies kept publishing
 throughout.
 
+**The by-hand form of the promotion is
+`scripts/fold-unreleased-changelog.sh`** (kubestellar-mcp#1676): it
+performs this exact act - every `## [Unreleased]` bullet moves into the
+staged section's matching `### <Category>` block, `[Unreleased]` keeps
+its subheadings and loses its bullets, and the run is idempotent (a
+clean window writes nothing and reads `status":"clean"` in its
+`UNRELEASED_FOLD_SUMMARY` record). Run it with `--dry-run` first to
+preview the fold, then plainly to write it; commit the result as the
+promotion PR. It refuses malformed input rather than guessing (a bullet
+with no category, an unparsable version heading, a staged section with
+no category blocks - each exits 2 naming the line), and when no staged
+section exists (every version's tag is pushed) it is a no-op: the
+entries stay under `[Unreleased]` for the next promotion to create,
+because the fold never creates a version section - the section creation
+stays the deliberate pre-tag act this remedy describes. The scheduled
+workflow half (a daily run that performs the fold and publishes it
+through a PR, the console `changelog-fragment-fold.yml` shape) is
+specced on issue #1676 and waits on a workflows-capable lane; until it
+lands, run the script by hand when the gate reds, or nightly as a
+backstop.
+
 **Performing the promotion will not redden the containment suite.**
 `scripts/__tests__/changelog-tag-containment-drift.test.sh` (the #1457
 mislabel guard) skips a version section whose tag does not exist yet -
