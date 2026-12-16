@@ -114,6 +114,20 @@ func NewServer(kubeconfig string) *Server {
 	}
 }
 
+// SetTransport replaces the stdio transport this server reads requests from
+// and writes responses to. The default is os.Stdin/os.Stdout as constructed
+// by NewServer; the in-process integration suite (test/integration,
+// kubestellar-mcp#1679) points it at an in-memory pipe pair so the real
+// server composition - rpcloop framing, the shared method table, the real
+// envtest-backed tool handlers - runs end-to-end in one process without
+// owning the process's stdin/stdout. In-package unit tests set the same
+// unexported fields directly; this method is that seam for callers outside
+// the package. Call it before Run.
+func (s *Server) SetTransport(r io.Reader, w io.Writer) {
+	s.reader = r
+	s.writer = w
+}
+
 // Run starts the MCP server. The stdio transport - newline-delimited
 // JSON-RPC framing bounded by rpcloop.DefaultMaxFrameSize, parse-error
 // replies, context cancellation and EOF-as-clean-shutdown - is owned by

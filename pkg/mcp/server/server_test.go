@@ -29,6 +29,29 @@ func TestNewServerInitializesDefaults(t *testing.T) {
 	assert.Nil(t, s.clientFactory)
 }
 
+// TestSetTransportReplacesStdio pins the exported transport seam the
+// integration suite uses (kubestellar-mcp#1679): SetTransport swaps the
+// stdin/stdout pair NewServer defaulted to, so an out-of-package caller
+// can drive the real Run loop over an in-memory pipe. In-package callers
+// could set the unexported fields directly; the method is that seam for
+// test/integration, which cannot.
+func TestSetTransportReplacesStdio(t *testing.T) {
+	s := NewServer("kubeconfig-for-tests")
+	require.NotNil(t, s.reader)
+	require.NotNil(t, s.writer)
+
+	var in strings.Reader
+	var out bytes.Buffer
+	s.SetTransport(&in, &out)
+
+	require.Same(t, &in, s.reader)
+	require.Same(t, &out, s.writer)
+
+	// The swapped transport is the one Run reads: a clean EOF on it ends
+	// the loop with nil, and the server keeps its stdout default gone.
+	require.NoError(t, s.Run(context.Background()))
+}
+
 func TestHandleInitializeReturnsServerMetadata(t *testing.T) {
 	var buf bytes.Buffer
 	s := &Server{writer: &buf}

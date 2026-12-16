@@ -20,6 +20,26 @@ secrets.
 
 Covered packages:
 
+- `pkg/mcp/server` + `pkg/mcp/rpcloop` + `pkg/mcp/protocol` — the wire
+  layer (`server_test.go`, kubestellar-mcp#1679): the production
+  kubestellar-ops server built by `server.NewServer` with the envtest
+  kubeconfig, its transport pointed at an in-memory pipe pair through
+  `Server.SetTransport` (the exported form of the reader/writer seam the
+  in-package unit tests set directly), driven through the full JSON-RPC
+  wire cycle in one process: a malformed line (`-32700` parse error that
+  does not stop the loop), `initialize` (serverInfo.name
+  `kubestellar-ops`, the protocol version, the tools capability),
+  `notifications/initialized` (no reply), `tools/list` (the real
+  registered tool set through `registeredTools()`), `tools/call` of
+  `list_clusters` (rpcloop.ToolsCall → InstrumentToolCall → the real
+  `pkg/cluster.Discoverer` behind the real `handlers.Deps`: clientcmd
+  loading, TLS, discovery - the envtest context reported as current),
+  `ping` (the shared result shape), an unknown method (`-32601`), and the
+  tools/call unknown-tool arm (the shared `-32602` "Unknown tool" reply).
+  This is the only place the composition the binary actually serves -
+  rpcloop framing on the server's transport, the shared method table, the
+  shared write-mutex serialization - runs end-to-end; the suite's other
+  files dispatch tool handlers through `handlers.Registry.Find` directly.
 - `pkg/deploy/mcp/kubectl` — `kubectl_apply.go`
   (`kubectl_test.go`): applies a ConfigMap manifest via
   `kubectl.HandleKubectlApply`, confirms it round-trips (create then a
