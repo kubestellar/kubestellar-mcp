@@ -55,26 +55,26 @@ func TestDeployRootCommand_VFlagRaisesKlogVerbosity(t *testing.T) {
 // TestDeployRootCommand_KlogFlagsAreInheritedBySubcommands pins the
 // "propagates" half of #684's step 3: klog flags are registered on the
 // persistent set, so the root command's local-flag view resolves them
-// and each subcommand (version, completion) inherits them through its
-// inherited-flag view. cobra only merges persistent flags into a
-// command's full Flags() set during execution, so the pre-execution
-// lookups that can see the registration are LocalFlags() (root) and
-// InheritedFlags() (subcommands) - the views cobra's own flag
-// documentation says to use outside a running command. A future edit
-// moving the registration onto a local-only set would pass the
-// HasKlogFlags check above and silently stop propagating.
+// and the version subcommand inherits them through its inherited-flag
+// view. cobra only merges persistent flags into a command's full
+// Flags() set during execution, so the pre-execution lookups that can
+// see the registration are LocalFlags() (root) and InheritedFlags()
+// (subcommands) - the views cobra's own flag documentation says to use
+// outside a running command - and the completion subcommand is added
+// lazily by cobra during Execute, so only version is present before
+// execution to check. A future edit moving the registration onto a
+// local-only set would pass the HasKlogFlags check above and silently
+// stop propagating.
 func TestDeployRootCommand_KlogFlagsAreInheritedBySubcommands(t *testing.T) {
 	cmd := NewRootCommand()
 	require.NotNil(t, cmd.LocalFlags().Lookup("v"), "klog --v must resolve through the root command's local-flag view (fed by the persistent set), so subcommands propagate it")
-	for _, name := range []string{"version", "completion"} {
-		var sub *cobra.Command
-		for _, c := range cmd.Commands() {
-			if c.Name() == name {
-				sub = c
-				break
-			}
+	var sub *cobra.Command
+	for _, c := range cmd.Commands() {
+		if c.Name() == "version" {
+			sub = c
+			break
 		}
-		require.NotNilf(t, sub, "expected %q subcommand to exist for the inheritance check", name)
-		require.NotNilf(t, sub.InheritedFlags().Lookup("v"), "subcommand %q must inherit klog --v from the root's persistent flag set", name)
 	}
+	require.NotNil(t, sub, `expected "version" subcommand to exist for the inheritance check`)
+	require.NotNil(t, sub.InheritedFlags().Lookup("v"), `subcommand "version" must inherit klog --v from the root's persistent flag set`)
 }
