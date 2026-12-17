@@ -203,6 +203,52 @@
 #     exits 1 on a failed or unparsable list query, a non-numeric
 #     STUCK_THRESHOLD_HOURS or STUCK_CANCEL_MAX_PAGES so a dead
 #     re-measure can never read as a resolved window.
+#   startup_failure_patrol.sh event-caller-failure-count
+#     The event-triggered reusable-caller observer (#1712, the
+#     console-kb #4311 / console #26039 sibling class, this
+#     repository's instance): counts the window's startup_failure
+#     runs whose workflow name is in EVENT_CALLER_WATCH_TABLE - the
+#     five workflows (add-help-wanted, assignment-helper,
+#     copilot-dco, feedback, label-helper) that fire on `issues`,
+#     `issue_comment` and `pull_request` events and delegate their
+#     job bodies to kubestellar/infra reusables at pinned SHAs, so
+#     no startup-failure detector this repository runs can see them
+#     fail at startup: the patrol's burst projection filters to
+#     `pull_request_target` (a server-side event filter, the API
+#     itself drops these before any client sees them), the
+#     liveness legs count only scheduled workflows, the notify-job
+#     health watch reads only the seven watched scheduled workflows,
+#     and the stuck-queued detector counts runs still `queued`
+#     (a startup_failure run has CONCLUDED, so it is outside that
+#     window too). A `workflow_run`-triggered arm can never observe
+#     a startup_failure source at all (GitHub never starts the
+#     downstream run - the console-kb #3980 evidence that forced
+#     the patrol shape). The class has a confirmed instance here:
+#     assignment-helper runs 47900382094 and 47900949422 (Dec 7
+#     19:2xZ, inside the burst window's run), both startup_failure
+#     with the zero-jobs signature, found only because a person
+#     re-queried the API.
+#     One repository-wide runs query over the window with the watch
+#     table's name filter riding in the --jq projection (the same
+#     split the burst class uses; `?workflow_id=` would need one
+#     call per watched workflow), both window ends bounded
+#     server-side (`created=<since>..<until>` - an open-ended
+#     `created=<since>..*` page serves the repository's NEWEST
+#     matching runs, which with hundreds of startup_failure runs on
+#     record would serve December Greetings runs on page 1 of a
+#     June-window by-hand query and count zero watched names, the
+#     exact false clean the mode exists to prevent), prints one
+#     `run_count=<N>` line plus one `status=clean|detected` line. A
+#     non-zero count is the DETECTED state and still exits 0 (the
+#     alarm branch belongs to the caller); exit 1 on a failed or
+#     unparsable query, a malformed EVENT_CALLER_WINDOW_HOURS, or a
+#     page-cap-exhausted walk (a truncated window must never read
+#     as a clean one - the #1515 contract), so a dead query can
+#     never read as a clean window. The bounded page walk is the
+#     list-runs shape: per_page=100, a partial page ends the walk,
+#     and MAX_EVENT_CALLER_PAGES (default 10) full pages with more
+#     runs behind them (the API's total_count for the same window)
+#     is fatal with both numbers.
 #   startup_failure_patrol.sh ensure-label
 #     The incident-template labeling half (#1581, #886's unheld
 #     follow-up): creates the `kind/incident` label when missing and
@@ -311,7 +357,8 @@
 #   REPOSITORY        - e.g. "kubestellar/kubestellar-mcp" (list-runs,
 #                       patrol-body, clean-window-body, patrol-summary,
 #                       canary-summary, audit-tracker-closes,
-#                       patrol-liveness-count, stuck-queued-count)
+#                       patrol-liveness-count, stuck-queued-count,
+#                       event-caller-failure-count)
 #   PATROL_STATUS     - patrol-summary only: "pass" (query succeeded,
 #                       zero in-window runs - a clean window), "burst"
 #                       (query succeeded, one or more runs), or
@@ -358,6 +405,48 @@
 #                       canary runs, so a partial sweep converges).
 #                       A non-numeric value fails loudly exactly like
 #                       LOOKBACK_HOURS.
+#   EVENT_CALLER_WINDOW_HOURS - event-caller-failure-count only: the
+#                       lookback window over the watched workflows'
+#                       startup_failure runs (default 26, the same
+#                       one-daily-slot-plus-slack shape LOOKBACK_HOURS
+#                       uses, so a daily patrol never misses a window
+#                       that straddles two patrol runs; independent of
+#                       the stuck threshold and the liveness window so
+#                       either can move without dragging this one).
+#                       A non-numeric value fails loudly exactly like
+#                       LOOKBACK_HOURS, for the same false-all-clear
+#                       reason: a broken window computation must not
+#                       read as a clean window.
+#   EVENT_CALLER_MAX_PAGES - event-caller-failure-count only: the
+#                       page-walk bound (default 10 pages at
+#                       per_page=100). A non-numeric value fails
+#                       loudly exactly like LOOKBACK_HOURS.
+#   EVENT_CALLER_STATUS - canary-summary only: the canary's
+#                       event-caller step's verdict (the
+#                       event-caller-failure-count mode's status line
+#                       read by the step, or the literal query_error
+#                       when the step's query died before any output);
+#                       vocabulary unknown|clean|detected|query_error,
+#                       default "unknown" - never "clean" (an absent
+#                       measurement must not read as a measured-clean
+#                       window). Cross-checked against
+#                       EVENT_CALLER_RUN_COUNT (clean requires 0,
+#                       detected requires a positive integer,
+#                       query_error requires the literal "unknown"),
+#                       the same pair rule STUCK_STATUS carries.
+#   EVENT_CALLER_RUN_COUNT - canary-summary only: the event-caller
+#                       step's run count; default "unknown".
+#   EVENT_CALLER_ACTION - canary-summary only: what the event-caller
+#                       arm did about its window ("none" a measured
+#                       clean window that filed nothing, "issue"/
+#                       "comment" the alarm branch's filings; no
+#                       cancel_clean arm exists - the class has no
+#                       sweep, but the word stays in the vocabulary
+#                       so the shared arm-leg shape is identical);
+#                       vocabulary none|issue|comment|cancel_clean|
+#                       unknown, default "unknown" - never "none".
+#                       Cross-checked against EVENT_CALLER_STATUS the
+#                       same way STUCK_ACTION is against STUCK_STATUS.
 #   POLICY_CUTOFF     - list-runs only: ISO-8601 instant used as the
 #                       burst cutoff when the repository Actions policy
 #                       lookup gives none (the "configurable date"
@@ -507,6 +596,12 @@
 # alarm branch belongs to the caller), 1 on a failed or unparsable query
 # or a non-numeric STUCK_THRESHOLD_HOURS, so a dead query can never read
 # as a clean window.
+# event-caller-failure-count exit status: 0 on a successful query
+# whether the count is zero or non-zero (a non-zero count is the
+# detected state, the alarm branch belongs to the caller), 1 on a
+# failed or unparsable query, a non-numeric EVENT_CALLER_WINDOW_HOURS
+# or EVENT_CALLER_MAX_PAGES, or a page-cap-exhausted walk, so a dead
+# or truncated query can never read as a clean window.
 # audit-tracker-closes exit status: 0 on a successful audit (clean or
 # with historical violations - both are recorded facts), 1 on a failed
 # listing, comments or events query, on an unparsable page, on a page
@@ -615,6 +710,59 @@ CLEAN_WINDOW_HEADING="## Clean window: pull_request_target startup_failure burst
 # dropped binding surfaces as unmeasured, not as an all-clear.
 STUCK_ACTION_VOCABULARY="none|issue|comment|cancel_clean|unknown"
 UNVALIDATED_ACTION_VOCABULARY="none|issue|comment|unknown"
+# The event-caller arm's action leg (#1712, the kb #4311 port, the
+# #1595 shape one window over): the same closed vocabulary the stuck
+# arm carries, including `cancel_clean` - the class has no sweep, but
+# the reserved word keeps the arm's vocabulary identical to the
+# shared STUCK_ACTION_VOCABULARY shape the stuck step's binding
+# writes, so a future wiring edit cannot mis-bind one for the other
+# and pass validation. `none` is a MEASURED clean window (the step
+# ran, found zero, filed nothing), `issue`/`comment` the alarm
+# branch's filings, `unknown` the unbound default - never `none`.
+EVENT_CALLER_ACTION_VOCABULARY="none|issue|comment|cancel_clean|unknown"
+
+# The watch table for the event-caller-failure-count mode (#1712,
+# the kb #4311 port): the five event-triggered workflows that
+# delegate their entire job body to kubestellar/infra reusables at
+# pinned SHAs and sit outside every startup-failure detector this
+# repository runs. Two columns, both load-bearing:
+#   file - the .github/workflows/<file> the drift suite joins on
+#          (a deleted workflow file leaves a stale entry);
+#   name - the workflow's top-level `name:` value, the field the
+#          Actions API's runs endpoint reports and the mode's --jq
+#          projection filters on (NOT the file name: the projection
+#          keys on API names, the same split the burst class's
+#          server-side event filter established; `?workflow_id=`
+#          would need one call per watched workflow).
+# Why these five and not the pull_request_target callers
+# (pr-verifier, greetings, ai-fix, copilot-automation): those four
+# sit inside the patrol's burst projection (PATROL_EVENT) and its
+# 26-hour window, so list-runs already counts them; these five fire
+# on `issues`, `issue_comment` and `pull_request` events, so the
+# burst projection drops them (the API's server-side event filter),
+# the notify-job health watch reads only scheduled workflows, and
+# the liveness legs count the same - the exact four-layer blindness
+# #1712 files. The class has a confirmed instance in this
+# repository: assignment-helper runs 47900382094 and 47900949422
+# (2026-12-07T19:2xZ, inside the Dec 5-7 burst window's run) both
+# concluded startup_failure with the zero-jobs signature and nothing
+# automated filed for either.
+# Pinned in BOTH directions by the drift suite
+# scripts/__tests__/event-caller-watch-table-drift.test.sh: an
+# entry whose file or name no longer matches the workflow tree
+# fails, and a sixth event-triggered infra-delegating caller that no
+# other detector covers lands un-enumerated.
+EVENT_CALLER_WATCH_TABLE="add-help-wanted.yml|Add Help Wanted Label
+assignment-helper.yml|Assignment Helper
+copilot-dco.yml|Copilot DCO
+feedback.yml|Feedback Wanted
+label-helper.yml|Label Helper"
+
+# The watch table's name column as a jq JSON array literal, built
+# from the table itself (not hand-copied) so the projection's
+# membership set cannot drift from the table the drift suite pins.
+# The mode inlines this literal into its --jq projection.
+EVENT_CALLER_WATCH_NAMES_JQ="$(printf '%s\n' "$EVENT_CALLER_WATCH_TABLE" | awk -F'|' '{printf "%s\"%s\"", (NR>1 ? "," : ""), $2}' | sed 's/^/[/; s/$/]/')"
 
 # The burst class the patrol scopes to (the cutoff's event).
 PATROL_EVENT="pull_request_target"
@@ -1068,6 +1216,9 @@ EOF2
     canary_notify_run_count="${NOTIFY_RUN_COUNT:-unknown}"
     canary_stuck_action="${STUCK_ACTION:-unknown}"
     canary_unvalidated_action="${UNVALIDATED_ACTION:-unknown}"
+    canary_event_caller_status="${EVENT_CALLER_STATUS:-unknown}"
+    canary_event_caller_run_count="${EVENT_CALLER_RUN_COUNT:-unknown}"
+    canary_event_caller_action="${EVENT_CALLER_ACTION:-unknown}"
     # Fail-fast vocabulary validation, before any emission: a
     # mis-bound value must not print a record that reads as a run
     # that happened. Each leg's vocabulary is the union of its
@@ -1167,6 +1318,100 @@ EOF2
         exit 1
         ;;
     esac
+    # The event-caller window's legs (#1712, the #1595 shape one
+    # window over): the status leg reads the event-caller step's own
+    # status line (clean|detected, written after a successful query)
+    # or the query_error a dead query maps to; the vocabulary is the
+    # count modes' status set plus the unknown default - never clean
+    # on an unbound leg, so a dropped binding surfaces as unmeasured
+    # rather than as an all-clear.
+    case "$canary_event_caller_status" in
+      unknown|clean|detected|query_error) ;;
+      *)
+        echo "startup_failure_patrol.sh: canary-summary: EVENT_CALLER_STATUS must be one of unknown|clean|detected|query_error (got '${canary_event_caller_status}')" >&2
+        exit 1
+        ;;
+    esac
+    # The event-caller arm's action leg: the same closed vocabulary
+    # the stuck arm carries (the shared arm-leg shape, cancel_clean
+    # reserved), validated against the shared
+    # EVENT_CALLER_ACTION_VOCABULARY constant.
+    case "$canary_event_caller_action" in
+      unknown|none|issue|comment|cancel_clean) ;;
+      *)
+        echo "startup_failure_patrol.sh: canary-summary: EVENT_CALLER_ACTION must be one of ${EVENT_CALLER_ACTION_VOCABULARY} (got '${canary_event_caller_action}')" >&2
+        exit 1
+        ;;
+    esac
+    # The status/action pair coherence (the same broken-hand-off
+    # guard the stuck pair carries): a measured event_caller status
+    # pins what its arm's action leg may say - a clean window only
+    # reaches the arm that filed nothing (none), a detected window
+    # always reaches a filing arm (never none), and a dead query
+    # cannot have filed anything (unknown). An unknown status keeps
+    # any action (the unbound-measurement case the fallback arms
+    # deliver), the same one-sided rule the stuck pair carries.
+    if [ "$canary_event_caller_status" = "clean" ]; then
+      case "$canary_event_caller_action" in
+        unknown|none) ;;
+        *)
+          echo "startup_failure_patrol.sh: canary-summary: a clean EVENT_CALLER_STATUS requires EVENT_CALLER_ACTION none (got '${canary_event_caller_action}')" >&2
+          exit 1
+          ;;
+      esac
+    fi
+    if [ "$canary_event_caller_status" = "detected" ]; then
+      case "$canary_event_caller_action" in
+        unknown|issue|comment) ;;
+        *)
+          echo "startup_failure_patrol.sh: canary-summary: a detected EVENT_CALLER_STATUS requires a filing EVENT_CALLER_ACTION, not none (got '${canary_event_caller_action}')" >&2
+          exit 1
+          ;;
+      esac
+    fi
+    if [ "$canary_event_caller_status" = "query_error" ]; then
+      if [ "$canary_event_caller_action" != "unknown" ]; then
+        echo "startup_failure_patrol.sh: canary-summary: a query_error EVENT_CALLER_STATUS requires the EVENT_CALLER_ACTION literal unknown (got '${canary_event_caller_action}')" >&2
+        exit 1
+      fi
+    fi
+    # The status/count cross-checks, the same shape the stuck legs
+    # carry: a bound verdict implies its count, so a binding pair
+    # that disagrees is a broken hand-off, rejected before emission.
+    # A count is only validated when its status is bound to a
+    # measured vocabulary value.
+    if [ "$canary_event_caller_status" = "clean" ]; then
+      case "$canary_event_caller_run_count" in
+        0) ;;
+        *)
+          echo "startup_failure_patrol.sh: canary-summary: a clean EVENT_CALLER_STATUS requires EVENT_CALLER_RUN_COUNT 0 (got '${canary_event_caller_run_count}')" >&2
+          exit 1
+          ;;
+      esac
+    fi
+    if [ "$canary_event_caller_status" = "detected" ]; then
+      case "$canary_event_caller_run_count" in
+        ''|*[!0-9]*|0)
+          echo "startup_failure_patrol.sh: canary-summary: a detected EVENT_CALLER_STATUS requires a positive-integer EVENT_CALLER_RUN_COUNT (got '${canary_event_caller_run_count}')" >&2
+          exit 1
+          ;;
+      esac
+    fi
+    if [ "$canary_event_caller_status" = "query_error" ] && [ "$canary_event_caller_run_count" != "unknown" ]; then
+      echo "startup_failure_patrol.sh: canary-summary: a query_error EVENT_CALLER_STATUS requires the EVENT_CALLER_RUN_COUNT literal unknown (got '${canary_event_caller_run_count}')" >&2
+      exit 1
+    fi
+    # An unknown status may carry any count EXCEPT a measured pair
+    # reading as one (the one-sided rule): an unknown status with a
+    # bound count is a broken binding, the same shape the stuck
+    # legs' cross-check rejects (only the fallback pair
+    # unknown/unknown reads as the absent measurement - a successful
+    # query prints clean|detected, so an unknown status riding a
+    # numeric count cannot have come from the mode).
+    if [ "$canary_event_caller_status" = "unknown" ] && [ "$canary_event_caller_run_count" != "unknown" ]; then
+      echo "startup_failure_patrol.sh: canary-summary: an unknown EVENT_CALLER_STATUS requires the EVENT_CALLER_RUN_COUNT literal unknown (got '${canary_event_caller_run_count}')" >&2
+      exit 1
+    fi
     # The status/action pair coherence (the #1595 half's own guard,
     # the same broken-hand-off class the status/count cross-checks
     # below reject): a measured stuck_status pins what its arm's
@@ -1249,16 +1494,18 @@ EOF2
     # after notify_run_count, before the run-wide action - the same
     # additive-not-rename shape every prior record extension took, so
     # an existing grep over the record's earlier keys cannot break.
-    printf 'CANARY_SUMMARY: {"patrol_liveness":"%s","audit_liveness":"%s","label_liveness":"%s","fold_liveness":"%s","stuck_status":"%s","stuck_run_count":"%s","notify_status":"%s","notify_run_count":"%s","stuck_action":"%s","unvalidated_action":"%s","action":"%s"}\n' \
+    printf 'CANARY_SUMMARY: {"patrol_liveness":"%s","audit_liveness":"%s","label_liveness":"%s","fold_liveness":"%s","stuck_status":"%s","stuck_run_count":"%s","notify_status":"%s","notify_run_count":"%s","stuck_action":"%s","unvalidated_action":"%s","event_caller_status":"%s","event_caller_run_count":"%s","event_caller_action":"%s","action":"%s"}\n' \
       "$canary_patrol_liveness" "$canary_audit_liveness" "$canary_label_liveness" "$canary_fold_liveness" "$canary_stuck_status" "$canary_stuck_run_count" \
-      "$canary_notify_status" "$canary_notify_run_count" "$canary_stuck_action" "$canary_unvalidated_action" "${CANARY_ACTION:-unknown}"
+      "$canary_notify_status" "$canary_notify_run_count" "$canary_stuck_action" "$canary_unvalidated_action" \
+      "$canary_event_caller_status" "$canary_event_caller_run_count" "$canary_event_caller_action" "${CANARY_ACTION:-unknown}"
     if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
       printf '### Canary summary\n\n' >> "$GITHUB_STEP_SUMMARY"
-      printf '| patrol_liveness | audit_liveness | label_liveness | fold_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | stuck_action | unvalidated_action | action |\n' >> "$GITHUB_STEP_SUMMARY"
-      printf '|-----------------|----------------|----------------|--------------|-----------------|---------------|------------------|--------------|--------------------|--------|\n' >> "$GITHUB_STEP_SUMMARY"
-      printf '| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n' \
+      printf '| patrol_liveness | audit_liveness | label_liveness | fold_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | stuck_action | unvalidated_action | event_caller_status | event_caller_run_count | event_caller_action | action |\n' >> "$GITHUB_STEP_SUMMARY"
+      printf '|-----------------|----------------|----------------|--------------|-----------------|---------------|------------------|--------------|--------------------|-------------------|---------------------|--------------------|--------|\n' >> "$GITHUB_STEP_SUMMARY"
+      printf '| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n' \
         "$canary_patrol_liveness" "$canary_audit_liveness" "$canary_label_liveness" "$canary_fold_liveness" "$canary_stuck_status" "$canary_stuck_run_count" \
-        "$canary_notify_status" "$canary_notify_run_count" "$canary_stuck_action" "$canary_unvalidated_action" "${CANARY_ACTION:-unknown}" \
+        "$canary_notify_status" "$canary_notify_run_count" "$canary_stuck_action" "$canary_unvalidated_action" \
+        "$canary_event_caller_status" "$canary_event_caller_run_count" "$canary_event_caller_action" "${CANARY_ACTION:-unknown}" \
         >> "$GITHUB_STEP_SUMMARY"
     fi
     # A dead query on any leg must not read as a passing canary: the
@@ -1267,7 +1514,8 @@ EOF2
     # alarm belongs to the step that filed it).
     if [ "$canary_patrol_liveness" = "query_error" ] || \
        [ "$canary_stuck_status" = "query_error" ] || \
-       [ "$canary_notify_status" = "query_error" ]; then
+       [ "$canary_notify_status" = "query_error" ] || \
+       [ "$canary_event_caller_status" = "query_error" ]; then
       exit 1
     fi
     ;;
@@ -1433,6 +1681,145 @@ EOF2
         ;;
     esac
     printf 'run_count=%s\n' "$stuck_runs"
+    ;;
+  event-caller-failure-count)
+    # The event-triggered reusable-caller observer (#1712, the
+    # console-kb #4311 / console #26039 sibling class): counts the
+    # window's startup_failure runs whose workflow name is in
+    # EVENT_CALLER_WATCH_TABLE. No other detector can see this
+    # class - the four-layer blindness the mode's header comment
+    # documents - so the count is the only signal a stale infra pin
+    # or a callee contract change on one of the five callers can
+    # produce. The query is ONE repository-wide runs call (the
+    # `?workflow_id=` form would need five), with the name filter
+    # riding in the --jq projection (the same split the burst class
+    # established) and BOTH window ends bounded server-side:
+    # `created=<since>..<until>` (an open-ended `..*` page serves
+    # the repository's newest matching runs, which would serve
+    # December Greetings runs on page 1 of a June-window by-hand
+    # query and count zero watched names - the exact false clean
+    # this mode exists to prevent).
+    require REPOSITORY
+    # A non-numeric EVENT_CALLER_WINDOW_HOURS would make `date -u -d`
+    # fail silently, the API would answer the empty window with
+    # total_count: 0, and the mode would report a clean window it
+    # never checked - the exact false all-clear the exit-1 contract
+    # exists to prevent (the LOOKBACK_HOURS guard, applied here the
+    # same way stuck-queued-count applies it to STUCK_THRESHOLD_HOURS).
+    event_caller_window_hours="${EVENT_CALLER_WINDOW_HOURS:-26}"
+    case "$event_caller_window_hours" in
+      ''|*[!0-9]*)
+        echo "startup_failure_patrol.sh: event-caller-failure-count: EVENT_CALLER_WINDOW_HOURS must be a positive integer (got '${event_caller_window_hours}')" >&2
+        exit 1
+        ;;
+    esac
+    event_caller_max_pages="${EVENT_CALLER_MAX_PAGES:-10}"
+    case "$event_caller_max_pages" in
+      ''|*[!0-9]*)
+        echo "startup_failure_patrol.sh: event-caller-failure-count: EVENT_CALLER_MAX_PAGES must be a positive integer (got '${event_caller_max_pages}')" >&2
+        exit 1
+        ;;
+    esac
+    gh_bin="${GH:-gh}"
+    event_caller_since="$(date -u -d "${event_caller_window_hours} hours ago" '+%Y-%m-%dT%H:%M:%SZ')"
+    # The window's upper bound is NOW: the same `date -u` the lower
+    # bound reads, so both ends come from one clock (a runner clock
+    # skewed ahead of the API's created timestamps would otherwise
+    # leave a sliver the server-side window cuts off at <until>).
+    event_caller_until="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+    # The page walk is the list-runs shape: per_page=100, a partial
+    # page is the last, MAX pages bounds the loop, and a
+    # cap-exhausted walk is FATAL (the #1515 polarity: a truncated
+    # window must never read as a clean one) when the API's own
+    # total_count for the same window query exceeds the fetched
+    # total. The projection counts each page's watched-name runs
+    # client-side (the API exposes no server-side name filter), so
+    # the count is the SUM of the walked pages, verified against
+    # the server-computed total the same way list-runs verifies its
+    # window.
+    event_caller_count=0
+    event_caller_page=1
+    event_caller_window_total=""
+    event_caller_fetched_total=0
+    while [ "$event_caller_page" -le "$event_caller_max_pages" ]; do
+      # The projection emits the page's bookkeeping before the
+      # count line: `# window_total <n>` (the server-computed
+      # total_count, when the response carries it) and `# page_runs
+      # <n>` (this page's in-window run count, so the stop condition
+      # compares like with like), then the page's watched-name
+      # count. No quotes around the command substitution, and 2>&1
+      # inside it so a failed query's error text is captured in the
+      # output (the list-runs capture shape); a failure is fatal
+      # (a dead query must never read as a clean window). gh's
+      # stderr warnings merge into the same capture, so the marker
+      # reads below take only their own lines.
+      if ! event_caller_page_out="$("$gh_bin" api \
+        "repos/${REPOSITORY}/actions/runs?status=startup_failure&created=${event_caller_since}..${event_caller_until}&per_page=100&page=${event_caller_page}" \
+        --jq "(if .total_count then \"# window_total \" + (.total_count | tostring) else empty end),
+              (.workflow_runs | (length | \"# page_runs \" + tostring),
+                ([.[] | select(.name as \$n | ${EVENT_CALLER_WATCH_NAMES_JQ} | index(\$n))] | length | tostring))" 2>&1)"; then
+        echo "startup_failure_patrol.sh: event-caller-failure-count: gh api failed for repo=${REPOSITORY} status=startup_failure window=${event_caller_since}..${event_caller_until} page=${event_caller_page}: ${event_caller_page_out}" >&2
+        exit 1
+      fi
+      event_caller_page_total="$(printf '%s\n' "$event_caller_page_out" | sed -n 's/^# window_total //p' | tail -1)"
+      if [ -n "$event_caller_page_total" ]; then
+        event_caller_window_total="$event_caller_page_total"
+      fi
+      event_caller_page_runs="$(printf '%s\n' "$event_caller_page_out" | sed -n 's/^# page_runs //p' | tail -1)"
+      event_caller_page_count="$(printf '%s\n' "$event_caller_page_out" | sed -n '/^# /d; /^[0-9][0-9]*$/p' | tail -1)"
+      # An unparsable page must not silently truncate the window:
+      # fail loudly instead (the same polarity the cancel mode's
+      # unparsable-id guard carries).
+      case "$event_caller_page_runs" in
+        ''|*[!0-9]*)
+          echo "startup_failure_patrol.sh: event-caller-failure-count: unparsable page_runs marker for repo=${REPOSITORY} status=startup_failure (got '${event_caller_page_runs}')" >&2
+          exit 1
+          ;;
+      esac
+      case "$event_caller_page_count" in
+        ''|*[!0-9]*)
+          echo "startup_failure_patrol.sh: event-caller-failure-count: unparsable watched-name count for repo=${REPOSITORY} status=startup_failure (got '${event_caller_page_count}')" >&2
+          exit 1
+          ;;
+      esac
+      event_caller_count=$((event_caller_count + event_caller_page_count))
+      event_caller_fetched_total=$((event_caller_fetched_total + event_caller_page_runs))
+      if [ "$event_caller_page_runs" -lt 100 ]; then
+        break
+      fi
+      event_caller_page=$((event_caller_page + 1))
+    done
+    # The cap check (the #1515 contract, the list-runs port): a walk
+    # that consumed every allowed page without a partial one may
+    # have left runs behind, and the API's total_count is the exact
+    # in-window total, so when it exceeds the fetched total the mode
+    # fails loudly with both numbers instead of reporting a
+    # truncated window as clean. A response with no total_count
+    # cannot be verified either way: the walk is reported unverified
+    # rather than assumed complete, so no silent path remains.
+    if [ "$event_caller_page" -gt "$event_caller_max_pages" ]; then
+      case "$event_caller_window_total" in
+        ''|*[!0-9]*) event_caller_window_total="" ;;
+      esac
+      if [ -n "$event_caller_window_total" ] && [ "$event_caller_window_total" -gt "$event_caller_fetched_total" ]; then
+        echo "startup_failure_patrol.sh: event-caller-failure-count: page cap truncated the window for repo=${REPOSITORY}: the API reports ${event_caller_window_total} startup_failure runs in ${event_caller_since}..${event_caller_until} but the ${event_caller_max_pages}-page walk fetched only ${event_caller_fetched_total}; raise EVENT_CALLER_MAX_PAGES so the mode counts the whole window - a truncated window must never read as a clean one (#1515, the homebrew-tap#905 contract ported)" >&2
+        exit 1
+      fi
+      if [ -z "$event_caller_window_total" ]; then
+        echo "startup_failure_patrol.sh: event-caller-failure-count: page cap reached for repo=${REPOSITORY} and the API response carried no total_count to verify the window against: fetched ${event_caller_fetched_total} runs in ${event_caller_max_pages} full pages; raise EVENT_CALLER_MAX_PAGES or verify the window total by hand - a capped walk must not report a truncated window as complete (#1515, the homebrew-tap#905 contract ported)" >&2
+        exit 1
+      fi
+    fi
+    # A non-zero count is the DETECTED state and still exits 0 (the
+    # alarm branch - filing the event-caller tracker - belongs to
+    # the caller, the same polarity every count mode carries for its
+    # window).
+    printf 'run_count=%s\n' "$event_caller_count"
+    if [ "$event_caller_count" -eq 0 ]; then
+      printf 'status=clean\n'
+    else
+      printf 'status=detected\n'
+    fi
     ;;
   stuck-queued-cancel)
     # The remediation half of the run-that-never-starts class (#1578,
@@ -2217,7 +2604,7 @@ EOF5
     fi
     ;;
   *)
-    echo "startup_failure_patrol.sh: unknown mode '$mode' (expected list-runs|patrol-body|clean-window-body|patrol-summary|canary-summary|patrol-liveness-count|stuck-queued-count|stuck-queued-cancel|stuck-queued-residue-count|audit-tracker-closes|ensure-label|select-tracker)" >&2
+    echo "startup_failure_patrol.sh: unknown mode '$mode' (expected list-runs|patrol-body|clean-window-body|patrol-summary|canary-summary|patrol-liveness-count|stuck-queued-count|event-caller-failure-count|stuck-queued-cancel|stuck-queued-residue-count|audit-tracker-closes|ensure-label|select-tracker)" >&2
     exit 1
     ;;
 esac
