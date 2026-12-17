@@ -89,7 +89,9 @@ Alert rules aligned with the SLOs in [`../slo.md`](../slo.md):
 - `MCPServerHighGitOpsDriftLatencyP95` — p95 GitOps drift-detection
   operation latency (`mcpserver_gitops_drift_duration_seconds`) versus a
   general operational threshold (10s); not tied to a formal SLO in
-  [`../slo.md`](../slo.md) (`kubestellar-deploy`-only). Unlike
+  [`../slo.md`](../slo.md) (both binaries: `kubestellar-ops`' `detect_drift`
+  and `kubestellar-deploy`'s gitops paths both run the detector, unlike
+  the sync pair; see kubestellar-mcp#1702). Unlike
   `mcpserver_gitops_drift_total`'s informational counts (see the note on
   `MCPServerHighGitOpsSyncFailureRate` above), duration reflects actual
   operation health rather than drift's informational missing/modified
@@ -97,7 +99,9 @@ Alert rules aligned with the SLOs in [`../slo.md`](../slo.md):
 - `MCPServerGitOpsDriftCheckErrors` — at least one GitOps drift check
   could not be completed in the last 15m
   (`increase(mcpserver_gitops_drift_total{drift_type="error"}[15m]) > 0`;
-  `kubestellar-deploy`-only). Count-based like
+  both binaries: `kubestellar-ops`' `detect_drift` and
+  `kubestellar-deploy`'s gitops paths both record this series, unlike
+  the sync pair; see kubestellar-mcp#1702). Count-based like
   `MCPServerBlockedIPAttempts`/`MCPServerProtocolErrors`, not a rate over
   drift volume. A `drift_type="error"` value is **not drift**: it marks a
   resource whose check failed (API error, RBAC denial, mapper failure) or

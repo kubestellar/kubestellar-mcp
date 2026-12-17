@@ -38,10 +38,31 @@ func toolDetectDrift(ctx context.Context, d *handlers.Deps, args map[string]inte
 		return fmt.Sprintf("Failed to create client config: %v", err), true, metrics.ClassifyError(err)
 	}
 
-	// Determine cluster name for output
+	// Determine cluster name for output. A caller that omits "cluster"
+	// runs against the kubeconfig's current context; the tool response
+	// keeps the display sentinel, while the metrics attribution below
+	// resolves the real current-context name so the observation can land
+	// on that cluster's own series (a registered kubeconfig context)
+	// instead of permanently on the fixed cluster="other" label the
+	// "current-context" sentinel maps to (kubestellar-mcp#1702).
 	clusterName := cluster
 	if clusterName == "" {
 		clusterName = "current-context"
+	}
+
+	// metricsClusterName is the name handed to the drift detector (whose
+	// DetectDrift passes it to metrics.RecordGitOpsDrift, where the
+	// #1634 recording boundary bounds it against the registered
+	// discovered set). It is the caller-supplied name when there was
+	// one, else the resolved current-context name: the display sentinel
+	// must not reach the recorder, because no kubeconfig context is ever
+	// named "current-context", so it can never be in the registered set
+	// and every current-context observation would collapse onto
+	// cluster="other". A resolution failure hands the recorder "" (the
+	// boundary normalizes that to "none") rather than the sentinel.
+	metricsClusterName := cluster
+	if metricsClusterName == "" {
+		metricsClusterName = d.ResolveCurrentContextName()
 	}
 
 	// Read manifests from git
@@ -81,7 +102,10 @@ func toolDetectDrift(ctx context.Context, d *handlers.Deps, args map[string]inte
 	}
 
 	// Detect drift
-	drifts, err := detector.DetectDrift(ctx, manifests, clusterName)
+	// metricsClusterName (not the display sentinel) is what reaches the
+	// detector and through it metrics.RecordGitOpsDrift; see the
+	// metricsClusterName block above.
+	drifts, err := detector.DetectDrift(ctx, manifests, metricsClusterName)
 	if err != nil {
 		return fmt.Sprintf("Failed to detect drift: %v", err), true, metrics.ClassifyError(err)
 	}

@@ -12,6 +12,8 @@ import (
 	"k8s.io/client-go/kubernetes"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/rest"
+
+	"github.com/kubestellar/kubestellar-mcp/pkg/cluster"
 )
 
 const testKubeconfig = `apiVersion: v1
@@ -228,5 +230,96 @@ func TestNewFactories_FallbackWhenUnset(t *testing.T) {
 	det, err := d.NewDriftDetector(&rest.Config{Host: "https://api.example.local"})
 	if err == nil && det == nil {
 		t.Fatal("NewDriftDetector fallback returned (nil, nil)")
+	}
+}
+
+// fakeCurrentContextDiscoverer adapts a *cluster.Discoverer to the
+// Discoverer interface plus GetCurrentContext, the shape production
+// wiring hands the drift handler's attribution seam.
+type fakeCurrentContextDiscoverer struct {
+	current string
+	err     error
+}
+
+func (f *fakeCurrentContextDiscoverer) DiscoverClusters(_ string) ([]cluster.ClusterInfo, error) {
+	return nil, nil
+}
+
+func (f *fakeCurrentContextDiscoverer) CheckHealthByContext(_ string) (*cluster.HealthInfo, error) {
+	return nil, nil
+}
+
+func (f *fakeCurrentContextDiscoverer) GetCurrentContext() (string, error) {
+	return f.current, f.err
+}
+
+// TestResolveCurrentContextName covers every arm of the #1702 metrics
+// attribution seam: the injected resolver wins (both its success and its
+// error arm), the real Discoverer's GetCurrentContext is consulted when
+// no resolver is injected (success, error, and empty-name arms), and a
+// Deps with neither seam (or whose Discoverer lacks GetCurrentContext)
+// returns "" rather than a display sentinel - the recording boundary
+// normalizes "" to "none", never minting a permanent "current-context"
+// series.
+func TestResolveCurrentContextName(t *testing.T) {
+	t.Run("injected resolver returns the name", func(t *testing.T) {
+		d := &Deps{CurrentContextResolver: func() (string, error) { return "beta", nil }}
+		if got := d.ResolveCurrentContextName(); got != "beta" {
+			t.Fatalf("ResolveCurrentContextName() = %q, want beta", got)
+		}
+	})
+
+	t.Run("injected resolver error returns empty", func(t *testing.T) {
+		d := &Deps{CurrentContextResolver: func() (string, error) { return "", errors.New("no kubeconfig") }}
+		if got := d.ResolveCurrentContextName(); got != "" {
+			t.Fatalf("ResolveCurrentContextName() = %q, want empty on resolver error", got)
+		}
+	})
+
+	t.Run("injected resolver empty name returns empty", func(t *testing.T) {
+		d := &Deps{CurrentContextResolver: func() (string, error) { return "", nil }}
+		if got := d.ResolveCurrentContextName(); got != "" {
+			t.Fatalf("ResolveCurrentContextName() = %q, want empty for an empty resolved name", got)
+		}
+	})
+
+	t.Run("discoverer current context is used", func(t *testing.T) {
+		d := &Deps{Discoverer: &fakeCurrentContextDiscoverer{current: "ctx1"}}
+		if got := d.ResolveCurrentContextName(); got != "ctx1" {
+			t.Fatalf("ResolveCurrentContextName() = %q, want ctx1", got)
+		}
+	})
+
+	t.Run("discoverer error returns empty", func(t *testing.T) {
+		d := &Deps{Discoverer: &fakeCurrentContextDiscoverer{err: errors.New("unreadable kubeconfig")}}
+		if got := d.ResolveCurrentContextName(); got != "" {
+			t.Fatalf("ResolveCurrentContextName() = %q, want empty on discoverer error", got)
+		}
+	})
+
+	t.Run("nil discoverer returns empty", func(t *testing.T) {
+		d := &Deps{}
+		if got := d.ResolveCurrentContextName(); got != "" {
+			t.Fatalf("ResolveCurrentContextName() = %q, want empty with no seam at all", got)
+		}
+	})
+}
+
+// discovererWithoutCurrentContext satisfies Discoverer but not
+// GetCurrentContext, pinning the type-assertion miss arm.
+type discovererWithoutCurrentContext struct{}
+
+func (discovererWithoutCurrentContext) DiscoverClusters(_ string) ([]cluster.ClusterInfo, error) {
+	return nil, nil
+}
+
+func (discovererWithoutCurrentContext) CheckHealthByContext(_ string) (*cluster.HealthInfo, error) {
+	return nil, nil
+}
+
+func TestResolveCurrentContextName_DiscovererWithoutCurrentContext(t *testing.T) {
+	d := &Deps{Discoverer: discovererWithoutCurrentContext{}}
+	if got := d.ResolveCurrentContextName(); got != "" {
+		t.Fatalf("ResolveCurrentContextName() = %q, want empty when the Discoverer has no GetCurrentContext", got)
 	}
 }

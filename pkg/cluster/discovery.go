@@ -10,6 +10,8 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/client-go/tools/clientcmd/api"
 	"k8s.io/klog/v2"
+
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 )
 
 const healthCheckTimeout = 10 * time.Second
@@ -94,7 +96,22 @@ func DiscoverRawClusterEntries(rawConfig api.Config, onSkipped func(contextName,
 	return entries
 }
 
-// DiscoverClusters discovers clusters from the specified source
+// DiscoverClusters discovers clusters from the specified source. Every
+// successful call also registers the discovered name set with
+// metrics.SetDiscoveredClusters, mirroring the deploy binary's
+// multicluster.ClientManager.DiscoverClusters: the two discoverers share
+// DiscoverRawClusterEntries, so the name sets cannot diverge, and this is
+// the choke point the ops binary's tool-call paths already funnel through
+// (pkg/mcp/server's per-call cluster-label validation calls it lazily on
+// every tools/call that names a cluster, and the list_clusters /
+// get_cluster_health tools call it directly). Before this registration
+// landed, a kubestellar-ops process with --metrics-addr set never
+// registered a set at all, so the #1634 recording boundary's conservative
+// fallback mapped every cluster-labeled observation - including a
+// detect_drift call naming a valid kubeconfig context - onto the fixed
+// cluster="other" label for the process's whole life, collapsing the
+// per-cluster series the drift alerts and runbooks tell responders to
+// isolate (kubestellar-mcp#1702).
 func (d *Discoverer) DiscoverClusters(source string) ([]ClusterInfo, error) {
 	var clusters []ClusterInfo
 
@@ -119,6 +136,20 @@ func (d *Discoverer) DiscoverClusters(source string) ([]ClusterInfo, error) {
 
 	// TODO: Add KubeStellar discovery when source is "kubestellar" or "all"
 	// This will query ManagedCluster CRDs from an ITS cluster
+
+	// Register the discovered name set with the metrics recording
+	// boundary, the same registration ClientManager.DiscoverClusters
+	// performs on the deploy binary (see the method comment). A nil or
+	// empty clusters slice registers an empty set rather than skipping
+	// the call, matching SetDiscoveredClusters's whole-snapshot
+	// replacement semantics: discovery ran, found nothing, so every
+	// cluster-labeled observation bounds to "other" rather than riding a
+	// stale earlier registration.
+	discoveredNames := make([]string, 0, len(clusters))
+	for _, c := range clusters {
+		discoveredNames = append(discoveredNames, c.Name)
+	}
+	metrics.SetDiscoveredClusters(discoveredNames)
 
 	return clusters, nil
 }
