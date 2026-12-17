@@ -618,11 +618,15 @@ func RecordAIQuery(provider string, duration time.Duration, err error, errKind E
 // RecordGitOpsSync records the per-action outcome counts and total duration
 // of a completed GitOps sync operation. counts keys must be one of the
 // closed SyncAction string values (created/updated/unchanged/failed/
-// skipped); zero-valued or absent actions are not recorded.
+// skipped); zero-valued or absent actions are not recorded. cluster is
+// bounded at this recording boundary (kubestellar-mcp#1634) exactly as
+// RecordMulticlusterOperation bounds it: "" normalizes to "none" and a name
+// not in the registered discovered set (SetDiscoveredClusters) maps to
+// "other" - the gitops callers run after GetConfig resolved the name
+// against the kubeconfig, but this is the boundary that keeps the
+// invariant true even for a future caller that forgets that ordering.
 func RecordGitOpsSync(cluster string, duration time.Duration, counts map[string]int) {
-	if cluster == "" {
-		cluster = unknownCluster
-	}
+	cluster = boundedClusterLabel(cluster)
 
 	for action, n := range counts {
 		if n > 0 {
@@ -635,11 +639,10 @@ func RecordGitOpsSync(cluster string, duration time.Duration, counts map[string]
 // RecordGitOpsDrift records the per-type drift counts and total duration of
 // a completed GitOps drift-detection operation. counts keys must be one of
 // the closed DriftType string values (missing/modified/error); zero-valued or
-// absent types are not recorded.
+// absent types are not recorded. cluster is bounded at this recording
+// boundary (kubestellar-mcp#1634) exactly as RecordGitOpsSync bounds it.
 func RecordGitOpsDrift(cluster string, duration time.Duration, counts map[string]int) {
-	if cluster == "" {
-		cluster = unknownCluster
-	}
+	cluster = boundedClusterLabel(cluster)
 
 	for driftType, n := range counts {
 		if n > 0 {
