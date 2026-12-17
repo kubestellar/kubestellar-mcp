@@ -136,6 +136,8 @@ func (s *Server) SetTransport(r io.Reader, w io.Writer) {
 // s.send, and the Loop writes its own parse-error replies under the same
 // s.mu, so all output to s.writer stays serialized on one mutex.
 func (s *Server) Run(ctx context.Context) error {
+	s.registerDiscoveredClusters()
+
 	loop := rpcloop.NewLoop(s.reader, s.writer)
 	loop.SetWriteMutex(&s.mu)
 
@@ -349,6 +351,40 @@ func (s *Server) boundedClusterLabel(cluster string) string {
 		}
 	}
 	return otherClusterLabel
+}
+
+// registerDiscoveredClusters runs one kubeconfig discovery at server
+// startup so the metrics recording boundary (kubestellar-mcp#1634) holds a
+// registered discovered-cluster set from the first tool call, not only
+// after the session's first discovery-triggering call (kubestellar-mcp#1706).
+// Before this, a cold kubestellar-ops process whose session called only
+// detect_drift (with or without a "cluster" argument) never ran any path
+// that registers the set - the #1702 attribution seam resolves the real
+// current-context name but GetCurrentContext does not register, and the
+// dispatch seam's boundedClusterLabel early-returns on an empty cluster
+// argument - so every observation recorded cluster="other" for the
+// process's whole life, the exact defect #1702 filed against surviving
+// #1702's merge for this call pattern. The deploy binary does not share
+// the gap: every fan-out funnels through ClientManager.DiscoverClusters,
+// which registers on first use.
+//
+// The result is discarded: the call is for its SetDiscoveredClusters
+// side effect (cluster.Discoverer.DiscoverClusters registers the
+// discovered name set on every successful run). A failure logs and
+// continues rather than failing the server: the recording boundary's
+// conservative fallback then bounds every name to "other", which is
+// exactly the pre-#1706 behavior for a broken kubeconfig, so a
+// misconfigured startup degrades to the status quo instead of refusing
+// to serve. Re-registration keeps its whole-snapshot replacement
+// semantics: later discovery-triggering tool calls refresh the set as
+// they always have.
+func (s *Server) registerDiscoveredClusters() {
+	if s.discoverer == nil {
+		return
+	}
+	if _, err := s.discoverer.DiscoverClusters("kubeconfig"); err != nil {
+		klog.Warningf("startup cluster discovery failed; metrics cluster labels bound to %q until a discovery-triggering call succeeds: %v", otherClusterLabel, err)
+	}
 }
 
 func (s *Server) sendResult(id interface{}, result interface{}) {
