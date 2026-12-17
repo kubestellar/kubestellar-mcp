@@ -357,6 +357,11 @@ func jsonUnmarshalTypeError() error {
 }
 
 func TestRecordGitOpsSync(t *testing.T) {
+	// #1634's recording-boundary bound maps an unregistered name to
+	// "other", so a test asserting a named series must register the name
+	// first (in production the gitops callers run after GetConfig resolved
+	// the name against the kubeconfig, which discovery registered).
+	registerDiscoveredClustersForTest(t, "prod-east")
 	RecordGitOpsSync("prod-east", 15*time.Millisecond, map[string]int{
 		"created":   2,
 		"updated":   0,
@@ -418,6 +423,7 @@ func TestRecordGitOpsSyncEmptyClusterNormalizesToNone(t *testing.T) {
 }
 
 func TestRecordGitOpsDrift(t *testing.T) {
+	registerDiscoveredClustersForTest(t, "prod-east")
 	RecordGitOpsDrift("prod-east", 8*time.Millisecond, map[string]int{
 		"missing":  1,
 		"modified": 0,
@@ -475,6 +481,7 @@ func TestRecordGitOpsDriftErrorKindDistinctSeries(t *testing.T) {
 	// kubestellar-mcp#1490) must land on its own series, distinct from
 	// missing: an operator watching the metric tells "we could not look"
 	// from "genuinely absent" by the label value alone.
+	registerDiscoveredClustersForTest(t, "denied-cluster")
 	RecordGitOpsDrift("denied-cluster", 3*time.Millisecond, map[string]int{
 		"error":   2,
 		"missing": 1,
@@ -506,6 +513,7 @@ func TestRecordGitOpsDriftNoDrifts(t *testing.T) {
 	// Exercise the common "no drift detected" path: an empty counts map
 	// must still record a duration observation with zero counter series
 	// added.
+	registerDiscoveredClustersForTest(t, "clean-cluster")
 	RecordGitOpsDrift("clean-cluster", time.Millisecond, map[string]int{})
 
 	families := gather(t)
