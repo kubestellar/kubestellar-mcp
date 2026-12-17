@@ -676,6 +676,28 @@ down with no one aware, for an unbounded number of weeks.
    reads and validates both legs fail-fast against the shared
    vocabulary constants and emits them after `notify_run_count`,
    before the run-wide `action`.
+   **The event-caller legs (#1712's record half, the stuck legs'
+   shape one window over): `EVENT_CALLER_STATUS` (vocabulary
+   `unknown|clean|detected|query_error`), `EVENT_CALLER_RUN_COUNT`
+   and `EVENT_CALLER_ACTION` (vocabulary
+   `none|issue|comment|cancel_clean|unknown`, the shared arm-leg
+   vocabulary; no sweep exists for this class, `cancel_clean` is
+   reserved) ride the record after `unvalidated_action`, with the
+   same absent-measurement `unknown` defaults (never `clean`, never
+   `none`), the same fail-fast vocabulary validation, and the same
+   status/count and status/action cross-checks the stuck legs
+   carry (clean requires 0 and `none`; detected requires a positive
+   integer and a filing action; `query_error` requires the literal
+   `unknown` pair). The workflow half is wired the same way: the
+   canary's `Check for event-caller startup failures` step
+   publishes `count`/`status` to `$GITHUB_OUTPUT` before its alarm
+   branch and its `event_caller_action` output on every non-error
+   exit path, and the `Write canary outcome record` step binds
+   `EVENT_CALLER_STATUS`/`EVENT_CALLER_RUN_COUNT`/
+   `EVENT_CALLER_ACTION` from those outputs with the
+   `|| 'unknown'` defaults; a `query_error` on the leg re-reds the
+   summary step after emitting (the same rule every window's dead
+   query carries).
    **The workflow half is wired: the canary's `Write canary
    outcome record` step binds the stuck arm's `STUCK_ACTION` from
    the stuck step's own `stuck_action` output**, with the
@@ -714,6 +736,97 @@ down with no one aware, for an unbounded number of weeks.
    holds this paragraph to the workflow's actual wiring state in
    both directions, the same shape the stuck-queued wiring suite
    holds item 12.
+14. **Five event-triggered reusable-caller workflows sat outside
+   every startup-failure detector until the event-caller leg
+   landed** (kubestellar-mcp#1712, the console-kb #4311 /
+   kubestellar/console #26039 sibling class, the same finding
+   family item 12's stuck-queued detector closed for the
+   run-that-never-starts class): `add-help-wanted.yml`,
+   `assignment-helper.yml`, `copilot-dco.yml`, `feedback.yml` and
+   `label-helper.yml` fire on `issues`, `issue_comment` and
+   `pull_request` events and delegate their entire job bodies to
+   `kubestellar/infra` reusables at pinned SHA `220beeeb` - the
+   same stale-pin shape that produced the recorded incident
+   classes (the #567/#877 nonexistent-callee startup failures, the
+   Dec 5-7 org-wide burst). No detector could see them fail at
+   startup, four layers deep: the patrol's burst projection
+   queries `status=startup_failure&event=pull_request_target`
+   (a server-side filter, so the API itself drops an `issues`,
+   `issue_comment` or `pull_request` run before any client sees
+   it); the canary's liveness legs count runs of *scheduled*
+   workflows over a 24h window (an event-triggered workflow has no
+   cron to be late against); the notify-job health watch reads the
+   `notify` job conclusions of the seven watched scheduled
+   workflows (none of the five has a `notify` job at all); and the
+   stuck-queued detector counts runs still `queued` (a
+   `startup_failure` run has *concluded*, so it is outside that
+   window too). The class has a confirmed real-world instance in
+   this repository: assignment-helper runs
+   [47900382094](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47900382094)
+   and
+   [47900949422](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47900949422)
+   (2026-12-07T19:24:15Z and 19:31:19Z, `issue_comment` on `main`)
+   both concluded `startup_failure` with the zero-jobs signature,
+   both created inside the org-wide burst window the Dec 5-7
+   extension record documents, and nothing automated filed for
+   either - they are visible today only because a person
+   re-queried the API (the runbook's Dec 5-7 extension record
+   carries the window; the Label Helper zombie 47900771092 that
+   #1551 filed is the same workflow family's cousin, a run that
+   never started at all rather than one that concluded
+   `startup_failure`).
+   **Both halves are wired** (#1712): the
+   `event-caller-failure-count` mode of
+   `scripts/startup_failure_patrol.sh` counts the window's
+   `startup_failure` runs whose workflow name is in the script's
+   `EVENT_CALLER_WATCH_TABLE` (one repository-wide runs query over
+   the `EVENT_CALLER_WINDOW_HOURS` window, default 26, with the
+   name filter riding in the `--jq` projection - the same split
+   the burst class uses; `?workflow_id=` would need one call per
+   watched workflow; BOTH window ends bounded server-side
+   `created=<since>..<until>`, because an open-ended `..*` page
+   serves the repository's *newest* matching runs and would count
+   zero watched names on an old window, the exact false clean the
+   mode exists to prevent), printing `run_count=<N>` plus
+   `status=clean|detected`, exit 0 whether the count is zero or
+   non-zero (a non-zero count is the detected state - the alarm
+   branch belongs to the caller) and exit 1 on a failed or
+   unparsable query, a malformed window, or a page-cap-exhausted
+   walk (a truncated window must never read as a clean one, the
+   #1515 contract). The workflow half is the canary's
+   `Check for event-caller startup failures` step (between the
+   fold-liveness leg and the stuck step, `if: always()` per the
+   #1590 independence guard): it invokes the mode on every canary
+   run, dedups onto the stable tracker title `Workflow failure:
+   event-triggered workflow failing at startup` through the tested
+   `select-tracker` mode, labels the tracker
+   `workflow-failure,kind/bug,lifecycle/frozen` so stale.yml
+   cannot auto-close it, and exits 1 on a detected window so a
+   dead caller reds the canary run. The watch table is pinned in
+   both directions by
+   `scripts/__tests__/event-caller-watch-table-drift.test.sh`: a
+   deleted workflow file leaves a stale entry, and a sixth
+   event-triggered infra-delegating caller that no other detector
+   covers lands un-enumerated. The canary's `CANARY_SUMMARY`
+   record carries the window's verdict in its `event_caller_status`/
+   `event_caller_run_count` legs and the arm's filing in its
+   `event_caller_action` leg, bound by the `Write canary outcome
+   record` step through the `EVENT_CALLER_STATUS`,
+   `EVENT_CALLER_RUN_COUNT` and `EVENT_CALLER_ACTION` env legs
+   (the stuck-legs shape one window over; see item 13's record
+   paragraph). The by-hand backstop
+   between canary runs:
+   ```bash
+   REPOSITORY=kubestellar/kubestellar-mcp scripts/startup_failure_patrol.sh event-caller-failure-count
+   ```
+   A non-zero count is the alarm: read the run's workflow name
+   against `EVENT_CALLER_WATCH_TABLE`, open the run from
+   `gh api "repos/kubestellar/kubestellar-mcp/actions/runs?status=startup_failure&created=<since>..<until>" --jq '.workflow_runs[] | select(.name as $n | ["Add Help Wanted Label","Assignment Helper","Copilot DCO","Feedback Wanted","Label Helper"] | index($n)) | [.id, .name, .created_at, .html_url] | @tsv'`,
+   and fix the caller's `uses:` pin or its callee contract (the
+   #567/#877 playbook: confirm the reusable exists at the pinned
+   SHA before re-pinning). A `startup_failure` run has no jobs and
+   no logs, so the evidence is the conclusion itself plus the
+   caller's `uses:` line.
 
 ## Detecting a Broken PR-Gating Check (`pull_request_target` startup_failure)
 
@@ -781,6 +894,24 @@ no reusable workflow since #923, so that check only applies if it has since
 been changed back; in that case check whether
 `kubestellar/infra/.github/workflows/reusable-pr-verifier.yml` exists at
 the SHA/ref `pr-verifier.yml` currently points to.
+
+A further class of the same family sits outside this section's
+burst detector too, and now has its own: the **event-triggered
+reusable-caller class** - the five workflows that fire on `issues`,
+`issue_comment` and `pull_request` events and delegate to
+`kubestellar/infra` reusables at pinned SHAs (add-help-wanted,
+assignment-helper, copilot-dco, feedback, label-helper). Their
+startup failures are invisible to the burst patrol's
+`event=pull_request_target` filter (a server-side filter, the API
+itself drops their runs), to every liveness leg (they have no
+cron), to the notify-job health watch (they have no `notify` job)
+and to the stuck-queued detector (their runs CONCLUDED, they are
+not queued) - the four-layer blindness recorded in manual
+safeguard item 14 with the two Dec-7 assignment-helper runs that
+landed in exactly that hole. The detector is the canary's
+`Check for event-caller startup failures` step (issue #1712, the
+console-kb #4311 / console #26039 sibling class); see item 14 for
+the full record, the by-hand backstop and the watch table.
 
 ### Interim manual safeguards (if this recurs)
 

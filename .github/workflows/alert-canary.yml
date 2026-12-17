@@ -12,7 +12,14 @@
 # that class undetected forever - the first step below counts the patrol's
 # own runs over a 24h window and alarms on zero. It also carries the
 # liveness leg for the dependency-audit gate (#1575) and the
-# incident-label-ensure workflow (#1624), the same never-runs class.
+# incident-label-ensure workflow (#1624), the same never-runs class,
+# and the event-caller startup-failure leg (#1712): the five
+# event-triggered reusable-caller workflows (add-help-wanted,
+# assignment-helper, copilot-dco, feedback, label-helper) fire on
+# `issues`/`issue_comment`/`pull_request` events, so no
+# startup-failure detector the canary or the patrol runs can see
+# them fail at startup - the event-caller step below counts their
+# startup_failure runs over a 26h window and files on a detection.
 name: Alert Workflow Canary
 
 on:
@@ -293,6 +300,107 @@ jobs:
           if [ -n "$EXISTING" ]; then
             gh issue comment "$EXISTING" --repo "$REPOSITORY" --body "$BODY"
           else
+            gh label create "workflow-failure" --repo "$REPOSITORY" \
+              --description "Automated: a workflow-failure class the alert gates cannot see" \
+              --color "d93f0b" 2>/dev/null || true
+            gh issue create --repo "$REPOSITORY" --title "$TITLE" \
+              --label "workflow-failure,kind/bug,lifecycle/frozen" --body "$BODY"
+          fi
+          exit 1
+
+      - name: Check for event-caller startup failures
+        id: event-caller
+        # id + outputs: the summary step's event-caller legs read
+        # this step's count/status/action outputs
+        # (steps.event-caller.outputs.*), the #1572 record shape.
+        # All three are written to $GITHUB_OUTPUT before any alarm
+        # branch so the record's legs survive this step's exit 1 on
+        # a detected window; a dead query exits 1 inside the mode
+        # before any output, which leaves all three legs at their
+        # safe 'unknown' default in the record (never clean).
+        # The event-triggered reusable-caller leg (#1712, the
+        # console-kb #4311 / console #26039 sibling class): the
+        # five workflows that fire on `issues`, `issue_comment`
+        # and `pull_request` events and delegate their job bodies
+        # to kubestellar/infra reusables at pinned SHAs
+        # (add-help-wanted, assignment-helper, copilot-dco,
+        # feedback, label-helper) sit outside every
+        # startup-failure detector this repository runs - the
+        # patrol's burst projection filters to pull_request_target
+        # (a server-side event filter, the API itself drops these
+        # before any client sees them), the liveness legs count
+        # only scheduled workflows, the notify-job health watch
+        # reads only the seven watched scheduled workflows, and
+        # the stuck-queued detector counts runs still queued (a
+        # startup_failure run has CONCLUDED). The class has a
+        # confirmed instance: assignment-helper runs 47900382094
+        # and 47900949422 (2026-12-07T19:2xZ) both concluded
+        # startup_failure with the zero-jobs signature and nothing
+        # automated filed for either. The count comes from the
+        # regression-tested event-caller-failure-count mode of
+        # scripts/startup_failure_patrol.sh: one repository-wide
+        # runs query over the EVENT_CALLER_WINDOW_HOURS window
+        # (default 26) with the watch table's name filter riding
+        # in the --jq projection, and the exit contract mirrors
+        # the other count modes - 0 on a successful query whether
+        # the count is zero or non-zero (the alarm branch belongs
+        # to this step), 1 on a failed or unparsable query or a
+        # malformed window, which under set -euo pipefail reds the
+        # canary job instead of reading as a clean window. The run
+        # block captures the mode's whole two-line output in one
+        # pass (a second invocation would re-query the Actions
+        # API) and reads each line with the anchored sed line
+        # read (the #1618 lesson: never a whole-stdout prefix
+        # strip on a multi-line stdout).
+        # Guard (issue #1590): same independence property as the
+        # detector steps above - a detected window here must not
+        # skip the stuck and notify measurements below. The step's
+        # own exit contract is unchanged.
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          EVENT_CALLER_OUT="$(scripts/startup_failure_patrol.sh event-caller-failure-count)"
+          COUNT="$(printf '%s\n' "$EVENT_CALLER_OUT" | sed -n 's/^run_count=//p')"
+          EVENT_CALLER_ST="$(printf '%s\n' "$EVENT_CALLER_OUT" | sed -n 's/^status=//p')"
+          echo "Event-triggered callers in startup_failure within the window: $COUNT"
+          # The record legs, written before any alarm branch (#1572):
+          # clean pairs with 0, detected with the measured positive
+          # count (the mode's cross-check pins the pair), so the
+          # summary step's EVENT_CALLER_STATUS/EVENT_CALLER_RUN_COUNT
+          # read a measured window even when this step exits 1 below.
+          {
+            echo "count=$COUNT"
+            echo "status=$EVENT_CALLER_ST"
+          } >> "$GITHUB_OUTPUT"
+          if [ "$COUNT" -eq 0 ]; then
+            # The action leg (#1595 shape, one window over): `none` is
+            # a MEASURED clean window that filed nothing - written
+            # before the exit 0 it precedes, so the summary step's
+            # EVENT_CALLER_ACTION binding reads it.
+            echo "event_caller_action=none" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Dedup onto one stable title so a multi-day outage comments
+          # one issue instead of filing one per day. The selection uses
+          # the script's select-tracker mode (#1543) with the default
+          # workflow-failure label, the same label the else-branch
+          # below creates. This step's stable title is the
+          # event-caller tracker's own, not the stuck-queued or burst
+          # tracker's - a different class, a different issue.
+          TITLE="Workflow failure: event-triggered workflow failing at startup"
+          export SEARCH_TITLE="$TITLE"
+          EXISTING="$(bash scripts/startup_failure_patrol.sh select-tracker)"
+          BODY="An event-triggered reusable-caller workflow failed at startup ${COUNT} time(s) in the window: one of add-help-wanted.yml, assignment-helper.yml, copilot-dco.yml, feedback.yml or label-helper.yml concluded \`startup_failure\` (a reusable callee that did not start - a stale infra pin, a callee contract change, or a repository Actions policy change rejecting its event type; check the run's name against the EVENT_CALLER_WATCH_TABLE in scripts/startup_failure_patrol.sh). A startup_failure run has no jobs and no logs, so no failure-based alert can see it and the workflow's own trigger event does not re-fire on its own. Find the by-hand query and the full triage record in runbooks/mcp-server-operations/ci-incidents-and-escalation.md manual safeguard item 14. Canary run: https://github.com/$REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+          if [ -n "$EXISTING" ]; then
+            # The alarm branch's filing is named in the record (#1595
+            # shape): the write precedes the exit 1 it is written for.
+            echo "event_caller_action=comment" >> "$GITHUB_OUTPUT"
+            gh issue comment "$EXISTING" --repo "$REPOSITORY" --body "$BODY"
+          else
+            echo "event_caller_action=issue" >> "$GITHUB_OUTPUT"
             gh label create "workflow-failure" --repo "$REPOSITORY" \
               --description "Automated: a workflow-failure class the alert gates cannot see" \
               --color "d93f0b" 2>/dev/null || true
@@ -680,9 +788,11 @@ jobs:
         # above - the patrol-liveness leg's dead-patrol branch, the
         # audit-liveness leg's dead-audit branch, the
         # label-liveness leg's dead-label-ensure branch, the
-        # stuck-queued leg's stuck branch and the notify leg's failed
+        # stuck-queued leg's stuck branch, the event-caller leg's
+        # detected branch (#1712) and the notify leg's failed
         # and stale branches - files or comments on a tracker, so a
-        # run whose stuck, audit, label or patrol-liveness alarm
+        # run whose stuck, audit, label, event-caller or
+        # patrol-liveness alarm
         # fired while the notify window was clean must still read
         # action "issue". Any
         # detector step's failure means its alarm branch ran and
@@ -743,7 +853,24 @@ jobs:
           # the absent-measurement polarity every leg carries: an
           # unbound or dead-query run reads unknown, never none.
           STUCK_ACTION: ${{ steps.stuck.outputs.stuck_action || 'unknown' }}
+          # The event-caller legs (#1712's workflow half, the stuck
+          # legs' shape one window over): the event-caller step
+          # publishes count=/status= to $GITHUB_OUTPUT before its
+          # alarm branch, so these read a measured verdict on every
+          # canary run and fall back to the literal unknown - never
+          # a clean window - when the event-caller step was skipped
+          # or wrote nothing (a dead query exits inside the mode
+          # before the outputs write, keeping all three legs
+          # unknown).
+          EVENT_CALLER_STATUS: ${{ steps.event-caller.outputs.status || 'unknown' }}
+          EVENT_CALLER_RUN_COUNT: ${{ steps.event-caller.outputs.count || 'unknown' }}
+          # The event-caller arm's action leg (#1595 shape): reads
+          # the event-caller step's event_caller_action output when
+          # it wrote one, 'unknown' when it did not - the
+          # absent-measurement default, never the measured
+          # did-nothing 'none'.
+          EVENT_CALLER_ACTION: ${{ steps.event-caller.outputs.event_caller_action || 'unknown' }}
           NOTIFY_STATUS: ${{ steps.notify.outputs.status || 'unknown' }}
           NOTIFY_RUN_COUNT: ${{ steps.notify.outputs.count || 'unknown' }}
-          CANARY_ACTION: ${{ (steps.patrol-liveness.outcome == 'failure' || steps.audit-liveness.outcome == 'failure' || steps.label-liveness.outcome == 'failure' || steps.fold-liveness.outcome == 'failure' || steps.stuck.outcome == 'failure' || steps.notify.outcome == 'failure') && 'issue' || 'none' }}
+          CANARY_ACTION: ${{ (steps.patrol-liveness.outcome == 'failure' || steps.audit-liveness.outcome == 'failure' || steps.label-liveness.outcome == 'failure' || steps.fold-liveness.outcome == 'failure' || steps.stuck.outcome == 'failure' || steps.event-caller.outcome == 'failure' || steps.notify.outcome == 'failure') && 'issue' || 'none' }}
         run: scripts/startup_failure_patrol.sh canary-summary

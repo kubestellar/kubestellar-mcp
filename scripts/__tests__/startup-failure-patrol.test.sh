@@ -251,6 +251,51 @@
 #        mode exists to stop redding on - canary run 49240910463);
 #    68. the run_count line stays the LAST stdout line, so
 #        line-oriented captures keep working.
+#   event-caller-failure-count (#1712, the console-kb #4311 /
+#   console #26039 sibling class, this repository's instance):
+#    56b. the query targets the repository-wide runs endpoint with
+#         status=startup_failure, a server-side created=<since>..<until>
+#         window CLOSED AT BOTH ENDS (an open-ended ..* page serves the
+#         repository's newest matching runs and counts zero watched
+#         names on an old window - the exact false clean the mode
+#         exists to prevent), per_page=100, and the watch table's name
+#         filter riding the --jq projection as a JSON array (never a
+#         ?workflow_id= per-file fan-out);
+#    56c. a non-zero count is the detected state, not a failure: exit
+#         0 (the alarm branch belongs to the caller);
+#    56d. a zero count is a clean window: exit 0, run_count=0,
+#         status=clean;
+#    56e. a failed query exits 1 with a diagnostic naming the repo,
+#         and prints NO count line;
+#    56f. an unparsable page (no page_runs marker) exits 1 rather
+#         than silently truncating the window;
+#    56g/56g2. a non-numeric EVENT_CALLER_WINDOW_HOURS or
+#         EVENT_CALLER_MAX_PAGES exits 1 with the LOOKBACK_HOURS
+#         refusal shape;
+#    56h. missing REPOSITORY exits 1 with the required-env-var
+#         message;
+#    56i. the EVENT_CALLER_WINDOW_HOURS override moves the created=
+#         window;
+#    56j. pagination: a full page followed by a partial page sums
+#         both pages' watched-name counts, and page=2 is requested;
+#    56k. a window the page cap cannot cover (the API's total_count
+#         above the fetched total) is exit 1 naming both numbers
+#         (#1515);
+#    56l. a capped window with no total_count is exit 1 unverified;
+#    56m. no other mode's stdout gains a status= line;
+#   canary-summary event-caller legs (#1712, the #1595 shape one
+#   window over):
+#    62e. a measured detected pair with its filing action rides the
+#         record at info level, exit 0 (the alarm belongs to the step
+#         that filed it);
+#    62f. a dead event-caller query (query_error) emits the record
+#         first, then exits 1;
+#    62g. an out-of-vocabulary status or action exits 1 before any
+#         emission;
+#    62h. the status/count and status/action cross-checks reject
+#         broken pairs (clean requires 0 and none; detected requires
+#         a positive integer and a filing action; query_error and
+#         unknown require the literal unknown pair).
 #   error contract:
 #    12. unknown or missing mode exits 1 with the expected message
 #        (the message names every mode).
@@ -912,7 +957,7 @@ code=$?
 assert_exit_code "unknown mode exit" 1 "$code"
 assert_contains "unknown mode message" "$output" "unknown mode 'bogus-mode'"
 assert_contains "unknown mode names all modes" "$output" \
-  'expected list-runs|patrol-body|clean-window-body|patrol-summary|canary-summary|patrol-liveness-count|stuck-queued-count|stuck-queued-cancel|stuck-queued-residue-count|audit-tracker-closes|ensure-label|select-tracker'
+  'expected list-runs|patrol-body|clean-window-body|patrol-summary|canary-summary|patrol-liveness-count|stuck-queued-count|event-caller-failure-count|stuck-queued-cancel|stuck-queued-residue-count|audit-tracker-closes|ensure-label|select-tracker'
 
 output=$("$SCRIPT" 2>&1)
 code=$?
@@ -2920,17 +2965,242 @@ assert_contains "stuck-queued-residue-count list argv server-side closed window"
 assert_contains "stuck-queued-residue-count list argv page size" \
   "$residue_shape_argv" "per_page=100"
 
+# --- 56b-56m. event-caller-failure-count (#1712, the console-kb
+# #4311 / console #26039 sibling class: the five event-triggered
+# reusable-caller workflows no startup-failure detector can see).
+# The stub serves the --jq projection's output (the window_total and
+# page_runs markers plus the page's watched-name count), so the
+# query shape, the window boundary, the projection's membership
+# set, the exit polarity and the page-cap refusal are all pinned. ---
+# --- 56b. the query shape: repo-wide runs endpoint,
+# status=startup_failure, server-side BOTH-ENDS-Bounded window,
+# per_page=100, the name filter riding the --jq projection ---
+stub_ec="$work_dir/stub_ec"
+make_stub_gh "$stub_ec" "# window_total 5
+# page_runs 5
+2" 0
+output=$(GH="$stub_ec/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" event-caller-failure-count 2>&1)
+code=$?
+assert_exit_code "event-caller base exit" 0 "$code"
+assert_contains "event-caller prints the run_count line" "$output" "run_count=2"
+assert_contains "event-caller prints the detected status line" "$output" "status=detected"
+ec_argv="$(cat "$stub_ec/gh.argv")"
+assert_contains "event-caller argv targets the repository-wide runs endpoint" "$ec_argv" \
+  "repos/kubestellar/kubestellar-mcp/actions/runs?status=startup_failure"
+assert_contains "event-caller argv server-side window lower bound" "$ec_argv" "created="
+assert_contains "event-caller argv window is closed at both ends (never ..*)" "$ec_argv" \
+  "&per_page=100&page=1"
+assert_not_contains "event-caller argv never the open-ended window" "$ec_argv" "..*&"
+assert_contains "event-caller argv page size" "$ec_argv" "per_page=100"
+assert_contains "event-caller argv name filter rides the projection" "$ec_argv" "--jq"
+assert_contains "event-caller projection carries the watch names as a JSON array" "$ec_argv" \
+  '["Add Help Wanted Label","Assignment Helper","Copilot DCO","Feedback Wanted","Label Helper"]'
+assert_not_contains "event-caller argv no per-file workflow_id fan-out" "$ec_argv" "workflow_id"
+ec_line_count="$(printf '%s\n' "$output" | grep -c . || true)"
+if [ "$ec_line_count" -eq 2 ]; then
+  pass "event-caller two-line stdout contract"
+else
+  fail "event-caller two-line stdout contract" "expected exactly two output lines (run_count + status), got $ec_line_count:
+--- output ---
+$output
+--------------"
+fi
+
+# --- 56c. a non-zero count is the DETECTED state, not a failure:
+# exit 0 (the alarm branch belongs to the caller). Covered by the
+# base case above; assert it explicitly. ---
+assert_exit_code "event-caller non-zero count is not a failure" 0 "$code"
+
+# --- 56d. a zero count is a clean window: exit 0, run_count=0,
+# status=clean ---
+stub_ec_clean="$work_dir/stub_ec_clean"
+make_stub_gh "$stub_ec_clean" "# window_total 0
+# page_runs 0
+0" 0
+output=$(GH="$stub_ec_clean/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" event-caller-failure-count 2>&1)
+code=$?
+assert_exit_code "event-caller zero-count exit" 0 "$code"
+assert_contains "event-caller zero-count line" "$output" "run_count=0"
+assert_contains "event-caller zero-count status" "$output" "status=clean"
+
+# --- 56e. a failed query is fatal, prints NO count line, and the
+# diagnostic names the repo and the window ---
+stub_ec_dead="$work_dir/stub_ec_dead"
+make_stub_gh "$stub_ec_dead" "gh: authentication failed" 1
+output=$(GH="$stub_ec_dead/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" event-caller-failure-count 2>&1)
+code=$?
+assert_exit_code "event-caller failed-query exit" 1 "$code"
+assert_contains "event-caller failed-query diagnostic names the repo" "$output" \
+  "repo=kubestellar/kubestellar-mcp"
+assert_contains "event-caller failed-query diagnostic names the status filter" "$output" \
+  "status=startup_failure"
+assert_not_contains "event-caller failed-query prints no count line" "$output" "run_count="
+
+# --- 56f. an unparsable page (no page_runs marker) must not
+# silently truncate the window: fail loudly ---
+stub_ec_badmarker="$work_dir/stub_ec_badmarker"
+make_stub_gh "$stub_ec_badmarker" "garbage" 0
+output=$(GH="$stub_ec_badmarker/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" event-caller-failure-count 2>&1)
+code=$?
+assert_exit_code "event-caller unparsable-marker exit" 1 "$code"
+assert_contains "event-caller unparsable-marker diagnostic" "$output" "unparsable page_runs marker"
+assert_not_contains "event-caller unparsable-marker prints no count line" "$output" "run_count="
+
+# --- 56g. a non-numeric window fails loudly (the LOOKBACK_HOURS
+# refusal shape): a broken window computation must not read as a
+# clean window ---
+output=$(GH="$stub_ec/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  EVENT_CALLER_WINDOW_HOURS="six" "$SCRIPT" event-caller-failure-count 2>&1)
+code=$?
+assert_exit_code "event-caller non-numeric-window exit" 1 "$code"
+assert_contains "event-caller non-numeric-window message" "$output" \
+  "EVENT_CALLER_WINDOW_HOURS must be a positive integer"
+assert_not_contains "event-caller non-numeric-window prints no count line" "$output" "run_count="
+
+# --- 56g2. a non-numeric page cap fails loudly the same way ---
+output=$(GH="$stub_ec/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  EVENT_CALLER_MAX_PAGES="ten" "$SCRIPT" event-caller-failure-count 2>&1)
+code=$?
+assert_exit_code "event-caller non-numeric-pages exit" 1 "$code"
+assert_contains "event-caller non-numeric-pages message" "$output" \
+  "EVENT_CALLER_MAX_PAGES must be a positive integer"
+
+# --- 56h. missing REPOSITORY is the required-env-var refusal ---
+output=$(GH="$stub_ec/gh" "$SCRIPT" event-caller-failure-count 2>&1)
+code=$?
+assert_exit_code "event-caller missing-env exit" 1 "$code"
+assert_contains "event-caller missing-env message" "$output" \
+  "missing required env var REPOSITORY"
+
+# --- 56i. the window override reaches the query (the default is
+# 26h); a window of 48h must move the created= lower bound earlier ---
+stub_ec_win="$work_dir/stub_ec_win"
+make_stub_gh "$stub_ec_win" "# window_total 0
+# page_runs 0
+0" 0
+output=$(GH="$stub_ec_win/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  EVENT_CALLER_WINDOW_HOURS=48 "$SCRIPT" event-caller-failure-count 2>&1)
+code=$?
+assert_exit_code "event-caller window-override exit" 0 "$code"
+assert_contains "event-caller window override reaches the query" \
+  "$(cat "$stub_ec_win/gh.argv")" "created="
+ec_win_default="$(cat "$stub_ec/gh.argv" | sed -n 's/.*created=\([^ ]*\)&.*/\1/p')"
+ec_win_overridden="$(cat "$stub_ec_win/gh.argv" | sed -n 's/.*created=\([^ ]*\)&.*/\1/p')"
+if [ -n "$ec_win_default" ] && [ -n "$ec_win_overridden" ] && [ "$ec_win_default" != "$ec_win_overridden" ]; then
+  pass "event-caller window override changes the window"
+else
+  fail "event-caller window override changes the window" \
+    "EVENT_CALLER_WINDOW_HOURS=48 must move the created= window (default 26h); read default=$ec_win_default overridden=$ec_win_overridden"
+fi
+
+# --- 56j. pagination: a full first page followed by a partial
+# second page sums both pages' watched-name counts ---
+stub_ec_pages="$work_dir/stub_ec_pages"
+mkdir -p "$stub_ec_pages"
+cat > "$stub_ec_pages/gh" <<STUB
+#!/bin/bash
+n="\$(ls "$stub_ec_pages" 2>/dev/null | grep -c '^gh\.argv\.' || true)"
+n=\$((n + 1))
+printf '%s\n' "\$*" > "$stub_ec_pages/gh.argv.\$n"
+if [ "\$1" != "api" ]; then
+  echo "unexpected gh invocation: \$*" >&2
+  exit 99
+fi
+if [ "\$n" -eq 1 ]; then
+  printf '# window_total 105\n'
+  printf '# page_runs 100\n'
+  printf '3\n'
+else
+  printf '# window_total 105\n'
+  printf '# page_runs 5\n'
+  printf '2\n'
+fi
+exit 0
+STUB
+chmod +x "$stub_ec_pages/gh"
+output=$(GH="$stub_ec_pages/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" event-caller-failure-count 2>&1)
+code=$?
+assert_exit_code "event-caller pagination exit" 0 "$code"
+assert_contains "event-caller pagination sums both pages" "$output" "run_count=5"
+assert_contains "event-caller pagination detected" "$output" "status=detected"
+assert_contains "event-caller pagination requests page 2" "$(cat "$stub_ec_pages/gh.argv.2")" "page=2"
+
+# --- 56k. a window the page cap cannot cover (MAX pages full with
+# total_count above the fetched total) is exit 1 with a diagnostic
+# naming both numbers, never a truncated clean (#1515) ---
+stub_ec_capped="$work_dir/stub_ec_capped"
+mkdir -p "$stub_ec_capped"
+cat > "$stub_ec_capped/gh" <<STUB
+#!/bin/bash
+printf '%s\n' "\$*" > "$stub_ec_capped/gh.argv"
+if [ "\$1" != "api" ]; then
+  echo "unexpected gh invocation: \$*" >&2
+  exit 99
+fi
+printf '# window_total 1200\n'
+printf '# page_runs 100\n'
+printf '10\n'
+exit 0
+STUB
+chmod +x "$stub_ec_capped/gh"
+output=$(GH="$stub_ec_capped/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" event-caller-failure-count 2>&1)
+code=$?
+assert_exit_code "event-caller capped-window exit" 1 "$code"
+assert_contains "event-caller capped-window names the API total" "$output" "1200"
+assert_contains "event-caller capped-window names the fetched total" "$output" "1000"
+assert_not_contains "event-caller capped-window prints no count line" "$output" "run_count="
+
+# --- 56l. a capped window with NO total_count in the response is
+# exit 1 unverified, not assumed complete ---
+stub_ec_unverified="$work_dir/stub_ec_unverified"
+mkdir -p "$stub_ec_unverified"
+cat > "$stub_ec_unverified/gh" <<STUB
+#!/bin/bash
+if [ "\$1" != "api" ]; then
+  echo "unexpected gh invocation: \$*" >&2
+  exit 99
+fi
+printf '# page_runs 100\n'
+printf '10\n'
+exit 0
+STUB
+chmod +x "$stub_ec_unverified/gh"
+output=$(GH="$stub_ec_unverified/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" event-caller-failure-count 2>&1)
+code=$?
+assert_exit_code "event-caller unverified-capped exit" 1 "$code"
+assert_contains "event-caller unverified-capped diagnostic" "$output" "no total_count to verify"
+assert_not_contains "event-caller unverified-capped prints no count line" "$output" "run_count="
+
+# --- 56m. no other mode's stdout gains an event-caller count line
+# (the workflow captures mode stdout in command substitutions; a
+# stray line would corrupt the caller's numeric guard) ---
+stub_ec_noleak="$work_dir/stub_ec_noleak"
+make_stub_gh "$stub_ec_noleak" "2" 0
+output=$(GH="$stub_ec_noleak/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" stuck-queued-count 2>&1)
+code=$?
+assert_exit_code "event-caller no-leak stuck-queued exit" 0 "$code"
+assert_not_contains "event-caller no-leak stuck-queued" "$output" "status=detected"
+
 # --- 67. canary-summary: an all-clean measured window emits the record ---
 # (#1572, the tap #978 / kb #4183 class, this repository's instance.)
 output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
   PATROL_LIVENESS=success AUDIT_LIVENESS=success LABEL_LIVENESS=success FOLD_LIVENESS=success \
   STUCK_STATUS=clean STUCK_RUN_COUNT=0 STUCK_ACTION=none \
+  EVENT_CALLER_STATUS=clean EVENT_CALLER_RUN_COUNT=0 EVENT_CALLER_ACTION=none \
   NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
   "$SCRIPT" canary-summary 2>&1)
 code=$?
 assert_exit_code "canary-summary clean exit" 0 "$code"
 assert_contains "canary-summary clean line" "$output" \
-  'CANARY_SUMMARY: {"patrol_liveness":"success","audit_liveness":"success","label_liveness":"success","fold_liveness":"success","stuck_status":"clean","stuck_run_count":"0","notify_status":"pass","notify_run_count":"7","stuck_action":"none","unvalidated_action":"unknown","action":"none"}'
+  'CANARY_SUMMARY: {"patrol_liveness":"success","audit_liveness":"success","label_liveness":"success","fold_liveness":"success","stuck_status":"clean","stuck_run_count":"0","notify_status":"pass","notify_run_count":"7","stuck_action":"none","unvalidated_action":"unknown","event_caller_status":"clean","event_caller_run_count":"0","event_caller_action":"none","action":"none"}'
 line_count="$(printf '%s\n' "$output" | grep -c . || true)"
 if [ "$line_count" -eq 1 ]; then
   pass "canary-summary clean single line"
@@ -2965,6 +3235,16 @@ assert_contains "canary-summary unbound notify count leg" "$output" \
   '"notify_run_count":"unknown"'
 assert_contains "canary-summary unbound action leg" "$output" \
   '"action":"unknown"'
+assert_contains "canary-summary unbound event-caller leg" "$output" \
+  '"event_caller_status":"unknown"'
+assert_contains "canary-summary unbound event-caller count leg" "$output" \
+  '"event_caller_run_count":"unknown"'
+assert_contains "canary-summary unbound event-caller action leg" "$output" \
+  '"event_caller_action":"unknown"'
+assert_not_contains "canary-summary unbound event-caller never reads clean" "$output" \
+  '"event_caller_status":"clean"'
+assert_not_contains "canary-summary unbound event-caller action never none" "$output" \
+  '"event_caller_action":"none"'
 assert_not_contains "canary-summary unbound never reads success" "$output" \
   '"patrol_liveness":"success"'
 assert_not_contains "canary-summary unbound audit never reads success" "$output" \
@@ -3224,7 +3504,7 @@ output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
 code=$?
 assert_exit_code "canary-summary stuck-action comment exit" 0 "$code"
 assert_contains "canary-summary stuck-action comment line" "$output" \
-  'CANARY_SUMMARY: {"patrol_liveness":"success","audit_liveness":"success","label_liveness":"success","fold_liveness":"unknown","stuck_status":"stuck","stuck_run_count":"1","notify_status":"pass","notify_run_count":"7","stuck_action":"comment","unvalidated_action":"none","action":"issue"}'
+  'CANARY_SUMMARY: {"patrol_liveness":"success","audit_liveness":"success","label_liveness":"success","fold_liveness":"unknown","stuck_status":"stuck","stuck_run_count":"1","notify_status":"pass","notify_run_count":"7","stuck_action":"comment","unvalidated_action":"none","event_caller_status":"unknown","event_caller_run_count":"unknown","event_caller_action":"unknown","action":"issue"}'
 
 # The self-heal sweep's cleared exit (the #1578 arm once it lands):
 # detected, swept, re-measured zero, exited green - a MEASURED
@@ -3365,11 +3645,132 @@ assert_exit_code "canary-summary unknown-status-keeps-action exit" 0 "$code"
 assert_contains "canary-summary unknown-status-keeps-action carried" "$output" \
   '"stuck_action":"comment"'
 
+# --- 62e. the event-caller window's legs (#1712, the kb #4311
+# port, the #1595 shape one window over): a measured detected pair
+# with its filing action rides the record at info level and the
+# mode exits 0 (the alarm belongs to the step that filed it). ---
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=success AUDIT_LIVENESS=success LABEL_LIVENESS=success \
+  STUCK_STATUS=clean STUCK_RUN_COUNT=0 STUCK_ACTION=none \
+  EVENT_CALLER_STATUS=detected EVENT_CALLER_RUN_COUNT=2 EVENT_CALLER_ACTION=issue \
+  NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=issue \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary event-caller detected exit" 0 "$code"
+assert_contains "canary-summary event-caller detected legs" "$output" \
+  '"event_caller_status":"detected","event_caller_run_count":"2","event_caller_action":"issue"'
+
+# A measured clean pair with its none action rides at info level
+# too (covered by the all-clean case's byte-exact line above; the
+# unbound polarity is pinned in the unbound-legs case).
+
+# --- 62f. a dead event-caller query emits-then-exits-1: the
+# if: always() summary step must not wash the event-caller step's
+# own red out (the same rule the stuck and notify query_error legs
+# carry). ---
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  EVENT_CALLER_STATUS=query_error EVENT_CALLER_RUN_COUNT=unknown EVENT_CALLER_ACTION=unknown \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary event-caller query_error exit" 1 "$code"
+assert_contains "canary-summary event-caller query_error line" "$output" \
+  '"event_caller_status":"query_error"'
+assert_contains "canary-summary event-caller query_error count never a zero" "$output" \
+  '"event_caller_run_count":"unknown"'
+
+# --- 62g. an out-of-vocabulary event-caller status or action
+# exits 1 BEFORE any emission (a partial record is worse than
+# none). ---
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  EVENT_CALLER_STATUS=fresh \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary bad event-caller vocab exit" 1 "$code"
+assert_contains "canary-summary bad event-caller vocab message" "$output" \
+  "EVENT_CALLER_STATUS must be one of unknown|clean|detected|query_error"
+assert_not_contains "canary-summary bad event-caller vocab emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  EVENT_CALLER_ACTION=bogus \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary bad event-caller-action vocab exit" 1 "$code"
+assert_contains "canary-summary bad event-caller-action vocab message" "$output" \
+  "EVENT_CALLER_ACTION must be one of none|issue|comment|cancel_clean|unknown"
+assert_not_contains "canary-summary bad event-caller-action vocab emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+# --- 62h. the event-caller status/count and status/action
+# cross-checks reject broken pairs before emission (the same
+# broken-hand-off class the stuck cross-checks reject). ---
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  EVENT_CALLER_STATUS=clean EVENT_CALLER_RUN_COUNT=2 \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary event-caller clean-needs-zero exit" 1 "$code"
+assert_contains "canary-summary event-caller clean-needs-zero message" "$output" \
+  "a clean EVENT_CALLER_STATUS requires EVENT_CALLER_RUN_COUNT 0"
+assert_not_contains "canary-summary event-caller clean-needs-zero emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  EVENT_CALLER_STATUS=detected EVENT_CALLER_RUN_COUNT=0 \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary event-caller detected-needs-positive exit" 1 "$code"
+assert_contains "canary-summary event-caller detected-needs-positive message" "$output" \
+  "a detected EVENT_CALLER_STATUS requires a positive-integer EVENT_CALLER_RUN_COUNT"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  EVENT_CALLER_STATUS=detected EVENT_CALLER_RUN_COUNT=1 EVENT_CALLER_ACTION=none \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary event-caller detected-with-none exit" 1 "$code"
+assert_contains "canary-summary event-caller detected-with-none message" "$output" \
+  "a detected EVENT_CALLER_STATUS requires a filing EVENT_CALLER_ACTION, not none"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  EVENT_CALLER_STATUS=clean EVENT_CALLER_RUN_COUNT=0 EVENT_CALLER_ACTION=comment \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary event-caller clean-with-comment exit" 1 "$code"
+assert_contains "canary-summary event-caller clean-with-comment message" "$output" \
+  "a clean EVENT_CALLER_STATUS requires EVENT_CALLER_ACTION none (got 'comment')"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  EVENT_CALLER_STATUS=query_error EVENT_CALLER_RUN_COUNT=unknown EVENT_CALLER_ACTION=comment \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary event-caller query-error-with-comment exit" 1 "$code"
+assert_contains "canary-summary event-caller query-error-with-comment message" "$output" \
+  "a query_error EVENT_CALLER_STATUS requires the EVENT_CALLER_ACTION literal unknown (got 'comment')"
+
+# An unknown status riding a numeric count is a broken binding too
+# (only the fallback pair unknown/unknown reads as the absent
+# measurement - a successful query prints clean|detected).
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  EVENT_CALLER_STATUS=unknown EVENT_CALLER_RUN_COUNT=5 \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary event-caller unknown-with-count exit" 1 "$code"
+assert_contains "canary-summary event-caller unknown-with-count message" "$output" \
+  "an unknown EVENT_CALLER_STATUS requires the EVENT_CALLER_RUN_COUNT literal unknown (got '5')"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  EVENT_CALLER_STATUS=query_error EVENT_CALLER_RUN_COUNT=0 \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary event-caller queryerror-unknown exit" 1 "$code"
+assert_contains "canary-summary event-caller queryerror-unknown message" "$output" \
+  "a query_error EVENT_CALLER_STATUS requires the EVENT_CALLER_RUN_COUNT literal unknown"
+
 # --- 63. the GITHUB_STEP_SUMMARY table appends when set ---
 summary_file="$(mktemp)"
 output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
   PATROL_LIVENESS=success AUDIT_LIVENESS=success LABEL_LIVENESS=success FOLD_LIVENESS=success \
   STUCK_STATUS=clean STUCK_RUN_COUNT=0 STUCK_ACTION=none \
+  EVENT_CALLER_STATUS=clean EVENT_CALLER_RUN_COUNT=0 EVENT_CALLER_ACTION=none \
   NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
   GITHUB_STEP_SUMMARY="$summary_file" \
   "$SCRIPT" canary-summary 2>&1)
@@ -3378,9 +3779,9 @@ assert_exit_code "canary-summary summary-file exit" 0 "$code"
 assert_contains "canary-summary step-summary heading" "$(cat "$summary_file")" \
   '### Canary summary'
 assert_contains "canary-summary step-summary header row" "$(cat "$summary_file")" \
-  '| patrol_liveness | audit_liveness | label_liveness | fold_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | stuck_action | unvalidated_action | action |'
+  '| patrol_liveness | audit_liveness | label_liveness | fold_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | stuck_action | unvalidated_action | event_caller_status | event_caller_run_count | event_caller_action | action |'
 assert_contains "canary-summary step-summary value row" "$(cat "$summary_file")" \
-  '| success | success | success | clean | 0 | pass | 7 | none | unknown | none |'
+  '| success | success | success | success | clean | 0 | pass | 7 | none | unknown | clean | 0 | none | none |'
 assert_not_contains "canary-summary step-summary not on stdout" "$output" \
   '### Canary summary'
 rm -f "$summary_file"
