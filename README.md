@@ -227,11 +227,14 @@ After adding, run `opencode mcp list` and verify both servers show as connected.
 >   brew tap kubestellar/tap
 >   brew install kubestellar-ops kubestellar-deploy
 >
->   # Linux — download from GitHub Releases
->   curl -LO https://github.com/kubestellar/kubestellar-mcp/releases/latest/download/kubestellar-ops_linux_amd64.tar.gz
->   curl -LO https://github.com/kubestellar/kubestellar-mcp/releases/latest/download/kubestellar-deploy_linux_amd64.tar.gz
->   tar xzf kubestellar-ops_linux_amd64.tar.gz
->   tar xzf kubestellar-deploy_linux_amd64.tar.gz
+>   # Linux — download from GitHub Releases (assets are named with the
+>   # version, so resolve it first; releases/latest points at the newest
+>   # stable, not the nightlies)
+>   VER=$(curl -s -o /dev/null -w '%{redirect_url}' https://github.com/kubestellar/kubestellar-mcp/releases/latest | grep -o 'tag/[^/]*$' | cut -d / -f 2 | tr -d v)
+>   curl -LO "https://github.com/kubestellar/kubestellar-mcp/releases/latest/download/kubestellar-ops_${VER}_linux_amd64.tar.gz"
+>   curl -LO "https://github.com/kubestellar/kubestellar-mcp/releases/latest/download/kubestellar-deploy_${VER}_linux_amd64.tar.gz"
+>   tar xzf "kubestellar-ops_${VER}_linux_amd64.tar.gz"
+>   tar xzf "kubestellar-deploy_${VER}_linux_amd64.tar.gz"
 >   sudo mv kubestellar-ops kubestellar-deploy /usr/local/bin/
 >
 >   # Or build from source (any OS, requires Go 1.26+)
