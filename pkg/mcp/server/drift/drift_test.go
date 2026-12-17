@@ -195,8 +195,19 @@ func TestToolDetectDrift(t *testing.T) {
 		if !detector.called {
 			t.Fatal("expected DetectDrift to be called")
 		}
-		if detector.receivedCluster != "current-context" {
-			t.Fatalf("received cluster = %q, want current-context", detector.receivedCluster)
+		// kubestellar-mcp#1702: the metrics attribution name handed to
+		// DetectDrift is the resolved current-context name, not the
+		// display sentinel (which can never be in the registered
+		// discovered set). This test injects no resolver and no
+		// Discoverer, so the resolved name is "" (the recording boundary
+		// normalizes it to "none"); the display sentinel stays in the
+		// tool response, asserted below through the "**Cluster:**"
+		// line.
+		if detector.receivedCluster != "" {
+			t.Fatalf("received cluster = %q, want the resolved-attribution empty string", detector.receivedCluster)
+		}
+		if !strings.Contains(result.Content[0].Text, "**Cluster:** current-context") {
+			t.Fatalf("expected the current-context display sentinel in the tool response, got: %s", result.Content[0].Text)
 		}
 		if len(detector.receivedManifests) != 2 {
 			t.Fatalf("received %d manifests, want 2", len(detector.receivedManifests))
