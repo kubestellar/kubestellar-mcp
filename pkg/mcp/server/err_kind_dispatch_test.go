@@ -219,3 +219,93 @@ func TestDispatchSuccessDoesNotRecordErrorKind(t *testing.T) {
 	assert.Equal(t, beforeCalls+1, afterCalls, "the success side must keep counting normally")
 	assert.Equal(t, beforeErrK8s, afterErrK8s, "a successful call must not touch any error-kind series")
 }
+
+// TestDispatchBoundsUnknownClusterLabelToOther pins the #790/#1634 class
+// at the dispatch level, the seam none of the earlier per-caller or
+// recording-boundary tests exercised end-to-end for
+// mcpserver_tool_calls_total / mcpserver_tool_errors_total /
+// mcpserver_tool_duration_seconds: a tools/call whose arguments carry an
+// arbitrary caller-supplied "cluster" string flows through Decode ->
+// clusterArg -> s.boundedClusterLabel -> InstrumentToolCall ->
+// metrics.RecordToolCall, and the recorded cluster label must collapse to
+// the fixed otherClusterLabel on every series it touches, never mint a
+// series named after the raw string. The unit test in
+// cluster_label_test.go pins boundedClusterLabel in isolation; this test
+// pins the wiring that binds a tools/call to it - the exact path
+// production traffic takes (kubestellar-mcp#1634 left RecordToolCall as
+// the one cluster-labeled recorder still bounded only per-caller, so its
+// bound lives or dies by this dispatch wiring).
+func TestDispatchBoundsUnknownClusterLabelToOther(t *testing.T) {
+	before := testutil.ToFloat64(metrics.ToolCallsTotal.WithLabelValues("get_pods", "other", "success"))
+
+	s := &Server{
+		discoverer: stubDiscoverer{discoverClusters: func(source string) ([]cluster.ClusterInfo, error) {
+			return []cluster.ClusterInfo{{Name: "alpha", Context: "alpha", Source: "kubeconfig", Server: "https://alpha", Current: true, Status: "Healthy"}}, nil
+		}},
+		clientFactory: func(clusterName string) (kubernetes.Interface, error) {
+			return k8sfake.NewSimpleClientset(), nil
+		},
+	}
+	result, rpcErr := callTool(t, s, "get_pods", map[string]interface{}{
+		"cluster":   "garbage-attacker-controlled-string",
+		"namespace": "default",
+	})
+	require.Nil(t, rpcErr)
+	assert.False(t, result.IsError, "the fake clientset must yield a successful pod listing")
+
+	after := testutil.ToFloat64(metrics.ToolCallsTotal.WithLabelValues("get_pods", "other", "success"))
+	assert.Equal(t, before+1, after,
+		"a caller-supplied unknown cluster must record under the fixed 'other' label, not its raw string")
+
+	// No series of any status may carry the raw string as its cluster
+	// label: the garbage name must not survive anywhere in the counter,
+	// the error counter, or the duration histogram.
+	families, err := metrics.Registry.Gather()
+	require.NoError(t, err)
+	for _, family := range families {
+		switch family.GetName() {
+		case "mcpserver_tool_calls_total", "mcpserver_tool_errors_total", "mcpserver_tool_duration_seconds":
+			for _, m := range family.GetMetric() {
+				var gotTool, gotCluster string
+				for _, l := range m.GetLabel() {
+					switch l.GetName() {
+					case "tool":
+						gotTool = l.GetValue()
+					case "cluster":
+						gotCluster = l.GetValue()
+					}
+				}
+				if gotTool == "get_pods" {
+					assert.NotEqual(t, "garbage-attacker-controlled-string", gotCluster,
+						"%s must never carry a caller-supplied unknown cluster name", family.GetName())
+				}
+			}
+		}
+	}
+}
+
+// TestDispatchEmptyClusterLabelNormalizesToNone pins the dispatch-level
+// empty arm: a tools/call with no "cluster" argument records the bounded
+// "none" label on mcpserver_tool_calls_total, matching RecordToolCall's
+// normalization from the unit tests but through the full Decode ->
+// clusterArg("") -> boundedClusterLabel passthrough -> InstrumentToolCall
+// wiring.
+func TestDispatchEmptyClusterLabelNormalizesToNone(t *testing.T) {
+	before := testutil.ToFloat64(metrics.ToolCallsTotal.WithLabelValues("get_pods", "none", "success"))
+
+	s := &Server{
+		discoverer: stubDiscoverer{discoverClusters: func(source string) ([]cluster.ClusterInfo, error) {
+			return []cluster.ClusterInfo{{Name: "alpha", Context: "alpha", Source: "kubeconfig", Server: "https://alpha", Current: true, Status: "Healthy"}}, nil
+		}},
+		clientFactory: func(clusterName string) (kubernetes.Interface, error) {
+			return k8sfake.NewSimpleClientset(), nil
+		},
+	}
+	result, rpcErr := callTool(t, s, "get_pods", map[string]interface{}{"namespace": "default"})
+	require.Nil(t, rpcErr)
+	assert.False(t, result.IsError)
+
+	after := testutil.ToFloat64(metrics.ToolCallsTotal.WithLabelValues("get_pods", "none", "success"))
+	assert.Equal(t, before+1, after,
+		"a tools/call without a cluster argument must record the bounded 'none' label")
+}
