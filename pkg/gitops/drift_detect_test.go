@@ -228,6 +228,13 @@ func TestDetectDrift_CheckResourceErrorRecordsErrorMetric(t *testing.T) {
 	})
 	d := &DriftDetector{dynClient: client}
 
+	// #1634's recording-boundary bound maps an unregistered cluster name
+	// to "other", so the test must register the name before recording
+	// (in production DetectDrift runs after the caller resolved the name
+	// against the kubeconfig, which discovery registered).
+	metrics.SetDiscoveredClusters([]string{"metrics-cluster"})
+	t.Cleanup(func() { metrics.SetDiscoveredClusters(nil) })
+
 	manifest := Manifest{
 		APIVersion: "v1",
 		Kind:       "ConfigMap",

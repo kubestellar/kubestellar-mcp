@@ -195,3 +195,72 @@ func TestSetDiscoveredClustersRegistersNameSet(t *testing.T) {
 		t.Errorf("boundedClusterLabel(\"\") = %q, want %q (empty names never register)", got, unknownCluster)
 	}
 }
+
+// TestRecordGitOpsSyncAndDriftBoundsUnregisteredNameToOther pins the
+// boundary on the gitops pair: the ops server's detect_drift handler and
+// the deploy server's deploy_app/sync fan-outs pass their caller-supplied
+// cluster name through to these recorders (pkg/gitops records whatever
+// clusterName it was handed), so an unregistered name must land on the
+// fixed "other" label on both the counters and the duration histograms,
+// exactly as the multicluster and exec-fanout pairs already do.
+func TestRecordGitOpsSyncAndDriftBoundsUnregisteredNameToOther(t *testing.T) {
+	registerDiscoveredClustersForTest(t, "alpha")
+
+	RecordGitOpsSync("ghost", 10*time.Millisecond, map[string]int{"created": 1})
+	RecordGitOpsDrift("ghost", 5*time.Millisecond, map[string]int{"modified": 1})
+
+	families := gather(t)
+	for _, m := range families["mcpserver_gitops_sync_total"].GetMetric() {
+		if labelValue(m, "cluster") == "ghost" {
+			t.Fatal("unregistered cluster name must not mint its own gitops sync series; expected the fixed 'other' label")
+		}
+	}
+	for _, m := range families["mcpserver_gitops_sync_duration_seconds"].GetMetric() {
+		if labelValue(m, "cluster") == "ghost" {
+			t.Fatal("unregistered cluster name must not mint its own gitops sync duration series; expected the fixed 'other' label")
+		}
+	}
+	for _, m := range families["mcpserver_gitops_drift_total"].GetMetric() {
+		if labelValue(m, "cluster") == "ghost" {
+			t.Fatal("unregistered cluster name must not mint its own gitops drift series; expected the fixed 'other' label")
+		}
+	}
+	for _, m := range families["mcpserver_gitops_drift_duration_seconds"].GetMetric() {
+		if labelValue(m, "cluster") == "ghost" {
+			t.Fatal("unregistered cluster name must not mint its own gitops drift duration series; expected the fixed 'other' label")
+		}
+	}
+	foundSync, foundSyncDuration, foundDrift, foundDriftDuration := false, false, false, false
+	for _, m := range families["mcpserver_gitops_sync_total"].GetMetric() {
+		if labelValue(m, "cluster") == otherCluster && labelValue(m, "action") == "created" {
+			foundSync = true
+		}
+	}
+	for _, m := range families["mcpserver_gitops_sync_duration_seconds"].GetMetric() {
+		if labelValue(m, "cluster") == otherCluster {
+			foundSyncDuration = true
+		}
+	}
+	for _, m := range families["mcpserver_gitops_drift_total"].GetMetric() {
+		if labelValue(m, "cluster") == otherCluster && labelValue(m, "drift_type") == "modified" {
+			foundDrift = true
+		}
+	}
+	for _, m := range families["mcpserver_gitops_drift_duration_seconds"].GetMetric() {
+		if labelValue(m, "cluster") == otherCluster {
+			foundDriftDuration = true
+		}
+	}
+	if !foundSync {
+		t.Fatal("expected mcpserver_gitops_sync_total series with cluster=other, action=created")
+	}
+	if !foundSyncDuration {
+		t.Fatal("expected mcpserver_gitops_sync_duration_seconds series with cluster=other")
+	}
+	if !foundDrift {
+		t.Fatal("expected mcpserver_gitops_drift_total series with cluster=other, drift_type=modified")
+	}
+	if !foundDriftDuration {
+		t.Fatal("expected mcpserver_gitops_drift_duration_seconds series with cluster=other")
+	}
+}
