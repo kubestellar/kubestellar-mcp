@@ -82,11 +82,16 @@ section exists (every version's tag is pushed) it is a no-op: the
 entries stay under `[Unreleased]` for the next promotion to create,
 because the fold never creates a version section - the section creation
 stays the deliberate pre-tag act this remedy describes. The scheduled
-workflow half (a daily run that performs the fold and publishes it
-through a PR, the console `changelog-fragment-fold.yml` shape) is
-specced on issue #1676 and waits on a workflows-capable lane; until it
-lands, run the script by hand when the gate reds, or nightly as a
-backstop.
+workflow half has landed (PR #1688, closing kubestellar-mcp#1676's
+workflow half): `.github/workflows/changelog-unreleased-fold.yml` runs
+the fold daily at 06:43 UTC and publishes it through a PR (never a
+direct `main` push, the console #25882 GH006 lesson), and the alert
+canary's fold-liveness leg (`Check changelog-unreleased-fold ran in
+last 24h`, the #1689 wiring) files a frozen tracker if it stops
+running. The by-hand script above remains the remedy when the gate
+reds between daily runs - or when the canary files the fold's
+never-runs tracker and the fold needs performing while the workflow is
+repaired.
 
 **Performing the promotion will not redden the containment suite.**
 `scripts/__tests__/changelog-tag-containment-drift.test.sh` (the #1457
