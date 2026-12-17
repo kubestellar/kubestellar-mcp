@@ -152,10 +152,14 @@ uses_infra_reusable() {
 
 # Case 1: every table entry names a real workflow file whose
 # top-level name matches the entry's name column (the projection
-# filters on the name the Actions API reports).
+# filters on the name the Actions API reports). The file column is
+# read with `_name` as a placeholder for the unused second field
+# (the pipe-separator read needs both columns named or the split
+# drifts; only the first is consumed here, and the name column is
+# Case 1b's read).
 stale_entries=""
 for entry in $(
-  printf '%s\n' "$WATCH_TABLE" | while IFS='|' read -r file name; do
+  printf '%s\n' "$WATCH_TABLE" | while IFS='|' read -r file _name; do
     printf '%s\n' "$file"
   done
 ); do
@@ -205,7 +209,7 @@ for wf in "$WORKFLOWS_DIR"/*.yml; do
   has_pr_target_trigger "$wf" && continue
   has_schedule "$wf" && continue
   in_table="no"
-  while IFS='|' read -r entry_file entry_name; do
+  while IFS='|' read -r entry_file _unused_name; do
     [ -n "$entry_file" ] || continue
     if [ "$entry_file" = "$wf_name" ]; then
       in_table="yes"
@@ -227,7 +231,7 @@ fi
 # covered workflow needs no second detector): no entry carries a
 # pull_request_target or schedule trigger.
 duplicate_class=""
-while IFS='|' read -r entry_file entry_name; do
+while IFS='|' read -r entry_file _unused_name; do
   [ -n "$entry_file" ] || continue
   [ -f "$WORKFLOWS_DIR/$entry_file" ] || continue
   if has_pr_target_trigger "$WORKFLOWS_DIR/$entry_file"; then
