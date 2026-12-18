@@ -64,6 +64,13 @@ func TestInstrumentToolCallFoundToolDoesNotRecordUnknownToolMetric(t *testing.T)
 }
 
 func TestInstrumentToolCallSuccessPath(t *testing.T) {
+	// Registered because the #1634 recording boundary now bounds
+	// RecordToolCall's cluster label against the discovered set: without
+	// this registration the "test-cluster" label below would collapse to
+	// the fixed "other" label and the assertion would never find its
+	// series.
+	registerDiscoveredClusterForTest(t, "test-cluster")
+
 	before := testutil.ToFloat64(metrics.ToolCallsTotal.WithLabelValues("get_clusters", "test-cluster", "success"))
 
 	var gotCtx context.Context

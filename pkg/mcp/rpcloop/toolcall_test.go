@@ -231,8 +231,14 @@ func TestToolsCallUnknownToolDoesNotRecordAlias(t *testing.T) {
 // label the Decode hook returns is the one recorded on the tool-call
 // counter - the bounded-label contract each server's Decode upholds
 // (ops bounds it via boundedClusterLabel; deploy passes "" for the
-// bounded "none" normalization).
+// bounded "none" normalization). test-cluster is registered first: the
+// recording boundary bounds RecordToolCall's cluster label against the
+// registered discovered set (the #1634 bound extended to the tool-call
+// family), so without the registration this test's label would collapse
+// to "other" and the pin would hold for no server.
 func TestToolsCallClusterLabelReachesInstrumentation(t *testing.T) {
+	registerDiscoveredClusterForTest(t, "test-cluster")
+
 	rec := &skeletonRecording{}
 
 	before := testutil.ToFloat64(metrics.ToolCallsTotal.WithLabelValues("known_tool", "test-cluster", "success"))
@@ -295,4 +301,18 @@ func TestToolsCallHandlerErrorIsReportedAndClassified(t *testing.T) {
 	assert.Equal(t, true, payload["isError"])
 	afterErr := testutil.ToFloat64(metrics.ToolErrorsTotal.WithLabelValues("failing_tool", "none", "timeout"))
 	assert.Greater(t, afterErr, beforeErr, "the reported error kind must reach the tool-errors counter")
+}
+
+// registerDiscoveredClusterForTest registers names as the discovered set
+// the #1634 recording boundary bounds cluster labels against, restoring
+// the previous set on cleanup so a test's registration cannot leak into
+// later tests in this package. Mirrors the same-package helper
+// pkg/metrics/cluster_label_boundary_test.go keeps for its boundary pins;
+// this copy exists because the set's state is unexported in pkg/metrics,
+// so an out-of-package test can only restore it through the public
+// setter.
+func registerDiscoveredClusterForTest(t *testing.T, names ...string) {
+	t.Helper()
+	metrics.SetDiscoveredClusters(names)
+	t.Cleanup(func() { metrics.SetDiscoveredClusters(nil) })
 }

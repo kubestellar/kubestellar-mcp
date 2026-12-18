@@ -464,10 +464,18 @@ func init() {
 // for tools that are not scoped to a single cluster; it is normalized to
 // "none" to keep the label bounded. When isError is true and errKind is
 // empty, ErrorKindUnknown is recorded.
+//
+// cluster is bounded at this recording boundary (kubestellar-mcp#1634,
+// extended here) exactly as the multicluster, exec-fanout and gitops pairs
+// are: a name not in the registered discovered set (SetDiscoveredClusters)
+// maps to "other", so a recording site that forgets a per-caller bounding
+// helper cannot mint a per-name series on the tool-call family - the exact
+// bypass the ops server's Decode closure would open if its
+// boundedClusterLabel call were dropped (#794/#816), and the only
+// cluster-labeled family the #1634/#1697 boundary passes had left to the
+// per-caller helpers alone.
 func RecordToolCall(tool, cluster string, duration time.Duration, isError bool, errKind ErrorKind) {
-	if cluster == "" {
-		cluster = unknownCluster
-	}
+	cluster = boundedClusterLabel(cluster)
 
 	status := "success"
 	if isError {
