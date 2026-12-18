@@ -961,12 +961,24 @@ finding and evidence).
 The `notify` jobs in
 `build-test.yml`, `release.yml`, `fuzz.yml`, `codeql.yml`, `scorecard.yml`,
 and `stale.yml` gate on a `failure` conclusion of *scheduled* runs, and
-`alert-canary.yml` watches only those `notify` jobs — none of the watched
-workflows triggers on `pull_request_target` at all, so the patrol is the
-one automated signal for this class. A run that GitHub
+`alert-canary.yml`'s notify-job health watch reads only those `notify`
+jobs — none of the watched workflows triggers on `pull_request_target`
+at all, so the patrol is the detector that sizes and files this class.
+A run that GitHub
 rejects before creating any job concludes `startup_failure`, not
-`failure`, so this class is invisible to every automated signal in the
-repository and is found only by looking at the Actions tab. Four workflows
+`failure`, so this class is invisible to every `failure`-gated alert
+in the repository and was, before the #1712/#1715 widening below,
+found only by looking at the Actions tab. One scheduled canary arm
+now sees part of it as a side effect: since #1715 the canary's
+`Check for event-caller startup failures` step (#1712's detector,
+widened to the seven-member class) counts `startup_failure` runs by
+workflow NAME with no server-side event filter, so a burst's
+`greetings.yml` and `ai-fix.yml` runs (two of the four) would redden
+that step and file the event-caller tracker - a second signal for
+those two workflows' prt runs, not a burst gate: it does not size
+the burst, distinguish the four-workflow signature, or file the
+burst tracker; `pr-verifier.yml` and `copilot-automation.yml` stay
+invisible to it entirely. Four workflows
 in this repository trigger on `pull_request_target`: `pr-verifier.yml`,
 `greetings.yml`, `ai-fix.yml`, and `copilot-automation.yml` (the
 `scripts/__tests__/pr-target-burst-doc-drift.test.sh` drift test pins this
