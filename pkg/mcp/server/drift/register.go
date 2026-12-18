@@ -17,7 +17,7 @@ func Register(reg *handlers.Registry) {
 			Properties: map[string]protocol.Property{
 				"repo_url": {
 					Type:        "string",
-					Description: "Git repository URL (e.g., https://github.com/org/manifests)",
+					Description: "Git repository URL (e.g., https://github.com/<org>/manifests)",
 				},
 				"path": {
 					Type:        "string",
