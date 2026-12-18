@@ -551,6 +551,15 @@ func SetBuildInfo(version, commit, buildDate string) error {
 		return errors.New("metrics: SetBuildInfo requires a non-empty version")
 	}
 
+	// Reset before recording so a re-record replaces rather than
+	// accumulates: each distinct label set is its own series in a
+	// GaugeVec, so without this a second call would leave both the old
+	// and the new identity live - two series answering "which build is
+	// THIS process", a question with one answer. The reset is safe here
+	// because this function is the family's only writer (the startup
+	// path calls it once before the listener starts), so nothing else's
+	// series can be dropped by it.
+	BuildInfo.Reset()
 	BuildInfo.WithLabelValues(version, commit, buildDate).Set(1)
 	return nil
 }
