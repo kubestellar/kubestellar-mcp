@@ -79,8 +79,9 @@ func TestDeployServerWireCycle(t *testing.T) {
 	defer cancel()
 	require.NoError(t, srv.Run(ctx), "deploy server Run must exit cleanly on input EOF")
 
-	responses := decodeWireResponses(t, collectOutput())
-	require.Len(t, responses, 6, "one reply per request except the notification: %s", output.String())
+	raw := collectOutput()
+	responses := decodeWireResponses(t, raw)
+	require.Len(t, responses, 6, "one reply per request except the notification: %s", raw)
 
 	// 1. The malformed line produced the -32700 parse error and did not
 	// stop the loop: every later request still got its reply.
