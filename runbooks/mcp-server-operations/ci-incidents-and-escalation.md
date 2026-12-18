@@ -736,31 +736,47 @@ down with no one aware, for an unbounded number of weeks.
    holds this paragraph to the workflow's actual wiring state in
    both directions, the same shape the stuck-queued wiring suite
    holds item 12.
-14. **Five event-triggered reusable-caller workflows sat outside
+14. **Seven event-triggered reusable-caller workflows sat outside
    every startup-failure detector until the event-caller leg
-   landed** (kubestellar-mcp#1712, the console-kb #4311 /
+   landed** (kubestellar-mcp#1712, widened to the seven-member
+   class by kubestellar-mcp#1715 after the #1712 review's
+   out-of-scope finding, the console-kb #4311 /
    kubestellar/console #26039 sibling class, the same finding
    family item 12's stuck-queued detector closed for the
    run-that-never-starts class): `add-help-wanted.yml`,
-   `assignment-helper.yml`, `copilot-dco.yml`, `feedback.yml` and
-   `label-helper.yml` fire on `issues`, `issue_comment` and
-   `pull_request` events and delegate their entire job bodies to
-   `kubestellar/infra` reusables at pinned SHA `220beeeb` - the
+   `ai-fix.yml`, `assignment-helper.yml`, `copilot-dco.yml`,
+   `feedback.yml`, `greetings.yml` and `label-helper.yml` fire on
+   `issues`, `issue_comment` or `pull_request` events and
+   delegate their entire job bodies to `kubestellar/infra`
+   reusables at pinned SHA `220beeeb` - the
    same stale-pin shape that produced the recorded incident
    classes (the #567/#877 nonexistent-callee startup failures, the
-   Dec 5-7 org-wide burst). No detector could see them fail at
-   startup, four layers deep: the patrol's burst projection
-   queries `status=startup_failure&event=pull_request_target`
+   Dec 5-7 org-wide burst). No detector could see those EVENT runs
+   fail at startup, four layers deep: the patrol's burst
+   projection queries `status=startup_failure&event=pull_request_target`
    (a server-side filter, so the API itself drops an `issues`,
    `issue_comment` or `pull_request` run before any client sees
    it); the canary's liveness legs count runs of *scheduled*
    workflows over a 24h window (an event-triggered workflow has no
    cron to be late against); the notify-job health watch reads the
    `notify` job conclusions of the seven watched scheduled
-   workflows (none of the five has a `notify` job at all); and the
+   workflows (none of the seven has a `notify` job at all); and the
    stuck-queued detector counts runs still `queued` (a
    `startup_failure` run has *concluded*, so it is outside that
-   window too). The class has a confirmed real-world instance in
+   window too). The #1715 widening corrected the class boundary,
+   which #1712's own analysis had drawn by workflow rather than
+   by event: `greetings.yml` and `ai-fix.yml` also carry a
+   `pull_request_target` trigger, and the burst projection covers
+   a workflow's `pull_request_target` runs only - never its
+   `issues` runs, which the same server-side event filter drops -
+   so excluding any workflow that carries `pull_request_target`
+   at all left those two in the exact blindness this item files
+   (their own confirmed instances: Greetings run
+   [47900936443](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47900936443)
+   and AI Fix with Copilot run
+   [47900850232](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47900850232),
+   both 2026-12-07T19:3xZ, `event=issues`, `startup_failure`).
+   The class has a confirmed real-world instance in
    this repository: assignment-helper runs
    [47900382094](https://github.com/kubestellar/kubestellar-mcp/actions/runs/47900382094)
    and
@@ -775,7 +791,8 @@ down with no one aware, for an unbounded number of weeks.
    #1551 filed is the same workflow family's cousin, a run that
    never started at all rather than one that concluded
    `startup_failure`).
-   **Both halves are wired** (#1712): the
+   **Both halves are wired** (#1712, the table widened to its
+   seven members by #1715): the
    `event-caller-failure-count` mode of
    `scripts/startup_failure_patrol.sh` counts the window's
    `startup_failure` runs whose workflow name is in the script's
@@ -805,9 +822,9 @@ down with no one aware, for an unbounded number of weeks.
    dead caller reds the canary run. The watch table is pinned in
    both directions by
    `scripts/__tests__/event-caller-watch-table-drift.test.sh`: a
-   deleted workflow file leaves a stale entry, and a sixth
-   event-triggered infra-delegating caller that no other detector
-   covers lands un-enumerated. The canary's `CANARY_SUMMARY`
+   deleted workflow file leaves a stale entry, and an eighth
+   event-triggered infra-delegating caller whose event runs no
+   other detector covers lands un-enumerated. The canary's `CANARY_SUMMARY`
    record carries the window's verdict in its `event_caller_status`/
    `event_caller_run_count` legs and the arm's filing in its
    `event_caller_action` leg, bound by the `Write canary outcome
@@ -821,7 +838,7 @@ down with no one aware, for an unbounded number of weeks.
    ```
    A non-zero count is the alarm: read the run's workflow name
    against `EVENT_CALLER_WATCH_TABLE`, open the run from
-   `gh api "repos/kubestellar/kubestellar-mcp/actions/runs?status=startup_failure&created=<since>..<until>" --jq '.workflow_runs[] | select(.name as $n | ["Add Help Wanted Label","Assignment Helper","Copilot DCO","Feedback Wanted","Label Helper"] | index($n)) | [.id, .name, .created_at, .html_url] | @tsv'`,
+   `gh api "repos/kubestellar/kubestellar-mcp/actions/runs?status=startup_failure&created=<since>..<until>" --jq '.workflow_runs[] | select(.name as $n | ["Add Help Wanted Label","AI Fix with Copilot","Assignment Helper","Copilot DCO","Feedback Wanted","Greetings","Label Helper"] | index($n)) | [.id, .name, .created_at, .html_url] | @tsv'`,
    and fix the caller's `uses:` pin or its callee contract (the
    #567/#877 playbook: confirm the reusable exists at the pinned
    SHA before re-pinning). A `startup_failure` run has no jobs and
@@ -897,20 +914,24 @@ the SHA/ref `pr-verifier.yml` currently points to.
 
 A further class of the same family sits outside this section's
 burst detector too, and now has its own: the **event-triggered
-reusable-caller class** - the five workflows that fire on `issues`,
-`issue_comment` and `pull_request` events and delegate to
+reusable-caller class** - the seven workflows that fire on
+`issues`, `issue_comment` or `pull_request` events and delegate to
 `kubestellar/infra` reusables at pinned SHAs (add-help-wanted,
-assignment-helper, copilot-dco, feedback, label-helper). Their
-startup failures are invisible to the burst patrol's
+ai-fix, assignment-helper, copilot-dco, feedback, greetings,
+label-helper; the #1715 widening added ai-fix and greetings, whose
+`issues`-event runs the burst projection drops even though their
+`pull_request_target` runs are counted there). Their
+event-run startup failures are invisible to the burst patrol's
 `event=pull_request_target` filter (a server-side filter, the API
-itself drops their runs), to every liveness leg (they have no
+itself drops those runs), to every liveness leg (they have no
 cron), to the notify-job health watch (they have no `notify` job)
 and to the stuck-queued detector (their runs CONCLUDED, they are
 not queued) - the four-layer blindness recorded in manual
 safeguard item 14 with the two Dec-7 assignment-helper runs that
 landed in exactly that hole. The detector is the canary's
-`Check for event-caller startup failures` step (issue #1712, the
-console-kb #4311 / console #26039 sibling class); see item 14 for
+`Check for event-caller startup failures` step (issue #1712,
+widened by #1715, the console-kb #4311 / console #26039 sibling
+class); see item 14 for
 the full record, the by-hand backstop and the watch table.
 
 ### Interim manual safeguards (if this recurs)
@@ -940,12 +961,24 @@ finding and evidence).
 The `notify` jobs in
 `build-test.yml`, `release.yml`, `fuzz.yml`, `codeql.yml`, `scorecard.yml`,
 and `stale.yml` gate on a `failure` conclusion of *scheduled* runs, and
-`alert-canary.yml` watches only those `notify` jobs — none of the watched
-workflows triggers on `pull_request_target` at all, so the patrol is the
-one automated signal for this class. A run that GitHub
+`alert-canary.yml`'s notify-job health watch reads only those `notify`
+jobs — none of the watched workflows triggers on `pull_request_target`
+at all, so the patrol is the detector that sizes and files this class.
+A run that GitHub
 rejects before creating any job concludes `startup_failure`, not
-`failure`, so this class is invisible to every automated signal in the
-repository and is found only by looking at the Actions tab. Four workflows
+`failure`, so this class is invisible to every `failure`-gated alert
+in the repository and was, before the #1712/#1715 widening below,
+found only by looking at the Actions tab. One scheduled canary arm
+now sees part of it as a side effect: since #1715 the canary's
+`Check for event-caller startup failures` step (#1712's detector,
+widened to the seven-member class) counts `startup_failure` runs by
+workflow NAME with no server-side event filter, so a burst's
+`greetings.yml` and `ai-fix.yml` runs (two of the four) would redden
+that step and file the event-caller tracker - a second signal for
+those two workflows' prt runs, not a burst gate: it does not size
+the burst, distinguish the four-workflow signature, or file the
+burst tracker; `pr-verifier.yml` and `copilot-automation.yml` stay
+invisible to it entirely. Four workflows
 in this repository trigger on `pull_request_target`: `pr-verifier.yml`,
 `greetings.yml`, `ai-fix.yml`, and `copilot-automation.yml` (the
 `scripts/__tests__/pr-target-burst-doc-drift.test.sh` drift test pins this

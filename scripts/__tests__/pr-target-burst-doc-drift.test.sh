@@ -15,9 +15,24 @@
 #     adding or removing a pull_request_target workflow changes the burst
 #     signature and must update that paragraph in the same PR;
 #   - the runbook must still claim no alert covers the startup_failure
-#     conclusion, and that claim must stay true: alert-canary.yml's watched
-#     workflow list must not gain a pull_request_target workflow or a
-#     startup_failure gate;
+#     conclusion, and that claim must stay true in its precise form:
+#     alert-canary.yml's WATCHED notify-job list must not gain a
+#     pull_request_target workflow and the canary must carry no
+#     status=startup_failure gate over the BURST class. The one
+#     exception (#1715's event-caller arm, the #1712 detector): the
+#     canary's `Check for event-caller startup failures` step counts
+#     two of the four prt workflows' startup_failure runs by NAME
+#     (greetings.yml, ai-fix.yml - the two that also fire on `issues`
+#     events, whose event runs the patrol's burst projection drops)
+#     through the tested event-caller-failure-count mode. That arm is
+#     a SECOND detector for those two workflows' prt runs, not an
+#     alert gate on the burst class: it reds a scheduled canary run
+#     and files the event-caller tracker, while the patrol remains
+#     the detector that sizes and files the burst itself. The
+#     no-duplication pin therefore walks the WATCHED staleness set's
+#     declaration, not any mention of a prt file name anywhere in
+#     the canary (a tracker body naming greetings.yml is not a
+#     notify-job watch);
 #   - the incident-class heading must keep its exact slug, because the
 #     section is cross-linked from the PR-gating Diagnosis steps and the
 #     Table of Contents above it;
@@ -166,31 +181,45 @@ else
   fail "startup-failure-patrol.yml no longer invokes the tested script's modes" \
     "the query and body rendering live in scripts/startup_failure_patrol.sh precisely so they stay regression-tested; an inline rewrite unwires them from scripts/__tests__/startup-failure-patrol.test.sh"
 fi
-# The canary's startup_failure references are scoped to the patrol's
-# own liveness leg (#1536), which is NOT a startup_failure gate: it
-# counts the patrol workflow's own runs (any conclusion) and alarms on
-# zero, so the class's only detector being dead is itself detected. The
-# WATCHED-list check below stays the authority on what the canary
-# gates on; this pin holds that the canary carries no
-# status=startup_failure query - the thing that would duplicate the
-# patrol's detection and make the runbook's patrol-only claim stale.
+# The canary's startup_failure references are scoped to two non-burst
+# arms: the patrol's own liveness leg (#1536), which is NOT a
+# startup_failure gate (it counts the patrol workflow's own runs, any
+# conclusion, and alarms on zero, so the class's only detector being
+# dead is itself detected), and - since #1712, widened by #1715 - the
+# `Check for event-caller startup failures` step, which counts the
+# event-triggered reusable-caller class through the tested
+# event-caller-failure-count mode of scripts/startup_failure_patrol.sh.
+# The mode's query (status=startup_failure with the watch names riding
+# a --jq projection and NO server-side event filter) does name-count
+# greetings.yml and ai-fix.yml prt runs as a side effect, which is why
+# the workflow-name walk below reads only the WATCHED staleness set's
+# declaration line - the notify-job health watch's own membership -
+# and not any mention of a prt file name anywhere in the canary: a
+# tracker body or comment naming greetings.yml is not a notify-job
+# watch, and the event-caller arm reds a scheduled canary run and
+# files the event-caller tracker rather than gating the burst class,
+# which the patrol alone sizes and files.
 if grep -q 'status=startup_failure' "$CANARY"; then
   fail "alert-canary.yml now queries status=startup_failure" \
     "the runbook's patrol-only coverage claim is stale; update the incident-class subsection and this test together"
 else
-  pass "alert-canary.yml still gates on failure conclusions only (its startup_failure mentions are the patrol-liveness leg, not a detection gate), as the runbook claims"
+  pass "alert-canary.yml still gates on failure conclusions only (its startup_failure mentions are the patrol-liveness and event-caller legs, not a burst detection gate), as the runbook claims"
 fi
+# The WATCHED declaration line: the notify-job health watch's
+# membership, the thing whose gaining a prt workflow would actually
+# duplicate the patrol's detection of scheduled notify failures.
+WATCHED_LINE="$(grep -n 'WATCHED=' "$CANARY" | head -1 | sed 's/^[0-9]*://')"
 canary_watches_pr_target=""
 for w in "${PINNED_PR_TARGET_WORKFLOWS[@]}"; do
-  if grep -q "$w" "$CANARY"; then
+  if grep -q "$w" <<< "$WATCHED_LINE"; then
     canary_watches_pr_target="$canary_watches_pr_target $w"
   fi
 done
 if [ -z "$canary_watches_pr_target" ]; then
-  pass "alert-canary.yml watches none of the pull_request_target workflows"
+  pass "alert-canary.yml's WATCHED notify-job set gains none of the pull_request_target workflows"
 else
-  fail "alert-canary.yml now watches:$canary_watches_pr_target" \
-    "the runbook's no-alert-coverage claim is stale; update the incident-class subsection and this test together"
+  fail "alert-canary.yml's WATCHED set now includes:$canary_watches_pr_target" \
+    "the notify-job health watch gaining a pull_request_target workflow would duplicate the patrol's detection and stale the runbook's patrol-only claim; update the incident-class subsection and this test together"
 fi
 
 # Case 6: the runbook's observed-instance table names all four pinned

@@ -251,8 +251,9 @@
 #        mode exists to stop redding on - canary run 49240910463);
 #    68. the run_count line stays the LAST stdout line, so
 #        line-oriented captures keep working.
-#   event-caller-failure-count (#1712, the console-kb #4311 /
-#   console #26039 sibling class, this repository's instance):
+#   event-caller-failure-count (#1712, widened to the seven-member
+#   class by #1715, the console-kb #4311 / console #26039 sibling
+#   class, this repository's instance):
 #    56b. the query targets the repository-wide runs endpoint with
 #         status=startup_failure, a server-side created=<since>..<until>
 #         window CLOSED AT BOTH ENDS (an open-ended ..* page serves the
@@ -2965,9 +2966,13 @@ assert_contains "stuck-queued-residue-count list argv server-side closed window"
 assert_contains "stuck-queued-residue-count list argv page size" \
   "$residue_shape_argv" "per_page=100"
 
-# --- 56b-56m. event-caller-failure-count (#1712, the console-kb
-# #4311 / console #26039 sibling class: the five event-triggered
-# reusable-caller workflows no startup-failure detector can see).
+# --- 56b-56m. event-caller-failure-count (#1712, widened to the
+# seven-member class by #1715, the console-kb #4311 / console
+# #26039 sibling class: the seven event-triggered
+# reusable-caller workflows whose event runs no startup-failure
+# detector can see; the widening added ai-fix and greetings,
+# whose issues-event startup_failure runs the burst projection's
+# server-side event filter drops).
 # The stub serves the --jq projection's output (the window_total and
 # page_runs markers plus the page's watched-name count), so the
 # query shape, the window boundary, the projection's membership
@@ -2995,7 +3000,7 @@ assert_not_contains "event-caller argv never the open-ended window" "$ec_argv" "
 assert_contains "event-caller argv page size" "$ec_argv" "per_page=100"
 assert_contains "event-caller argv name filter rides the projection" "$ec_argv" "--jq"
 assert_contains "event-caller projection carries the watch names as a JSON array" "$ec_argv" \
-  '["Add Help Wanted Label","Assignment Helper","Copilot DCO","Feedback Wanted","Label Helper"]'
+  '["Add Help Wanted Label","AI Fix with Copilot","Assignment Helper","Copilot DCO","Feedback Wanted","Greetings","Label Helper"]'
 assert_not_contains "event-caller argv no per-file workflow_id fan-out" "$ec_argv" "workflow_id"
 ec_line_count="$(printf '%s\n' "$output" | grep -c . || true)"
 if [ "$ec_line_count" -eq 2 ]; then

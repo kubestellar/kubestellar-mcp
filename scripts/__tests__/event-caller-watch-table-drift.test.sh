@@ -3,10 +3,11 @@
 #
 # Drift tests pinning the event-caller-failure-count mode's
 # EVENT_CALLER_WATCH_TABLE to the repository's actual workflow
-# state, in both directions (kubestellar-mcp#1712, the console-kb
-# #4311 / kubestellar/console #26039 sibling class: the five
-# event-triggered reusable-caller workflows no startup-failure
-# detector this repository runs can see).
+# state, in both directions (kubestellar-mcp#1712, widened to the
+# seven-member class by kubestellar-mcp#1715, the console-kb
+# #4311 / kubestellar/console #26039 sibling class: the seven
+# event-triggered reusable-caller workflows whose event runs no
+# startup-failure detector this repository runs can see).
 #
 # The watch table is the mode's membership set: the count's --jq
 # projection filters the window's startup_failure runs by workflow
@@ -35,22 +36,35 @@
 #     produced both recorded incident classes, the #567/#877
 #     nonexistent-callee startup failures and the Dec 5-7
 #     org-wide burst), AND is not already covered by another
-#     startup-failure detector must be in the table: a sixth caller
-#     landing un-enumerated fails here.
+#     startup-failure detector must be in the table: an eighth
+#     caller landing un-enumerated fails here.
 #
 # What "already covered by another detector" means in THIS
-# repository (the four layers #1712's gap analysis names):
-#   - a `pull_request_target` trigger puts the workflow inside the
-#     patrol's burst projection (list-runs' server-side
-#     event=pull_request_target filter) - greetings.yml and
+# repository (the four layers #1712's gap analysis names, with the
+# #1715 correction: coverage is per EVENT, not per workflow):
+#   - a workflow whose ONLY event triggers are
+#     `pull_request_target` sits entirely inside the patrol's
+#     burst projection (list-runs' server-side
+#     event=pull_request_target filter) - pr-verifier.yml and
 #     copilot-automation.yml live there;
+#   - a workflow that ALSO fires on one of the three class
+#     triggers is covered by the burst projection for its
+#     pull_request_target runs ONLY - its `issues`/
+#     `issue_comment`/`pull_request` runs are dropped by the same
+#     server-side filter, so it BELONGS in the table: greetings.yml
+#     and ai-fix.yml live there since #1715 (the founding class
+#     exclusion keyed on any pull_request_target presence and left
+#     their issues-event startup_failure runs - Greetings run
+#     47900936443 and AI Fix with Copilot run 47900850232, both
+#     2026-12-07T19:3xZ - in the exact four-layer blindness the
+#     mode exists to close);
 #   - a `schedule:` trigger puts the workflow inside the notify-job
 #     health watch's WATCHED staleness set and its own notify-job
 #     alert - stale.yml and scorecard.yml live there;
 #   - a `workflow_dispatch`/`push`-only trigger has no event-driven
-#     runs to lose - ai-fix.yml and copilot-automation.yml live
-#     there (a dispatch-only workflow cannot conclude
-#     startup_failure on an event the trigger never fired).
+#     runs to lose - copilot-automation.yml lives there too (a
+#     dispatch-only workflow cannot conclude startup_failure on an
+#     event the trigger never fired).
 #
 # The reusable-delegation test is deliberately structural (one of
 # the three class triggers + a `uses: kubestellar/infra` line + not
@@ -58,9 +72,10 @@
 # force a decision (add the new caller or argue it out of the
 # class) at the moment a new event-triggered infra caller lands,
 # the same forcing function the canary's staleness table applies
-# to scheduled workflows. A caller that gains a `schedule:` or a
-# `pull_request_target` trigger leaves the class by gaining a
-# detector, and the test follows it out.
+# to scheduled workflows. A caller that gains a `schedule:`
+# trigger, or drops its class triggers down to
+# pull_request_target-only, leaves the class by gaining a detector
+# for every event it can fire on, and the test follows it out.
 #
 # Pure filesystem reads: no network, no GitHub API calls, no
 # workflow changes. The table itself is read from
@@ -133,8 +148,25 @@ has_class_trigger() {
 }
 
 # Whether the workflow triggers on pull_request_target (the burst
-# projection's class - covered by list-runs).
+# projection's class - covered by list-runs for THAT event only;
+# the #1715 rule: carrying pull_request_target does NOT remove a
+# workflow from this class when it also fires on a class trigger,
+# because the burst projection's server-side event filter still
+# drops those runs).
 has_pr_target_trigger() {
+  grep -Eq '^  pull_request_target:' "$1"
+}
+
+# Whether the workflow's ONLY event triggers are
+# pull_request_target (fully inside the burst projection: no
+# `issues`/`issue_comment`/`pull_request` run can exist for it, so
+# the class trigger is the only event-driven run class to lose).
+# workflow_dispatch is ignored here: a dispatch trigger produces
+# no event-driven runs, so it cannot leave a gap (Case 2's
+# has_class_trigger gate already excluded non-class workflows
+# before this is consulted).
+prt_only_events() {
+  grep -Eq '^  (issues|issue_comment|pull_request):' "$1" && return 1
   grep -Eq '^  pull_request_target:' "$1"
 }
 
@@ -197,16 +229,20 @@ else
 fi
 
 # Case 2: every unlisted event-triggered infra-delegating workflow
-# is in the table (a sixth caller cannot land un-enumerated). A
+# is in the table (an eighth caller cannot land un-enumerated). A
 # workflow already inside another startup-failure detector's class
-# (pull_request_target, or a schedule with its own notify job) is
-# covered and skipped.
+# for EVERY event it can fire on (pull_request_target-only events,
+# or a schedule with its own notify job) is covered and skipped.
+# The #1715 rule: a workflow that fires on a class trigger stays
+# in the class even when it also carries pull_request_target - the
+# burst projection covers its prt runs only, never its
+# issues/issue_comment/pull_request ones.
 unlisted=""
 for wf in "$WORKFLOWS_DIR"/*.yml; do
   wf_name="$(basename "$wf")"
   has_class_trigger "$wf" || continue
   uses_infra_reusable "$wf" || continue
-  has_pr_target_trigger "$wf" && continue
+  prt_only_events "$wf" && continue
   has_schedule "$wf" && continue
   in_table="no"
   while IFS='|' read -r entry_file _unused_name; do
@@ -224,18 +260,24 @@ if [ -z "$unlisted" ]; then
   pass "every unlisted event-triggered infra-delegating workflow is in the table"
 else
   fail "event-triggered infra-delegating workflows missing from the table:$unlisted" \
-    "these fire on issues/issue_comment/pull_request events, delegate to a kubestellar/infra reusable, and no other startup-failure detector covers them (the #1712 class); add each to EVENT_CALLER_WATCH_TABLE in scripts/startup_failure_patrol.sh or record why it is out of class"
+    "these fire on issues/issue_comment/pull_request events, delegate to a kubestellar/infra reusable, and no other startup-failure detector covers those event runs (the #1712 class, #1715's boundary); add each to EVENT_CALLER_WATCH_TABLE in scripts/startup_failure_patrol.sh or record why it is out of class"
 fi
 
 # Case 3: no table entry duplicates another detector's class (a
-# covered workflow needs no second detector): no entry carries a
-# pull_request_target or schedule trigger.
+# covered workflow needs no second detector): no entry's ONLY
+# event triggers are pull_request_target, and no entry carries a
+# schedule trigger. An entry that also carries
+# pull_request_target beside its class triggers is NOT a
+# duplicate: the burst projection counts its prt runs only, and
+# the table is the only detector for its class-trigger runs (the
+# #1715 correction - greetings.yml and ai-fix.yml legitimately
+# carry both).
 duplicate_class=""
 while IFS='|' read -r entry_file _unused_name; do
   [ -n "$entry_file" ] || continue
   [ -f "$WORKFLOWS_DIR/$entry_file" ] || continue
-  if has_pr_target_trigger "$WORKFLOWS_DIR/$entry_file"; then
-    duplicate_class="$duplicate_class $entry_file(pull_request_target)"
+  if prt_only_events "$WORKFLOWS_DIR/$entry_file"; then
+    duplicate_class="$duplicate_class $entry_file(pull_request_target-only)"
   fi
   if has_schedule "$WORKFLOWS_DIR/$entry_file"; then
     duplicate_class="$duplicate_class $entry_file(schedule)"
@@ -245,7 +287,7 @@ if [ -z "$duplicate_class" ]; then
   pass "no watch-table entry sits inside another startup-failure detector's class"
 else
   fail "watch-table entries another detector already covers:$duplicate_class" \
-    "a pull_request_target trigger puts the workflow inside the patrol's burst projection and a schedule: trigger inside the notify-job health watch; remove the duplicate entry from EVENT_CALLER_WATCH_TABLE in the same change"
+    "a workflow whose only event triggers are pull_request_target sits inside the patrol's burst projection and a schedule: trigger inside the notify-job health watch; remove the duplicate entry from EVENT_CALLER_WATCH_TABLE in the same change"
 fi
 
 # Case 4: the projection's membership set (the jq JSON array the
@@ -260,18 +302,21 @@ else
     "EVENT_CALLER_WATCH_NAMES_JQ must be built from EVENT_CALLER_WATCH_TABLE (the awk pipeline), never hand-copied, or the projection's membership set can drift from the table this suite pins"
 fi
 
-# Case 5: the table names exactly the five class members recorded
+# Case 5: the table names exactly the seven class members recorded
 # in the runbook and the mode's header comment (add-help-wanted,
-# assignment-helper, copilot-dco, feedback, label-helper). A sixth
-# member is Case 2's territory (the filesystem decides); this pin
-# holds the KNOWN set so a wholesale table replacement cannot
-# quietly drop a member the filesystem cannot restore (the file
-# exists either way; only this count catches the omission).
-if [ "$TABLE_ENTRY_COUNT" -eq 5 ]; then
-  pass "the watch table carries the five recorded class members"
+# ai-fix, assignment-helper, copilot-dco, feedback, greetings,
+# label-helper - the #1715 widening added ai-fix and greetings,
+# whose issues-event startup_failure runs the burst projection's
+# event filter drops). An eighth member is Case 2's territory (the
+# filesystem decides); this pin holds the KNOWN set so a wholesale
+# table replacement cannot quietly drop a member the filesystem
+# cannot restore (the file exists either way; only this count
+# catches the omission).
+if [ "$TABLE_ENTRY_COUNT" -eq 7 ]; then
+  pass "the watch table carries the seven recorded class members"
 else
-  fail "the watch table carries $TABLE_ENTRY_COUNT entries, expected the five recorded class members" \
-    "the class this mode covers has five members (add-help-wanted, assignment-helper, copilot-dco, feedback, label-helper); a change to that set is a class change - update the runbook's manual safeguard item 14 and this pin in the same PR"
+  fail "the watch table carries $TABLE_ENTRY_COUNT entries, expected the seven recorded class members" \
+    "the class this mode covers has seven members (add-help-wanted, ai-fix, assignment-helper, copilot-dco, feedback, greetings, label-helper); a change to that set is a class change - update the runbook's manual safeguard item 14 and this pin in the same PR"
 fi
 
 echo ""
