@@ -264,3 +264,91 @@ func TestRecordGitOpsSyncAndDriftBoundsUnregisteredNameToOther(t *testing.T) {
 		t.Fatal("expected mcpserver_gitops_drift_duration_seconds series with cluster=other")
 	}
 }
+
+// TestRecordToolCallBoundsUnregisteredNameToOther extends the boundary to
+// the tool-call family (mcpserver_tool_calls_total /
+// mcpserver_tool_errors_total / mcpserver_tool_duration_seconds): the
+// #1634/#1697 boundary passes had left this family bounded only by the
+// ops server's per-caller Decode helper (boundedClusterLabel, #816), so a
+// recording site that forgets that helper - or the deploy server's
+// dispatch seam, which hands the boundary nothing but "" - would mint
+// per-name series again. With the boundary here, an unregistered name
+// lands on the fixed "other" label on all three series exactly as the
+// multicluster, exec-fanout and gitops pairs do.
+func TestRecordToolCallBoundsUnregisteredNameToOther(t *testing.T) {
+	registerDiscoveredClustersForTest(t, "alpha")
+
+	RecordToolCall("diagnose_cluster", "ghost", 10*time.Millisecond, true, "")
+
+	families := gather(t)
+	for _, m := range families["mcpserver_tool_calls_total"].GetMetric() {
+		if labelValue(m, "cluster") == "ghost" {
+			t.Fatal("unregistered cluster name must not mint its own tool-call series; expected the fixed 'other' label")
+		}
+	}
+	for _, m := range families["mcpserver_tool_errors_total"].GetMetric() {
+		if labelValue(m, "cluster") == "ghost" {
+			t.Fatal("unregistered cluster name must not mint its own tool-error series; expected the fixed 'other' label")
+		}
+	}
+	for _, m := range families["mcpserver_tool_duration_seconds"].GetMetric() {
+		if labelValue(m, "cluster") == "ghost" {
+			t.Fatal("unregistered cluster name must not mint its own tool-duration series; expected the fixed 'other' label")
+		}
+	}
+
+	foundCalls, foundErrors, foundDuration := false, false, false
+	for _, m := range families["mcpserver_tool_calls_total"].GetMetric() {
+		if labelValue(m, "cluster") == otherCluster && labelValue(m, "status") == "error" {
+			foundCalls = true
+		}
+	}
+	for _, m := range families["mcpserver_tool_errors_total"].GetMetric() {
+		if labelValue(m, "cluster") == otherCluster && labelValue(m, "error_kind") == string(ErrorKindUnknown) {
+			foundErrors = true
+		}
+	}
+	for _, m := range families["mcpserver_tool_duration_seconds"].GetMetric() {
+		if labelValue(m, "cluster") == otherCluster {
+			foundDuration = true
+		}
+	}
+	if !foundCalls {
+		t.Fatal("expected mcpserver_tool_calls_total series with cluster=other, status=error")
+	}
+	if !foundErrors {
+		t.Fatal("expected mcpserver_tool_errors_total series with cluster=other, error_kind=unknown")
+	}
+	if !foundDuration {
+		t.Fatal("expected mcpserver_tool_duration_seconds series with cluster=other")
+	}
+}
+
+// TestRecordToolCallRegisteredNamePassesThrough pins that the boundary
+// keeps the registered-name passthrough and the "" -> "none"
+// normalization the family's series shapes depend on: a discovered name
+// keeps its own series, and a call with no cluster scope lands on "none",
+// both unchanged from the pre-boundary behavior.
+func TestRecordToolCallRegisteredNamePassesThrough(t *testing.T) {
+	registerDiscoveredClustersForTest(t, "alpha")
+
+	RecordToolCall("diagnose_cluster", "alpha", 5*time.Millisecond, false, "")
+	RecordToolCall("list_tools", "", time.Millisecond, false, "")
+
+	families := gather(t)
+	foundAlpha, foundNone := false, false
+	for _, m := range families["mcpserver_tool_calls_total"].GetMetric() {
+		if labelValue(m, "cluster") == "alpha" && labelValue(m, "status") == "success" {
+			foundAlpha = true
+		}
+		if labelValue(m, "cluster") == unknownCluster && labelValue(m, "status") == "success" {
+			foundNone = true
+		}
+	}
+	if !foundAlpha {
+		t.Fatal("expected mcpserver_tool_calls_total series with cluster=alpha, status=success")
+	}
+	if !foundNone {
+		t.Fatal("expected mcpserver_tool_calls_total series with cluster=none, status=success")
+	}
+}

@@ -43,6 +43,10 @@ func labelValue(m *dto.Metric, name string) string {
 }
 
 func TestRecordToolCallSuccess(t *testing.T) {
+	// Registered since RecordToolCall joined the #1634 recording-boundary
+	// cluster-label bound: an unregistered name would now land on the
+	// fixed "other" label and this test would find no prod-east series.
+	registerDiscoveredClustersForTest(t, "prod-east")
 	RecordToolCall("diagnose_cluster", "prod-east", 25*time.Millisecond, false, "")
 
 	families := gather(t)

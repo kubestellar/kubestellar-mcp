@@ -17,6 +17,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/cluster"
+	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 )
 
 type stubDiscoverer struct {
@@ -26,7 +27,24 @@ type stubDiscoverer struct {
 
 func (s stubDiscoverer) DiscoverClusters(source string) ([]cluster.ClusterInfo, error) {
 	if s.discoverClusters != nil {
-		return s.discoverClusters(source)
+		clusters, err := s.discoverClusters(source)
+		if err == nil {
+			// Mirror the real cluster.Discoverer.DiscoverClusters
+			// side effect: every successful discovery registers the
+			// discovered name set with metrics.SetDiscoveredClusters
+			// (the #1634 recording boundary the tool-call family now
+			// bounds against too). Without this, a stub-backed
+			// dispatch test that names a cluster the stub returns
+			// would record under the fixed "other" label once the
+			// boundary covers RecordToolCall, diverging from the
+			// production wiring the stub stands in for.
+			names := make([]string, 0, len(clusters))
+			for _, c := range clusters {
+				names = append(names, c.Name)
+			}
+			metrics.SetDiscoveredClusters(names)
+		}
+		return clusters, err
 	}
 	return nil, nil
 }
