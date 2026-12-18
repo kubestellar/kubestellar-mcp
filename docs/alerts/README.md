@@ -129,18 +129,21 @@ Alert rules aligned with the SLOs in [`../slo.md`](../slo.md):
   mirrors `MCPServerHighGitOpsSyncLatencyP95`'s pattern.
 - `MCPServerActiveClustersDroppedToZero` — reachable-cluster count drop,
   cross-referenced with the connectivity-loss runbook section.
-  **`kubestellar-deploy`-only:** `mcpserver_active_clusters` is set by
-  `multicluster.Executor`'s entry points (`pkg/multicluster/executor.go`)
-  from the result of cluster discovery — the all-clusters fan-out
-  (`executeAll`), the explicit-cluster fan-out (`ExecuteOnSelected`), and
-  the single-cluster leg (`executeSingle`) all publish the discovered
-  count, so explicit-cluster-only sessions keep it current (issue #1422).
-  Only `kubestellar-deploy` constructs an Executor
-  (`pkg/deploy/mcp/server.go`).
-  `kubestellar-ops` never calls `metrics.SetActiveClusters`, so applying
-  this rule to a `kubestellar-ops` scrape target makes it fire
-  permanently (the gauge never leaves its zero default), not on an actual
-  connectivity regression.
+  `mcpserver_active_clusters` is published by both binaries' discovery
+  operations (kubestellar-mcp#1721): `kubestellar-deploy`'s
+  `multicluster.Executor` entry points (`pkg/multicluster/executor.go` —
+  the all-clusters fan-out `executeAll`, the explicit-cluster fan-out
+  `ExecuteOnSelected`, and the single-cluster leg `executeSingle`, issue
+  #1422) and `kubestellar-ops`'s
+  `pkg/cluster.Discoverer.DiscoverClusters` (run at startup and on every
+  cluster-labeled tool call, `list_clusters`, and `get_cluster_health`).
+  Both publish the discovered count, so explicit-cluster-only sessions
+  keep it current, and a discovery that finds nothing publishes 0 (never
+  a stale value). Until #1721 the ops binary never published the gauge
+  and this alert's docs scoped it away as `kubestellar-deploy`-only (the
+  #1090 stopgap); a failed discovery still publishes nothing, leaving
+  the last value in place, so a transient kubeconfig error does not
+  page.
 - `MCPServerBlockedIPAttempts` — at least one tool call was rejected by the
   netguard SSRF guard in the last 15m
   (`mcpserver_tool_errors_total{error_kind="blocked_ip"}`). This is a

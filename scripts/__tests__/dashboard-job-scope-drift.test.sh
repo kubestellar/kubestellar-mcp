@@ -40,9 +40,11 @@
 #      (the same coupling direction scrape-down-job-drift.test.sh pins
 #      for the alert: if the README example changes, this must follow);
 #   4. the `Active clusters` stat's expr selects
-#      mcpserver_active_clusters{job=~"$job"} and its title/README row
-#      keep the kubestellar-deploy-only caveat, so the ops-side
-#      always-zero gauge cannot be mistaken for a real reading;
+#      mcpserver_active_clusters{job=~"$job"} and its README row
+#      keeps the both-binaries publication wording (kubestellar-mcp
+#      #1721: the ops discovery path publishes the gauge too, so an
+#      ops-only job selection reads a real count, not the zero default
+#      the pre-#1721 deploy-only caveat explained away);
 #   5. docs/dashboards/README.md still documents the two-binary scoping
 #      note (pointing at the alerts README's scrape example), so the
 #      requirement the variable implements stays discoverable from the
@@ -175,11 +177,11 @@ else
   fi
 fi
 
-# Case 4: the Active clusters stat selects the deploy-only gauge with the
-# job matcher, and the README row for that metric keeps its
-# kubestellar-deploy-only caveat. The bare-selector form of this panel
-# was the worst instance of the class: it also matched the kubestellar-ops
-# job, where the gauge is always 0.
+# Case 4: the Active clusters stat selects the gauge with the job
+# matcher, and the README row for that metric keeps the both-binaries
+# publication wording kubestellar-mcp#1721 landed (the ops discovery
+# path publishes the gauge, so an ops-only selection reads a real
+# count, and the pre-#1721 'never calls' claim must stay retired).
 active_expr="$(jq -r '.panels[] | select(any(.targets[]; .expr | contains("mcpserver_active_clusters"))) | .targets[0].expr' "$DASHBOARD")"
 if grep -q 'mcpserver_active_clusters{job=~"\$job"}' <<< "$active_expr"; then
   pass "Active clusters stat scopes mcpserver_active_clusters with job=~\"\$job\""
@@ -187,11 +189,18 @@ else
   fail "Active clusters stat does not select mcpserver_active_clusters{job=~\"\$job\"}" \
     "a bare selector also matches the kubestellar-ops job, where the gauge never leaves 0 (#1090); keep the job matcher so the scoping is at least operator-selectable"
 fi
-if grep -qE 'kubestellar-deploy(\`)?[- ]only' "$DASH_README"; then
-  pass "dashboards README keeps the mcpserver_active_clusters deploy-only caveat"
+active_row="$(grep -m1 '^- .mcpserver_active_clusters.' "$DASH_README")"
+if grep -q 'published by both binaries' <<< "$active_row" && grep -qF 'pkg/cluster.Discoverer.DiscoverClusters' <<< "$active_row"; then
+  pass "dashboards README mcpserver_active_clusters row keeps the both-binaries publication wording"
 else
-  fail "dashboards README dropped the mcpserver_active_clusters deploy-only caveat" \
-    "the row's caveat is what tells an operator why the panel reads 0 on an ops-only selection; restore it in the same PR"
+  fail "dashboards README mcpserver_active_clusters row lost the both-binaries publication wording" \
+    "the row must name both wire points (multicluster.Executor on deploy, pkg/cluster.Discoverer.DiscoverClusters on ops, kubestellar-mcp#1721); restore it in the same PR"
+fi
+if grep -q 'never calls .metrics.SetActiveClusters.' "$DASH_README"; then
+  fail "dashboards README still claims kubestellar-ops never calls metrics.SetActiveClusters" \
+    "retired by kubestellar-mcp#1721 (the ops discovery path publishes the gauge); the stale claim would keep operators off the signal"
+else
+  pass "the pre-#1721 'never calls metrics.SetActiveClusters' claim stays out of the dashboards README"
 fi
 
 # Case 5: the dashboards README documents the two-binary scoping

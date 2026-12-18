@@ -164,7 +164,7 @@ docker stop <container_id>
 
 **Symptom:** Some clusters are unreachable; MCP tools return errors for specific clusters.
 
-> **Note:** `mcpserver_active_clusters` / `MCPServerActiveClustersDroppedToZero` only reflects `kubestellar-deploy`'s reachable-cluster count (see [`docs/slo.md`](../../docs/slo.md) and [`docs/alerts/README.md`](../../docs/alerts/README.md)). For `kubestellar-ops`, use the CLI checks below instead — the metric is never populated for that binary.
+> **Note:** `mcpserver_active_clusters` / `MCPServerActiveClustersDroppedToZero` reflects both binaries' reachable-cluster counts since kubestellar-mcp#1721 (see [`docs/slo.md`](../../docs/slo.md) and [`docs/alerts/README.md`](../../docs/alerts/README.md)): `kubestellar-deploy` publishes it from `multicluster.Executor`'s entry points and `kubestellar-ops` from `pkg/cluster.Discoverer.DiscoverClusters` (at startup and on every cluster-labeled tool call). The CLI checks below remain the faster per-cluster diagnosis on either binary; a 0 gauge reading now means discovery genuinely found no contexts, not an unwired metric.
 
 ### Diagnosis
 
