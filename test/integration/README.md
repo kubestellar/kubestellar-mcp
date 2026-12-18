@@ -40,6 +40,33 @@ Covered packages:
   rpcloop framing on the server's transport, the shared method table, the
   shared write-mutex serialization - runs end-to-end; the suite's other
   files dispatch tool handlers through `handlers.Registry.Find` directly.
+- `pkg/deploy/mcp` (root) — the deploy binary's wire composition
+  (`deploy_server_test.go`, kubestellar-mcp#1720): the production
+  kubestellar-deploy server built by `mcp.NewServer` over the envtest
+  kubeconfig (set via the `KUBECONFIG` environment, since the deploy
+  `NewServer` takes no kubeconfig argument and builds its
+  `multicluster.ClientManager` from the default clientcmd loading
+  rules), driven through `Server.Run` with `os.Stdin`/`os.Stdout` swapped
+  to `os.Pipe` ends carrying the request and reply streams (the deploy
+  server has no `SetTransport` seam and both handles are typed `*os.File`,
+  so the in-memory reader/writer the ops server's seam accepts cannot be
+  assigned; `Run` reads both handles at call time, the technique
+  `server_lifecycle_success_test.go` uses). The same JSON-RPC cycle as
+  the ops twin: a malformed line (`-32700`), `initialize`
+  (serverInfo.name `kubestellar-deploy`), the `notifications/initialized`
+  no-reply notification, `tools/list` (the real registered tool set
+  through `toolDefs()`, the cached registry the dispatch path shares), a
+  real `tools/call` of `list_cluster_capabilities` (rpcloop.ToolsCall →
+  InstrumentToolCall → `handleToolCall`'s decode/`findToolDef` → the real
+  `multicluster.Selector`/`ClientManager` fan-out: clientcmd loading,
+  TLS, a live `Nodes().List` - zero nodes, since envtest runs no
+  kubelet), `ping`, an unknown method (`-32601`), and the tools/call
+  unknown-tool arm (the shared `-32602` both servers reply with since
+  #1643). This is the only place the deploy binary's own composition -
+  `handleRequest`'s method table, `handleToolCall`'s `toolCallParams`
+  decode, the registry cache - runs end-to-end; the suite's other
+  deploy-domain files dispatch through adapters (`Deps` wiring or
+  `handlers.Registry.Find`).
 - `pkg/deploy/mcp/kubectl` — `kubectl_apply.go`
   (`kubectl_test.go`): applies a ConfigMap manifest via
   `kubectl.HandleKubectlApply`, confirms it round-trips (create then a
