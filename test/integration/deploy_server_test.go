@@ -3,9 +3,9 @@
 package integration
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -35,8 +35,9 @@ import (
 // The transport seam differs from the ops server's exported
 // SetTransport: deploy's Run reads os.Stdin/os.Stdout at call time (per
 // its doc comment, so tests that swap them before calling Run keep
-// working), so this test swaps the process-global handles for the
-// duration of the request stream and restores them in cleanup. The swap
+// working), and both handles are typed *os.File, so this test swaps them
+// for real os.Pipe ends (see swapDeployStdio) rather than the in-memory
+// strings.Reader/bytes.Buffer the ops server's seam accepts. The swap
 // also means the test must not run in parallel with others in the
 // package; the suite runs serially today (no t.Parallel anywhere in
 // test/integration), and the deploy package's own
@@ -64,15 +65,12 @@ func TestDeployServerWireCycle(t *testing.T) {
 	}, "\n") + "\n"
 
 	// The deploy server has no SetTransport seam; swap the
-	// process-global stdin/stdout Run reads. A bytes.Buffer is safe as
-	// the output sink for the same reason the ops test's is: every
-	// write - handler replies through the loop's send and the
-	// parse-error replies - is serialized on the server's writeMu,
-	// which Run hands to Loop.SetWriteMutex, and the test reads the
-	// buffer only after Run returns.
-	input := strings.NewReader(requests)
-	var output bytes.Buffer
-	swapDeployStdio(t, input, &output)
+	// process-global stdin/stdout Run reads for pipe ends carrying the
+	// stream. Every write - handler replies through the loop's send and
+	// the parse-error replies - is serialized on the server's writeMu,
+	// which Run hands to Loop.SetWriteMutex, and the collector drains
+	// the reply pipe only after Run returns.
+	collectOutput := swapDeployStdio(t, requests)
 
 	srv, err := mcp.NewServer()
 	require.NoError(t, err, "NewServer over the envtest kubeconfig")
@@ -81,7 +79,7 @@ func TestDeployServerWireCycle(t *testing.T) {
 	defer cancel()
 	require.NoError(t, srv.Run(ctx), "deploy server Run must exit cleanly on input EOF")
 
-	responses := decodeWireResponses(t, output.String())
+	responses := decodeWireResponses(t, collectOutput())
 	require.Len(t, responses, 6, "one reply per request except the notification: %s", output.String())
 
 	// 1. The malformed line produced the -32700 parse error and did not
@@ -181,9 +179,7 @@ func TestDeployServerToolsCallUnknownTool(t *testing.T) {
 		`{"jsonrpc":"2.0","id":"call-unknown","method":"tools/call","params":{"name":"definitely_not_a_tool","arguments":{}}}`,
 	}, "\n") + "\n"
 
-	input := strings.NewReader(requests)
-	var output bytes.Buffer
-	swapDeployStdio(t, input, &output)
+	collectOutput := swapDeployStdio(t, requests)
 
 	srv, err := mcp.NewServer()
 	require.NoError(t, err, "NewServer over the envtest kubeconfig")
@@ -192,7 +188,7 @@ func TestDeployServerToolsCallUnknownTool(t *testing.T) {
 	defer cancel()
 	require.NoError(t, srv.Run(ctx))
 
-	responses := decodeWireResponses(t, output.String())
+	responses := decodeWireResponses(t, collectOutput())
 	require.Len(t, responses, 1)
 	resp := responses[0]
 	require.NotNil(t, resp.Error, "unknown tool must reply with the shared JSON-RPC error")
@@ -208,19 +204,57 @@ func TestDeployServerToolsCallUnknownTool(t *testing.T) {
 // handles and documents why the swap is serialized.
 var deployStdioMu sync.Mutex
 
-// swapDeployStdio replaces os.Stdin/os.Stdout for the duration of one
-// deploy-server Run and restores both when the test ends. Run reads the
-// two handles at call time (its doc comment commits to that), so the
-// swap takes effect for the loop's whole lifetime. The restore must also
-// close nothing: the caller owns the reader/writer lifetimes.
-func swapDeployStdio(t *testing.T, in *strings.Reader, out *bytes.Buffer) {
+// swapDeployStdio replaces os.Stdin/os.Stdout with pipe ends carrying the
+// request stream and collecting the reply stream, returning a function
+// that yields everything the server wrote once Run has returned. Run
+// reads both handles at call time (its doc comment commits to that), so
+// the swap takes effect for the loop's whole lifetime; os.Stdin and
+// os.Stdout are typed *os.File, so the in-memory strings.Reader and
+// bytes.Buffer the ops server's SetTransport accepts cannot be assigned
+// here - real os.Pipe pairs carry them instead. The request write end is
+// closed immediately (a single pre-buffered stream, well under the pipe
+// buffer), so Run sees EOF after the last request and exits cleanly. The
+// reply read end is drained by a goroutine from the moment the swap is
+// made, so a reply stream larger than the pipe buffer (a growing
+// tools/list registry) cannot deadlock the server's writes while the
+// test is still blocked in Run; the returned collector closes the write
+// end, waits for that drain, and hands back everything collected. Both
+// original handles are restored in t.Cleanup.
+func swapDeployStdio(t *testing.T, requests string) func() string {
 	t.Helper()
 
 	deployStdioMu.Lock()
+
+	inR, inW, err := os.Pipe()
+	require.NoError(t, err, "os.Pipe for the request stream")
+	_, err = io.WriteString(inW, requests)
+	require.NoError(t, err, "write the request stream")
+	require.NoError(t, inW.Close(), "close the request write end so Run sees EOF")
+
+	outR, outW, err := os.Pipe()
+	require.NoError(t, err, "os.Pipe for the reply stream")
+
+	drained := make(chan string, 1)
+	go func() {
+		collected, err := io.ReadAll(outR)
+		if err != nil {
+			drained <- ""
+			return
+		}
+		drained <- string(collected)
+	}()
+
 	origIn, origOut := os.Stdin, os.Stdout
-	os.Stdin, os.Stdout = in, out
+	os.Stdin, os.Stdout = inR, outW
 	t.Cleanup(func() {
 		os.Stdin, os.Stdout = origIn, origOut
 		deployStdioMu.Unlock()
 	})
+
+	return func() string {
+		require.NoError(t, outW.Close(), "close the reply write end so the drain finishes")
+		collected := <-drained
+		require.NotEmpty(t, collected, "the reply stream must carry the server's responses")
+		return collected
+	}
 }

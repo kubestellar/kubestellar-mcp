@@ -47,8 +47,10 @@ Covered packages:
   `NewServer` takes no kubeconfig argument and builds its
   `multicluster.ClientManager` from the default clientcmd loading
   rules), driven through `Server.Run` with `os.Stdin`/`os.Stdout` swapped
-  to an in-memory reader/writer (the deploy server has no `SetTransport`
-  seam; `Run` reads both handles at call time, the technique
+  to `os.Pipe` ends carrying the request and reply streams (the deploy
+  server has no `SetTransport` seam and both handles are typed `*os.File`,
+  so the in-memory reader/writer the ops server's seam accepts cannot be
+  assigned; `Run` reads both handles at call time, the technique
   `server_lifecycle_success_test.go` uses). The same JSON-RPC cycle as
   the ops twin: a malformed line (`-32700`), `initialize`
   (serverInfo.name `kubestellar-deploy`), the `notifications/initialized`
