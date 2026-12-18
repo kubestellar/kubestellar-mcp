@@ -149,10 +149,6 @@ fi
 
 # ── The alert side: the MCPServerActiveClustersDroppedToZero scope ──
 
-# Comment markers are stripped before joining, the same reason the
-# #1702 suite does it: the scope sentences wrap across lines.
-ALERTS_JOINED="$(sed -e 's/^[[:space:]]*#[[:space:]]*//' "$ALERTS" | tr '\n' ' ' | tr -s ' ')"
-
 # Slice the MCPServerActiveClustersDroppedToZero alert's own block -
 # its preceding comment lines included - out of the yaml, so the
 # deploy-only checks cannot be satisfied or failed by the
