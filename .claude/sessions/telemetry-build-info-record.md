@@ -56,3 +56,26 @@ finding (gh search: zero hits for build_info / version metric).
   _total counters only, and build_info is an identity label, not an
   outcome; a threshold alert on it would be the wrong shape (the
   metricsWithoutAlertCoverage exemption pattern is for counters).
+
+## CI iterations (PR #1718)
+
+1. First run: golangci-lint failed - the ops wiring test was missing the
+   genericclioptions import (blocked go test compile in-pod hid it).
+   Fixed in 6e04a05.
+2. Second run: TestSetBuildInfoReplacesIdentity failed RED - the
+   real red-first catch: each distinct label set is its own series in a
+   GaugeVec, so a second SetBuildInfo left both identities live. Fixed
+   by resetting before recording (be092f8) - SetBuildInfo is the
+   family's only writer, so the reset drops nothing else.
+3. Final head be092f8: all checks green (build = go test -race with the
+   new suites + 100% coverage ratchet, lint, integration, docker-build,
+   CodeQL, duplication-check, DCO, Dashboard and Alert Lint).
+
+## Issue-relay note
+
+The issue-create body accidentally carried the filed-for-help marker
+(it belongs on two-half findings whose workflow half is out of reach;
+this one is fully pushable), which the claim relay refused. Removed via
+gh issue edit (the body now opens with hive:start) and the claim then
+succeeded. Same class to avoid: only mark filed-for-help when a
+workflows-capable lane or maintainer is genuinely required.
