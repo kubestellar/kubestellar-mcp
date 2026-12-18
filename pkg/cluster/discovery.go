@@ -112,6 +112,25 @@ func DiscoverRawClusterEntries(rawConfig api.Config, onSkipped func(contextName,
 // cluster="other" label for the process's whole life, collapsing the
 // per-cluster series the drift alerts and runbooks tell responders to
 // isolate (kubestellar-mcp#1702).
+//
+// Every successful call also publishes the discovered count to
+// mcpserver_active_clusters (metrics.SetActiveClusters, kubestellar-mcp
+// #1721), the ops-side mirror of the deploy binary's
+// publishDiscoveredClusterCount (#1422): before #1721 the gauge's only
+// writer lived in pkg/multicluster.Executor, which only kubestellar-deploy
+// constructs, so on a kubestellar-ops target the gauge sat at its zero
+// default forever while this method ran the very discovery the gauge
+// documents ("Number of clusters reachable in the most recent
+// multi-cluster discovery"). Publishing here, from the discovery operation
+// itself, gives the ops binary the same freshness properties #1422 gave
+// the deploy side: the startup registration (pkg/mcp/server's
+// registerDiscoveredClusters) publishes before the first scrape, every
+// cluster-labeled tool call refreshes it, and a discovery that finds
+// nothing publishes 0 rather than riding a stale value (the same
+// whole-snapshot semantics SetDiscoveredClusters carries). A failed
+// discovery publishes nothing and returns the error, leaving the last
+// value in place - the degradation registerDiscoveredClusters already
+// logs and continues past.
 func (d *Discoverer) DiscoverClusters(source string) ([]ClusterInfo, error) {
 	var clusters []ClusterInfo
 
@@ -150,6 +169,16 @@ func (d *Discoverer) DiscoverClusters(source string) ([]ClusterInfo, error) {
 		discoveredNames = append(discoveredNames, c.Name)
 	}
 	metrics.SetDiscoveredClusters(discoveredNames)
+
+	// Publish the discovered count to the reachable-cluster gauge, the
+	// same discovery-result value the deploy binary's
+	// publishDiscoveredClusterCount records (#1422): the gauge's
+	// documented meaning is the most recent discovery's reachable count,
+	// and this method IS that discovery on the ops binary. Sits beside
+	// the name-set registration, not inside it, so the two writers stay
+	// independently readable (a discovery of zero clusters registers an
+	// empty set AND publishes 0 - both whole-snapshot).
+	metrics.SetActiveClusters(len(clusters))
 
 	return clusters, nil
 }

@@ -14,7 +14,7 @@ Overview of MCP tool-dispatch traffic for the metrics defined in
 - `mcpserver_tool_calls_total` — call rate by tool and status
 - `mcpserver_tool_errors_total` — error rate and breakdown by `error_kind`
 - `mcpserver_tool_duration_seconds` — p50/p95/p99 latency
-- `mcpserver_active_clusters` — reachable cluster count (kubestellar-deploy only, see `pkg/multicluster/executor.go`: every Executor entry point — all-clusters fan-out, explicit-cluster fan-out, single-cluster leg — publishes the discovered count, so explicit-cluster-only sessions keep it current, issue #1422; `kubestellar-ops` never calls `metrics.SetActiveClusters`, so this gauge stays at its zero default on a `kubestellar-ops` scrape target — see the "Scope note" in `../slo.md`)
+- `mcpserver_active_clusters` — reachable cluster count, published by both binaries' discovery operations (kubestellar-mcp#1721): `kubestellar-deploy`'s `pkg/multicluster/executor.go` (every Executor entry point — all-clusters fan-out, explicit-cluster fan-out, single-cluster leg — publishes the discovered count, so explicit-cluster-only sessions keep it current, issue #1422) and `kubestellar-ops`'s `pkg/cluster.Discoverer.DiscoverClusters` (run at startup and on every cluster-labeled tool call; until #1721 that binary never published the gauge and the panel read 0 on an ops-only selection — see the "Scope note" in `../slo.md`)
 - `mcpserver_ai_query_total` — AI provider query rate by provider and status
 - `mcpserver_ai_query_duration_seconds` — AI provider query p50/p95/p99 latency
 - `mcpserver_ai_query_errors_total` — AI provider error rate and breakdown by `error_kind`
@@ -47,9 +47,11 @@ scrape both binaries into one job and the panels blend them exactly the
 way the alerts README's scope note warns the alert rules would.
 `scripts/__tests__/dashboard-job-scope-drift.test.sh` fails CI if a panel
 loses its `job` matcher or the variable's regex drifts from the README's
-`job_name` values. The `Active clusters` stat is `kubestellar-deploy`-only
-(see its row above): on a `kubestellar-ops`-only `job` selection it reads
-its zero default, which is a scoping artifact, not a connectivity signal.
+`job_name` values. The `Active clusters` stat is published by both
+binaries' discovery operations (see its row above): on a
+`kubestellar-ops`-only `job` selection it reads that binary's discovered
+context count (kubestellar-mcp#1721; before #1721 it read its zero default
+there, a scoping artifact rather than a connectivity signal).
 
 Import via Grafana's "Import dashboard" flow (paste JSON or upload the file)
 and select a Prometheus datasource that scrapes the MCP server's `/metrics`
