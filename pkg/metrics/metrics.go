@@ -173,6 +173,29 @@ var (
 		Help: "Total number of MCP tool call errors, by error kind.",
 	}, []string{"tool", "cluster", "error_kind"})
 
+	// BuildInfo identifies the build a target is running, by version,
+	// commit and build date (the standard *_build_info shape: a constant-1
+	// gauge whose labels carry the identity). Those values exist in the
+	// process already - internal/version.Version/BuildDate/GitCommit,
+	// populated at build time by ldflags (Makefile and .goreleaser.yaml)
+	// - but before this metric they surfaced only in the CLI --version
+	// flag, the MCP initialize handshake's serverInfo.version, and the
+	// release tooling, none of which a Prometheus reader can reach. An
+	// operator scraping /metrics therefore could not tell which build a
+	// target runs: a mixed fleet (a nightly, a stable, a locally built
+	// `dev`) scrapes into indistinguishable series, and an alert firing
+	// on one target is triaged with no version anchor on any of them.
+	// Set once at startup by each binary's startup path via
+	// SetBuildInfo, never written again; an unrecorded process exposes
+	// no series at all rather than a misleading "dev"-defaulted one
+	// (SetBuildInfo with an empty version refuses, so a wiring drop
+	// fails loudly in CI's startup tests instead of publishing a silent
+	// wrong identity).
+	BuildInfo = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "mcpserver_build_info",
+		Help: "Build identity of the running process (constant 1), by version, commit and build date.",
+	}, []string{"version", "commit", "builddate"})
+
 	// ActiveClusters reports the number of clusters reachable in the most
 	// recent multi-cluster discovery. Published by every
 	// multicluster.Executor entry point that resolves cluster names
@@ -414,6 +437,7 @@ var (
 
 func init() {
 	Registry.MustRegister(
+		BuildInfo,
 		ToolCallsTotal,
 		ToolDurationSeconds,
 		ToolErrorsTotal,
@@ -502,6 +526,33 @@ func ClassifyError(err error) ErrorKind {
 // SetActiveClusters updates the active-cluster gauge.
 func SetActiveClusters(n int) {
 	ActiveClusters.Set(float64(n))
+}
+
+// SetBuildInfo records the build identity a process is running, as the
+// constant-1 mcpserver_build_info series. version/commit/buildDate come
+// from internal/version (populated at build time by ldflags); each
+// binary's startup path records them once, immediately before the
+// optional /metrics listener starts, so the series is present on a target
+// from its first scrape. An empty version refuses with an error rather
+// than recording a series labeled version="": the ldflags default for a
+// plain `go build` is the literal "dev", so an empty value means the
+// caller wired the wrong variable, and a silent empty-labeled series
+// would read as a recorded identity while carrying none. Callers treat
+// the error as fatal-to-metrics-startup (the same contract
+// StartServer's bind failure carries): a wrong wiring must fail loudly,
+// not publish a wrong identity.
+//
+// commit/buildDate may be empty (a build without those ldflags); those
+// label values then record as the internal/version defaults verbatim
+// ("unknown"), keeping the series shape stable while still carrying the
+// version, which is the identity an operator triages on.
+func SetBuildInfo(version, commit, buildDate string) error {
+	if version == "" {
+		return errors.New("metrics: SetBuildInfo requires a non-empty version")
+	}
+
+	BuildInfo.WithLabelValues(version, commit, buildDate).Set(1)
+	return nil
 }
 
 // RecordMulticlusterOperation records a single cluster's outcome from a

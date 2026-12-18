@@ -43,6 +43,7 @@ var (
 	newMCPServer                    = func(kubeconfig string) mcpServerRunner { return server.NewServer(kubeconfig) }
 	startMetricsServer              = metrics.StartServer
 	shutdownMetricsServer           = metrics.Shutdown
+	setBuildInfo                    = metrics.SetBuildInfo
 	signalNotify                    = signal.Notify
 	signalStop                      = signal.Stop
 	stderr                io.Writer = os.Stderr
@@ -98,6 +99,18 @@ Examples:
 			// configures an address; otherwise no HTTP listener is opened
 			// and no metrics data is exposed outside the process.
 			if metricsAddr != "" {
+				// Record the build identity before the listener starts, so
+				// the mcpserver_build_info series is present on a target's
+				// first scrape (internal/version's ldflags values are the
+				// same ones --version and the MCP handshake report; without
+				// this a scraped target carried no version anchor at all).
+				// A failure is fatal to metrics startup rather than
+				// recording a wrong identity (SetBuildInfo's contract).
+				if err := setBuildInfo(version.Version, version.GitCommit, version.BuildDate); err != nil {
+					_, _ = fmt.Fprintf(stderr, "metrics build info error: %v\n", err)
+					exitFunc(1)
+					return
+				}
 				metricsSrv, err := startMetricsServer(metricsAddr)
 				if err != nil {
 					_, _ = fmt.Fprintf(stderr, "metrics server error: %v\n", err)

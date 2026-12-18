@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 	"k8s.io/klog/v2"
 
+	"github.com/kubestellar/kubestellar-mcp/internal/version"
 	"github.com/kubestellar/kubestellar-mcp/internal/version/versioncmd"
 	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp"
 	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
@@ -25,6 +26,7 @@ var (
 	newRootCommand                                    = NewRootCommand
 	startMetricsServer                                = metrics.StartServer
 	shutdownMetricsServer                             = metrics.Shutdown
+	setBuildInfo                                      = metrics.SetBuildInfo
 	signalNotify                                      = signal.Notify
 	signalStop                                        = signal.Stop
 	stderr                io.Writer                   = os.Stderr
@@ -67,6 +69,20 @@ Examples:
 				// Prometheus targets (e.g. separate job/instance labels),
 				// see docs/slo.md and docs/alerts/README.md.
 				if metricsAddr != "" {
+					// Record the build identity before the listener
+					// starts, so the mcpserver_build_info series is
+					// present on a target's first scrape
+					// (internal/version's ldflags values are the same
+					// ones --version and the MCP handshake report;
+					// without this a scraped target carried no version
+					// anchor at all). A failure is fatal to metrics
+					// startup rather than recording a wrong identity
+					// (SetBuildInfo's contract). Mirrors pkg/cmd/root.go
+					// (kubestellar-ops).
+					if err := setBuildInfo(version.Version, version.GitCommit, version.BuildDate); err != nil {
+						_, _ = fmt.Fprintf(stderr, "metrics build info error: %v\n", err)
+						return err
+					}
 					metricsSrv, err := startMetricsServer(metricsAddr)
 					if err != nil {
 						_, _ = fmt.Fprintf(stderr, "metrics server error: %v\n", err)

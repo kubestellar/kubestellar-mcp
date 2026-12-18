@@ -133,6 +133,23 @@
       ]
     },
     {
+      "id": 21,
+      "title": "Build info",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Build identity of the running process (constant 1, labels version/commit/builddate), recorded once at startup from internal/version's ldflags values - the same version --version prints and the MCP initialize handshake reports. Read it first to anchor every other panel to the build answering the query; a mixed fleet scraped as separate jobs renders one series per binary and build.",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 16 },
+      "targets": [
+        {
+          "expr": "mcpserver_build_info{job=~\"$job\"}",
+          "legendFormat": "{{job}} - {{version}} ({{commit}})"
+        }
+      ]
+    },
+    {
       "id": 6,
       "title": "AI provider query rate (by provider, status)",
       "type": "timeseries",
