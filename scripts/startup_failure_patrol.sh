@@ -204,26 +204,37 @@
 #     STUCK_THRESHOLD_HOURS or STUCK_CANCEL_MAX_PAGES so a dead
 #     re-measure can never read as a resolved window.
 #   startup_failure_patrol.sh event-caller-failure-count
-#     The event-triggered reusable-caller observer (#1712, the
-#     console-kb #4311 / console #26039 sibling class, this
-#     repository's instance): counts the window's startup_failure
-#     runs whose workflow name is in EVENT_CALLER_WATCH_TABLE - the
-#     five workflows (add-help-wanted, assignment-helper,
-#     copilot-dco, feedback, label-helper) that fire on `issues`,
-#     `issue_comment` and `pull_request` events and delegate their
+#     The event-triggered reusable-caller observer (#1712, widened
+#     to the seven-member class by #1715, the console-kb #4311 /
+#     console #26039 sibling class, this repository's instance):
+#     counts the window's startup_failure runs whose workflow name
+#     is in EVENT_CALLER_WATCH_TABLE - the seven workflows
+#     (add-help-wanted, ai-fix, assignment-helper, copilot-dco,
+#     feedback, greetings, label-helper) that fire on `issues`,
+#     `issue_comment` or `pull_request` events and delegate their
 #     job bodies to kubestellar/infra reusables at pinned SHAs, so
-#     no startup-failure detector this repository runs can see them
-#     fail at startup: the patrol's burst projection filters to
-#     `pull_request_target` (a server-side event filter, the API
-#     itself drops these before any client sees them), the
-#     liveness legs count only scheduled workflows, the notify-job
-#     health watch reads only the seven watched scheduled workflows,
-#     and the stuck-queued detector counts runs still `queued`
-#     (a startup_failure run has CONCLUDED, so it is outside that
-#     window too). A `workflow_run`-triggered arm can never observe
-#     a startup_failure source at all (GitHub never starts the
-#     downstream run - the console-kb #3980 evidence that forced
-#     the patrol shape). The class has a confirmed instance here:
+#     no startup-failure detector this repository runs can see
+#     those EVENT-TRIGGERED runs fail at startup: the patrol's
+#     burst projection filters to `pull_request_target` (a
+#     server-side event filter, the API itself drops an `issues`,
+#     `issue_comment` or `pull_request` run before any client sees
+#     it), the liveness legs count only scheduled workflows, the
+#     notify-job health watch reads only the seven watched
+#     scheduled workflows, and the stuck-queued detector counts
+#     runs still `queued` (a startup_failure run has CONCLUDED, so
+#     it is outside that window too). The class boundary keys on
+#     the EVENT, not the workflow's whole trigger set: a workflow
+#     that also carries `pull_request_target` (ai-fix, greetings)
+#     has those runs counted by the burst projection, but its
+#     `issues`-event runs are dropped by the same server-side
+#     filter - the #1715 correction, with its own confirmed
+#     instances (Greetings run 47900936443 and AI Fix with Copilot
+#     run 47900850232, both 2026-12-07T19:3xZ, event=issues,
+#     conclusion=startup_failure). A `workflow_run`-triggered arm
+#     can never observe a startup_failure source at all (GitHub
+#     never starts the downstream run - the console-kb #3980
+#     evidence that forced the patrol shape). The class has a
+#     confirmed instance here on the original five-member side:
 #     assignment-helper runs 47900382094 and 47900949422 (Dec 7
 #     19:2xZ, inside the burst window's run), both startup_failure
 #     with the zero-jobs signature, found only because a person
@@ -722,10 +733,11 @@ UNVALIDATED_ACTION_VOCABULARY="none|issue|comment|unknown"
 EVENT_CALLER_ACTION_VOCABULARY="none|issue|comment|cancel_clean|unknown"
 
 # The watch table for the event-caller-failure-count mode (#1712,
-# the kb #4311 port): the five event-triggered workflows that
-# delegate their entire job body to kubestellar/infra reusables at
-# pinned SHAs and sit outside every startup-failure detector this
-# repository runs. Two columns, both load-bearing:
+# the kb #4311 port, widened to the seven-member class by #1715):
+# the seven event-triggered workflows that delegate their entire
+# job body to kubestellar/infra reusables at pinned SHAs and whose
+# EVENT-TRIGGERED runs sit outside every startup-failure detector
+# this repository runs. Two columns, both load-bearing:
 #   file - the .github/workflows/<file> the drift suite joins on
 #          (a deleted workflow file leaves a stale entry);
 #   name - the workflow's top-level `name:` value, the field the
@@ -734,28 +746,42 @@ EVENT_CALLER_ACTION_VOCABULARY="none|issue|comment|cancel_clean|unknown"
 #          keys on API names, the same split the burst class's
 #          server-side event filter established; `?workflow_id=`
 #          would need one call per watched workflow).
-# Why these five and not the pull_request_target callers
-# (pr-verifier, greetings, ai-fix, copilot-automation): those four
-# sit inside the patrol's burst projection (PATROL_EVENT) and its
-# 26-hour window, so list-runs already counts them; these five fire
-# on `issues`, `issue_comment` and `pull_request` events, so the
-# burst projection drops them (the API's server-side event filter),
-# the notify-job health watch reads only scheduled workflows, and
-# the liveness legs count the same - the exact four-layer blindness
-# #1712 files. The class has a confirmed instance in this
-# repository: assignment-helper runs 47900382094 and 47900949422
-# (2026-12-07T19:2xZ, inside the Dec 5-7 burst window's run) both
-# concluded startup_failure with the zero-jobs signature and nothing
-# automated filed for either.
+# Why these seven and not pr-verifier or copilot-automation (the
+# other two pull_request_target infra callers): the class boundary
+# keys on the EVENT a run fired on, not on the workflow's whole
+# trigger set. A workflow whose only event triggers are
+# `pull_request_target` (pr-verifier, copilot-automation) has every
+# event-driven run inside the patrol's burst projection
+# (PATROL_EVENT, event=pull_request_target) and its 26-hour window,
+# so list-runs already counts them. But a workflow that ALSO fires
+# on `issues` (greetings, ai-fix - both added by #1715) has those
+# runs dropped by the same server-side event filter: the burst
+# projection's claim over them covers only their
+# pull_request_target runs, never their `issues` ones, and the
+# notify-job health watch reads only scheduled workflows while the
+# liveness legs count the same - the exact four-layer blindness
+# #1712 files, which #1712's own analysis originally scoped too
+# narrowly by excluding any workflow carrying a
+# pull_request_target trigger at all (#1715, the #1712 review's
+# out-of-scope finding). The class has confirmed instances in this
+# repository on both sides of the widening: assignment-helper runs
+# 47900382094 and 47900949422 (2026-12-07T19:2xZ, inside the Dec
+# 5-7 burst window's run) both concluded startup_failure with the
+# zero-jobs signature and nothing automated filed for either, and
+# the #1715 widening's own: Greetings run 47900936443 and AI Fix
+# with Copilot run 47900850232 (both 2026-12-07T19:3xZ,
+# event=issues, conclusion=startup_failure) sat in the same hole.
 # Pinned in BOTH directions by the drift suite
 # scripts/__tests__/event-caller-watch-table-drift.test.sh: an
 # entry whose file or name no longer matches the workflow tree
-# fails, and a sixth event-triggered infra-delegating caller that no
-# other detector covers lands un-enumerated.
+# fails, and an eighth event-triggered infra-delegating caller
+# whose event runs no other detector covers lands un-enumerated.
 EVENT_CALLER_WATCH_TABLE="add-help-wanted.yml|Add Help Wanted Label
+ai-fix.yml|AI Fix with Copilot
 assignment-helper.yml|Assignment Helper
 copilot-dco.yml|Copilot DCO
 feedback.yml|Feedback Wanted
+greetings.yml|Greetings
 label-helper.yml|Label Helper"
 
 # The watch table's name column as a jq JSON array literal, built
@@ -1683,22 +1709,24 @@ EOF2
     printf 'run_count=%s\n' "$stuck_runs"
     ;;
   event-caller-failure-count)
-    # The event-triggered reusable-caller observer (#1712, the
-    # console-kb #4311 / console #26039 sibling class): counts the
-    # window's startup_failure runs whose workflow name is in
+    # The event-triggered reusable-caller observer (#1712, widened
+    # to the seven-member class by #1715, the console-kb #4311 /
+    # console #26039 sibling class): counts the window's
+    # startup_failure runs whose workflow name is in
     # EVENT_CALLER_WATCH_TABLE. No other detector can see this
     # class - the four-layer blindness the mode's header comment
     # documents - so the count is the only signal a stale infra pin
-    # or a callee contract change on one of the five callers can
+    # or a callee contract change on one of the seven callers can
     # produce. The query is ONE repository-wide runs call (the
-    # `?workflow_id=` form would need five), with the name filter
+    # `?workflow_id=` form would need seven), with the name filter
     # riding in the --jq projection (the same split the burst class
     # established) and BOTH window ends bounded server-side:
     # `created=<since>..<until>` (an open-ended `..*` page serves
     # the repository's newest matching runs, which would serve
     # December Greetings runs on page 1 of a June-window by-hand
     # query and count zero watched names - the exact false clean
-    # this mode exists to prevent).
+    # this mode exists to prevent; Greetings is itself a watched
+    # name since #1715, so a stale page cannot skip it either).
     require REPOSITORY
     # A non-numeric EVENT_CALLER_WINDOW_HOURS would make `date -u -d`
     # fail silently, the API would answer the empty window with
