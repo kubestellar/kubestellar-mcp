@@ -138,18 +138,22 @@ func (d *Discoverer) DiscoverClusters(source string) ([]ClusterInfo, error) {
 	case "kubeconfig":
 		kubeconfigClusters, err := d.discoverFromKubeconfig()
 		if err != nil {
+			metrics.RecordDiscoveryFailure()
 			return nil, fmt.Errorf("kubeconfig discovery failed: %w", err)
 		}
 		clusters = append(clusters, kubeconfigClusters...)
 	case "kubestellar":
+		metrics.RecordDiscoveryFailure()
 		return nil, fmt.Errorf("kubestellar cluster discovery is not yet implemented")
 	case "all":
 		kubeconfigClusters, err := d.discoverFromKubeconfig()
 		if err != nil {
+			metrics.RecordDiscoveryFailure()
 			return nil, fmt.Errorf("kubeconfig discovery failed: %w", err)
 		}
 		clusters = append(clusters, kubeconfigClusters...)
 	default:
+		metrics.RecordDiscoveryFailure()
 		return nil, fmt.Errorf("unsupported discovery source %q", source)
 	}
 

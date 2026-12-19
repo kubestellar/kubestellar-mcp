@@ -141,9 +141,10 @@ Alert rules aligned with the SLOs in [`../slo.md`](../slo.md):
   keep it current, and a discovery that finds nothing publishes 0 (never
   a stale value). Until #1721 the ops binary never published the gauge
   and this alert's docs scoped it away as `kubestellar-deploy`-only (the
-  #1090 stopgap); a failed discovery still publishes nothing, leaving
-  the last value in place, so a transient kubeconfig error does not
-  page.
+  #1090 stopgap); a failed discovery still publishes nothing to the
+  gauge, leaving the last value in place (the failure itself is
+  counted by `mcpserver_discovery_failures_total`), so a transient
+  kubeconfig error does not page.
 - `MCPServerBlockedIPAttempts` — at least one tool call was rejected by the
   netguard SSRF guard in the last 15m
   (`mcpserver_tool_errors_total{error_kind="blocked_ip"}`). This is a
@@ -190,6 +191,25 @@ Alert rules aligned with the SLOs in [`../slo.md`](../slo.md):
   is gone", not "N% of calls failed", so a ratio threshold would be the
   wrong shape; see `runbooks/mcp-server-operations/README.md` for triage
   (issue #1425).
+- `MCPServerDiscoveryFailures` — at least one cluster-discovery run
+  failed in the last 15m (`mcpserver_discovery_failures_total`,
+  counted once per failed run by the discovery choke points
+  themselves: `pkg/cluster.Discoverer.DiscoverClusters`'s error arms
+  on `kubestellar-ops`, the shared `pkg/multicluster.ClientManager`
+  choke point's error arm on `kubestellar-deploy` — that arm is
+  intentionally unreachable today, the counter wired before the first
+  real failure mode lands there, kubestellar-mcp#1736). The
+  counterpart signal to the active-clusters gauge's silent-by-design
+  failure rule: a failed discovery publishes nothing to the gauge so a
+  transient kubeconfig error does not page, which left the permanent
+  case (an unreadable kubeconfig after a startup discovery that
+  succeeded) indistinguishable from a transient one in every other
+  `mcpserver_*` series. Count-based like
+  `MCPServerProtocolErrors`/`MCPServerResponseWriteFailures`: the
+  failure mode is "discovery is failing at all", not "N% of volume".
+  Read one blip as a transient kubeconfig error the gauge deliberately
+  rode out; a sustained non-zero rate is the permanent failure the P1
+  gauge alert cannot see.
 - `MCPServerDeprecatedToolCalls` - at least one tool call in the last
   24h was dispatched through a deprecated tool-name alias
   (`mcpserver_deprecated_tool_calls_total{tool}`, recorded by both

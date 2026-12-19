@@ -90,6 +90,20 @@ func (m *ClientManager) DiscoverClusters() ([]ClusterInfo, error) {
 	return clusters, nil
 }
 
+// RecordDiscoveryFailureOnce is the discovery-failure counter's
+// deploy-side wiring (kubestellar-mcp#1736). DiscoverClusters's error
+// return is intentionally never non-nil today, so no in-method error arm
+// exists to record from yet; the exported helper sits at the choke point
+// so a future failure mode (the method comment already reserves the
+// error return for "validating against the live API server") records in
+// the same change that introduces the arm - the same "land before the
+// next instance" posture the response-write-failure counter (#1425) and
+// the gitops failure arms (#1548) each carried. Not called on any
+// production path yet; pinned by the ClientManager arm's test.
+func (m *ClientManager) RecordDiscoveryFailureOnce() {
+	metrics.RecordDiscoveryFailure()
+}
+
 // GetClient returns a Kubernetes client for the specified cluster
 func (m *ClientManager) GetClient(clusterName string) (*kubernetes.Clientset, error) {
 	m.mu.RLock()
