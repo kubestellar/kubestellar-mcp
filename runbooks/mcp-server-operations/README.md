@@ -114,6 +114,25 @@ docker stop <container_id>
    `contexts:` points to — fix the kubeconfig rather than treating it as a
    cluster-reachability issue.
 
+6. If the server runs with `--metrics-addr` (see
+   [Container Health Verification](container-health-metrics-and-telemetry.md#container-health-verification)),
+   check `mcpserver_discovery_failures_total` and read it against
+   `mcpserver_active_clusters` — the reading the
+   `MCPServerDiscoveryFailures` alert (which links here) is built on:
+   ```bash
+   curl -s http://127.0.0.1:9090/metrics | grep 'mcpserver_discovery_failures_total\|mcpserver_active_clusters'
+   ```
+   A single blip on the counter is a transient kubeconfig error the gauge
+   deliberately rode out (a failed discovery publishes nothing to it by
+   design, so it does not page on transients); a sustained non-zero rate
+   with the gauge holding its last value is the permanent failure case —
+   an unreadable, truncated, or mispathed kubeconfig after a startup
+   discovery that succeeded — which no other `mcpserver_*` series can
+   surface (the gauge never moves on failure, and the in-band tool-call
+   errors classify as `error_kind="unknown"`, kubestellar-mcp#1736). The
+   steps above distinguish the cause; this step tells the transient case
+   from the permanent one.
+
 ### Recovery
 
 - If credentials are expired: follow [Credential Rotation](#credential-rotation).
