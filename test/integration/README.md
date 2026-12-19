@@ -278,7 +278,20 @@ export KUBEBUILDER_ASSETS="$(setup-envtest use -p path 1.30.x)"
 make test-integration
 ```
 
-`make test-integration` runs `go test -tags integration ./test/integration/...`.
+`make test-integration` runs `go test -tags integration -race ./test/integration/...`.
+
+The `-race` flag matches the unit suite's `build-test.yml` invocation
+(kubestellar-mcp#1745): this suite is the only place the two servers'
+concurrent wire compositions run - `rpcloop.Loop.Run` with the shared
+`writeMu` write serialization, the deploy server's `os.Pipe` stdio swap
+and its drain goroutine (`swapDeployStdio`), and the real
+`multicluster.ClientManager`/`Selector` fan-out behind the wire tests -
+plus the `gitops.Syncer` round-trips against a live apiserver, the
+package #857's production race lived in. A `WARNING: DATA RACE` here is
+a release blocker, not a flake to re-run past: both production races in
+this repository's history (#631, #857) were caught by the race detector.
+`scripts/__tests__/integration-race-detector.test.sh` pins the parity
+in both directions. `-race` needs `CGO_ENABLED=1` (gcc) locally.
 
 ## CI
 

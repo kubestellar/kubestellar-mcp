@@ -46,8 +46,16 @@ clean:
 test:
 	$(GO) test -v ./...
 
+# -race matches the unit suite's build-test.yml invocation so the suite
+# that runs the two servers' concurrent wire loops (Run + writeMu
+# serialization, the os.Pipe stdio swap's drain goroutine, the real
+# multicluster fan-out) is instrumented too: #631/#857 were both
+# production races the race detector caught only because a unit test
+# happened to drive the same interleaving (kubestellar-mcp#1745). Needs
+# CGO_ENABLED=1 (the detector uses cgo); GH runners and dev boxes have
+# gcc, the same requirement the unit suite's -race already carries.
 test-integration:
-	$(GO) test -tags integration -v -coverprofile=integration-coverage.out -coverpkg=./... ./test/integration/...
+	$(GO) test -tags integration -v -race -coverprofile=integration-coverage.out -coverpkg=./... ./test/integration/...
 
 test-shell:
 	./scripts/run_shell_tests.sh
