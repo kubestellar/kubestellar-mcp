@@ -768,3 +768,28 @@ func TestRecordDeprecatedToolCallRejectsEmptyName(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordDiscoveryFailure(t *testing.T) {
+	// A single, unlabeled series is the whole contract, the same shape
+	// TestRecordResponseWriteFailure pins for the transport counter: the
+	// reason strings come from fmt.Errorf wrapping and would be
+	// unbounded as a label, so there is no kind/cluster dimension to
+	// keep closed. What must hold is that the recording function exists
+	// and moves the one series, so the two discovery choke points'
+	// error arms have something to call (kubestellar-mcp#1736).
+	before := gather(t)["mcpserver_discovery_failures_total"]
+	if before == nil {
+		t.Fatal("expected mcpserver_discovery_failures_total to be registered")
+	}
+
+	RecordDiscoveryFailure()
+	RecordDiscoveryFailure()
+
+	after := gather(t)["mcpserver_discovery_failures_total"].GetMetric()
+	if len(after) != 1 {
+		t.Fatalf("expected exactly one series (no labels), got %d", len(after))
+	}
+	if after[0].GetCounter().GetValue() < 2 {
+		t.Errorf("expected counter >= 2 after two recordings, got %v", after[0].GetCounter().GetValue())
+	}
+}

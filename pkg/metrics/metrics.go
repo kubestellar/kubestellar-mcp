@@ -433,6 +433,45 @@ var (
 		Name: "mcpserver_deprecated_tool_calls_total",
 		Help: "Total number of MCP tool invocations dispatched through a deprecated alias, by tool.",
 	}, []string{"tool"})
+
+	// DiscoveryFailuresTotal counts failed cluster-discovery runs, once
+	// per failed run (not per failed tool call). Recorded at the two
+	// discovery choke points' error arms: pkg/cluster.Discoverer.
+	// DiscoverClusters (kubestellar-ops - the kubeconfig-load failure,
+	// the not-yet-implemented source, and the unsupported source) and
+	// pkg/multicluster.ClientManager.DiscoverClusters (kubestellar-deploy
+	// - the shared choke point both binaries' fan-out paths funnel
+	// through; its error return is intentionally never non-nil today, so
+	// the recording is wired before the first real failure mode lands
+	// there, the same "land before the next instance" posture the class
+	// carries).
+	//
+	// This is the counterpart signal to mcpserver_active_clusters's
+	// silent-by-design failure rule ("a failed discovery publishes
+	// nothing, leaving the last value in place" - right for the gauge: a
+	// transient kubeconfig error must not page, and
+	// MCPServerActiveClustersDroppedToZero must keep firing only after a
+	// discovery that succeeds with zero contexts). Without a counter,
+	// the permanent-failure case rides the same silence as the transient
+	// one: on a kubestellar-ops process whose kubeconfig becomes
+	// unreadable after the startup discovery succeeded, every
+	// cluster-labeled tool call fails in-band, the gauge holds its
+	// startup value forever, no alert fires, and
+	// mcpserver_tool_errors_total records the failures only as
+	// error_kind="unknown" (ClassifyError maps a kubeconfig load failure
+	// to no known kind), indistinguishable from any other unclassified
+	// failure. The fifth member of the repo's "the only metrics-visible
+	// signal of X" class (#1425 broken transport, #1410/#1643
+	// pre-dispatch rejections, #1548 whole-cluster gitops failures,
+	// #1467 executeSingle operation records), and the only one that had
+	// no counter. A single series per process, no labels: the reason
+	// strings come from fmt.Errorf wrapping and would be unbounded as a
+	// label, the same shape ResponseWriteFailuresTotal is label-free for
+	// (kubestellar-mcp#1736).
+	DiscoveryFailuresTotal = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "mcpserver_discovery_failures_total",
+		Help: "Total number of failed cluster-discovery runs.",
+	})
 )
 
 func init() {
@@ -457,6 +496,7 @@ func init() {
 		ProtocolErrorsTotal,
 		ResponseWriteFailuresTotal,
 		DeprecatedToolCallsTotal,
+		DiscoveryFailuresTotal,
 	)
 }
 
@@ -798,6 +838,24 @@ func RecordDeprecatedToolCall(tool string) {
 		return
 	}
 	DeprecatedToolCallsTotal.WithLabelValues(tool).Inc()
+}
+
+// RecordDiscoveryFailure records that a cluster-discovery run failed.
+// Called by the two discovery choke points' error arms -
+// pkg/cluster.Discoverer.DiscoverClusters (kubestellar-ops) and
+// pkg/multicluster.ClientManager.DiscoverClusters (kubestellar-deploy,
+// whose error return is intentionally never non-nil today; the recording
+// is wired there before the first real failure mode lands) - so a
+// permanently-failing discovery stays visible in metrics instead of
+// riding mcpserver_active_clusters's by-design silence ("a failed
+// discovery publishes nothing, leaving the last value in place" keeps
+// the gauge from paging on transient kubeconfig errors, but without this
+// counter the permanent case was indistinguishable from the transient
+// one in every mcpserver_* series; kubestellar-mcp#1736). Once per
+// failed run, not per failed tool call. No labels: one series per
+// process, the same shape RecordResponseWriteFailure carries.
+func RecordDiscoveryFailure() {
+	DiscoveryFailuresTotal.Inc()
 }
 
 // StartServer starts an HTTP server exposing the /metrics endpoint on addr

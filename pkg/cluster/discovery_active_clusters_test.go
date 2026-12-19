@@ -1,6 +1,8 @@
 package cluster
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
@@ -94,5 +96,51 @@ func TestDiscoverClustersFailureLeavesGaugeUnchanged(t *testing.T) {
 
 	if got := testutil.ToFloat64(metrics.ActiveClusters); got != 4 {
 		t.Fatalf("mcpserver_active_clusters = %v after a failed DiscoverClusters, want 4 (a failed discovery must leave the last published value, not publish 0; kubestellar-mcp#1721)", got)
+	}
+}
+
+// TestDiscoverClustersRecordsDiscoveryFailureOnBadKubeconfig is the
+// red-first pin of the discovery-failure counter's ops-side arm
+// (kubestellar-mcp#1736): a DiscoverClusters call that fails at the
+// kubeconfig load must increment mcpserver_discovery_failures_total.
+// Without the counter, this failure was invisible to every mcpserver_*
+// series - the gauge keeps its last value by design (a transient
+// kubeconfig error must not page), and the in-band tool-call errors
+// classify as error_kind="unknown". Red with the
+// metrics.RecordDiscoveryFailure call removed from the error arm.
+func TestDiscoverClustersRecordsDiscoveryFailureOnBadKubeconfig(t *testing.T) {
+	dir := newTestDir(t)
+	kubeconfig := filepath.Join(dir, "broken-kubeconfig")
+	if err := os.WriteFile(kubeconfig, []byte("clusters: ["), 0o600); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+
+	before := testutil.ToFloat64(metrics.DiscoveryFailuresTotal)
+
+	if _, err := NewDiscoverer(kubeconfig).DiscoverClusters("kubeconfig"); err == nil {
+		t.Fatal("DiscoverClusters() expected an error for a broken kubeconfig")
+	}
+
+	if got := testutil.ToFloat64(metrics.DiscoveryFailuresTotal); got < before+1 {
+		t.Fatalf("mcpserver_discovery_failures_total = %v after a failed DiscoverClusters (was %v), want >= %v (the ops discovery failure arm must record; kubestellar-mcp#1736)", got, before, before+1)
+	}
+}
+
+// TestDiscoverClustersDoesNotRecordDiscoveryFailureOnSuccess pins the
+// other direction: a successful discovery must not increment the
+// failure counter, or the alert would fire on healthy traffic.
+func TestDiscoverClustersDoesNotRecordDiscoveryFailureOnSuccess(t *testing.T) {
+	kubeconfig := writeTestKubeconfig(t, map[string]string{
+		"alpha": "https://alpha.example.com",
+	}, "alpha")
+
+	before := testutil.ToFloat64(metrics.DiscoveryFailuresTotal)
+
+	if _, err := NewDiscoverer(kubeconfig).DiscoverClusters("all"); err != nil {
+		t.Fatalf("DiscoverClusters() error = %v", err)
+	}
+
+	if got := testutil.ToFloat64(metrics.DiscoveryFailuresTotal); got != before {
+		t.Fatalf("mcpserver_discovery_failures_total = %v after a successful DiscoverClusters (was %v), want unchanged", got, before)
 	}
 }

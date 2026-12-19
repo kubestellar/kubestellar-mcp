@@ -285,8 +285,11 @@ spec:
         # explicit-cluster-only sessions keep it current, and a discovery
         # that finds nothing publishes 0 (never a stale value), the
         # condition this alert fires on. A failed discovery publishes
-        # nothing, leaving the last value in place, so a transient
-        # kubeconfig error does not page.
+        # nothing to the gauge, leaving the last value in place, so a
+        # transient kubeconfig error does not page; the failure itself
+        # is counted by mcpserver_discovery_failures_total and alerted
+        # by MCPServerDiscoveryFailures (kubestellar-mcp#1736), the
+        # counterpart signal for the permanent case.
         # See runbooks/mcp-server-operations/README.md#multi-cluster-connectivity-loss.
         - alert: MCPServerActiveClustersDroppedToZero
           expr: mcpserver_active_clusters == 0
@@ -620,3 +623,53 @@ spec:
               called" log lines, which carry the tool, replacement, and
               removal version; see
               runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md#using-the-metrics-endpoint.
+
+        # Discovery-failure detector. mcpserver_discovery_failures_total
+        # is incremented once per failed cluster-discovery run by the
+        # discovery choke points themselves - pkg/cluster.Discoverer.
+        # DiscoverClusters's error arms on kubestellar-ops (kubeconfig
+        # load failure, the not-yet-implemented source, the unsupported
+        # source), and the shared pkg/multicluster.ClientManager choke
+        # point's error arm on kubestellar-deploy
+        # (kubestellar-mcp#1736; that arm is intentionally unreachable
+        # today, the counter wired before the first real failure mode
+        # lands there).
+        #
+        # This is the counterpart signal to the active-clusters gauge's
+        # silent-by-design failure rule: a failed discovery publishes
+        # nothing to the gauge (the last value stays in place, so a
+        # transient kubeconfig error must not page and
+        # MCPServerActiveClustersDroppedToZero keeps firing only after a
+        # discovery that succeeds with zero contexts), which means the
+        # permanent-failure case rode the same silence - on an ops
+        # process whose kubeconfig became unreadable after startup,
+        # every cluster-labeled tool call fails in-band, the gauge holds
+        # its startup value forever, and no alert fires. Count-based,
+        # like MCPServerProtocolErrors/MCPServerResponseWriteFailures/
+        # MCPServerBlockedIPAttempts, rather than a ratio: the failure
+        # mode is "discovery is failing at all", not "N% of volume".
+        # Reading the alert: one blip is a transient kubeconfig error
+        # the gauge deliberately rode out; a sustained non-zero rate is
+        # the permanent failure the P1 gauge alert cannot see.
+        - alert: MCPServerDiscoveryFailures
+          expr: increase(mcpserver_discovery_failures_total[15m]) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "kubestellar-mcp cluster discovery is failing"
+            description: >-
+              At least one cluster-discovery run failed in the last
+              15m. Read this against the active-clusters gauge: a
+              single blip is a transient kubeconfig error the gauge
+              deliberately rode out (a failed discovery publishes
+              nothing to it by design, so it does not page on
+              transients); a sustained non-zero rate here with the
+              gauge holding its last value is the permanent failure
+              case - an unreadable, truncated, or mispathed kubeconfig
+              after a startup discovery that succeeded - which no other
+              mcpserver_* series can surface: the gauge never moves on
+              failure, and the in-band tool-call errors classify as
+              error_kind="unknown". Check the kubeconfig the server
+              resolves (explicit path, KUBECONFIG, default
+              ~/.kube/config) and the server logs; see
+              runbooks/mcp-server-operations/README.md#cluster-discovery-failures.

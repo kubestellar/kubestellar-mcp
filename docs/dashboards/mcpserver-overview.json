@@ -449,6 +449,19 @@
           "legendFormat": "{{job}} - {{tool}} - via deprecated alias"
         }
       ]
+    },
+    {
+      "id": 22,
+      "title": "Discovery failures",
+      "type": "timeseries",
+      "datasource": {"type": "prometheus", "uid": "${datasource}"},
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 84},
+      "targets": [
+        {
+          "expr": "rate(mcpserver_discovery_failures_total{job=~\"$job\"}[5m])",
+          "legendFormat": "{{job}} - failed discovery runs"
+        }
+      ]
     }
   ]
 }
