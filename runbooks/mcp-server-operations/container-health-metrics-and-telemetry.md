@@ -282,12 +282,17 @@ has fired (see [SLO 1/2](../../docs/slo.md)).
 
 2. Isolate the affected tool and cluster:
    ```bash
-   curl -s http://127.0.0.1:9090/metrics | grep 'mcpserver_tool_errors_total\|mcpserver_tool_duration_seconds\|mcpserver_discovery_latency_seconds'
+   curl -s http://127.0.0.1:9090/metrics | grep 'mcpserver_tool_errors_total\|mcpserver_tool_calls_total\|mcpserver_tool_duration_seconds\|mcpserver_discovery_latency_seconds'
    ```
    Compare `mcpserver_tool_errors_total{tool,cluster,error_kind}` and
    `mcpserver_tool_duration_seconds{tool,cluster}` across tools/clusters —
    a spike concentrated on one `cluster` label usually points to that
-   cluster's API server rather than the MCP server itself. If the firing
+   cluster's API server rather than the MCP server itself. The firing
+   alert is a ratio — `mcpserver_tool_errors_total` over
+   `mcpserver_tool_calls_total` — so read the two together before
+   triaging: a tiny error count over an almost-stalled call volume
+   fires the same 5% threshold as a large one, and the denominator
+   tells you which you are looking at. If the firing
    alert is `MCPServerHighDiscoveryLatencyP95`, the metric it measures is
    `mcpserver_discovery_latency_seconds` — the direct SLO 2 SLI (per-
    connection `initialize`-to-first-`tools/list` time), not a subset of
