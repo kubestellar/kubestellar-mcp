@@ -3,6 +3,7 @@
 ### Changed
 
 ### Added
+- Added `scripts/__tests__/suite-invocation-wiring-drift.test.sh` (kubestellar-mcp#1756), a drift suite pinning build-test.yml's two suite-invoking steps to the suites they run so a workflow refactor cannot silently stop them: it fails when the `Run shell tests` step stops executing `./scripts/run_shell_tests.sh` (the 44-file battery), when the `Check inline workflow-logic copies for drift` step stops executing either of its two by-name python invocations (`scripts/__tests__/check-workflow-inline-drift.test.py`, wired by name because `run_shell_tests.sh` discovers only `*.test.sh` so a rename strands it, and `scripts/check_workflow_inline_drift.py`), when a `paths:` filter appears on the workflow's push/pull_request triggers (the unfiltered shape plus the daily schedule is what gates every PR), and when either step name is renamed; each direction is red-first verified by mutation, and a deliberate wiring or policy change carries the pin edit in the same PR.
 
 ### Fixed
 
