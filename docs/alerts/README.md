@@ -49,9 +49,13 @@ on readers to remember which binary they cover), add `job="kubestellar-deploy"`
 Alert rules aligned with the SLOs in [`../slo.md`](../slo.md):
 
 - `MCPServerHighToolErrorRate` / `MCPServerCriticalToolErrorRate` — tool
-  error rate versus the SLO 1 error budget.
-- `MCPServerHighToolLatencyP95` — p95 tool latency (all tool calls) using
-  SLO 2's p95 target as a reference threshold; it is a general latency
+  error rate (`mcpserver_tool_errors_total` over
+  `mcpserver_tool_calls_total`; the denominator is the call volume the
+  ratio needs before a small error count over stalled traffic can be told
+  from a large one over healthy traffic) versus the SLO 1 error budget.
+- `MCPServerHighToolLatencyP95` — p95 tool latency
+  (`mcpserver_tool_duration_seconds`, the histogram over every tool call)
+  using SLO 2's p95 target as a reference threshold; it is a general latency
   proxy, not a direct measurement of SLO 2's discovery-latency SLI.
 - `MCPServerHighDiscoveryLatencyP95` — p95 discovery-handshake latency
   (`mcpserver_discovery_latency_seconds`, recorded once per connection by
@@ -61,8 +65,8 @@ Alert rules aligned with the SLOs in [`../slo.md`](../slo.md):
 - `MCPServerHighAIQueryErrorRate` — AI provider query error rate
   (`mcpserver_ai_query_errors_total` over `mcpserver_ai_query_total`)
   versus the SLO 5 error budget.
-- `MCPServerHighAIQueryLatencyP95` — p95 AI provider query latency versus
-  SLO 5 targets.
+- `MCPServerHighAIQueryLatencyP95` — p95 AI provider query latency
+  (`mcpserver_ai_query_duration_seconds`) versus SLO 5 targets.
 - `MCPServerHighGitOpsSyncFailureRate` — GitOps sync resource failure rate
   (`mcpserver_gitops_sync_total{action="failed"}`) versus the SLO 6 error
   budget in [`../slo.md`](../slo.md) (`kubestellar-deploy`-only —
