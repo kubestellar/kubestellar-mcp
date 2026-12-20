@@ -48,6 +48,31 @@ on readers to remember which binary they cover), add `job="kubestellar-deploy"`
 
 Alert rules aligned with the SLOs in [`../slo.md`](../slo.md):
 
+**Severity labels.** Every rule carries exactly one routing label,
+`severity: critical` / `severity: warning` / `severity: info`, and that
+label is the only thing an operator's Alertmanager routing or on-call
+triage view can key on, so its vocabulary and meaning are stated here
+(the catalog a responder reads first):
+
+- `critical` — the condition pages: begin mitigation on the incident
+  response cycle. It spans two rows of the P1-P4 incident scale in
+  [`../severity-levels.md`](../severity-levels.md): a P1 (immediate
+  mitigation; `MCPServerActiveClustersDroppedToZero`,
+  `MCPServerScrapeTargetDown`) and a P2 (same-cycle mitigation;
+  `MCPServerCriticalToolErrorRate`). The label alone does not pick the
+  P-level — the linked runbook section and `severity-levels.md` do.
+- `warning` — the condition warrants same-day triage on a normal PR
+  cadence (P2/P3 per `severity-levels.md`): an SLO error-budget breach
+  or a companion latency signal.
+- `info` — the condition is recorded for a data-driven decision, never
+  an outage (`MCPServerDeprecatedToolCalls`, a migration signal for the
+  v1.0 deprecation cycle): a P4-class non-incident per
+  `severity-levels.md`; route it to a backlog view, not a pager.
+
+`scripts/__tests__/alert-severity-doc-drift.test.sh` fails CI if this
+paragraph's vocabulary, the `severity-levels.md` P-row citations, or the
+rule file's severity labels drift apart.
+
 - `MCPServerHighToolErrorRate` / `MCPServerCriticalToolErrorRate` — tool
   error rate (`mcpserver_tool_errors_total` over
   `mcpserver_tool_calls_total`; the denominator is the call volume the
