@@ -77,3 +77,15 @@ checked; no ADRs in tree).
   blocked goroutine per RunE invocation (signal.Stop does not close the
   channel; production exits anyway). Noted in case a goroutine-leak
   detector ever lands.
+
+## Follow-up (post-PR)
+First CI run (integration job, run 50615674108) failed at COMPILE:
+"context imported and not used" in deploy_metrics_test.go. Root cause
+twofold: (a) I left the import after redesigning away its only use;
+(b) my in-pod compile probe piped go build through `head`, so
+`exit=$?` captured head's 0, not the build's failure - the probe
+"passed" while the build failed both times. Fixed as e9dcfce (import
+dropped); re-verified with correct exit capture, single-file AND
+full-package probe (all 22 test files + the new one, package renamed,
+exit 0). Lesson: never pipe the compile probe; capture BUILD_EXIT
+before any pipe. Pushed; CI re-runs on the new head.
