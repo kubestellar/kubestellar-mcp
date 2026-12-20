@@ -225,6 +225,13 @@ Covered packages:
   ReplicaSet link) and asserts the tool reports the owner chain on the live
   object.
 
+- `pkg/deploy/cmd` + `pkg/metrics` — the metrics observability path
+  (`deploy_metrics_test.go`, kubestellar-mcp#1760): the root command's
+  `--mcp-server --metrics-addr` startup wiring — `setBuildInfo` →
+  `startMetricsServer` → `runMCPServer` → deferred `shutdownMetricsServer`
+  — with all four seams real (the unit tests stub them all), scraped over
+  a real TCP socket. See the "Metrics observability path" section below
+  for the full shape and the three documented remainders.
 - `pkg/cmd/clusters`, `pkg/cmd/upgrade`, `pkg/cmd/ai` — the CLI command
   layer (`cmd_test.go`, kubestellar-mcp#1143): unlike the packages' own unit
   tests, which inject fakes (`run_test.go`'s `fakeDiscoverer`,
@@ -252,6 +259,43 @@ Still uncovered: `pkg/deploy/mcp/helm` (see below), the OpenShift/OLM/Helm-only
 short-circuit "allowed by RBAC authorizer bypass" that does not reflect the
 created Role/Binding, so the assertion surface would test the bypass rather
 than the tool's real behavior.
+
+Three `pkg/metrics` recording functions remain e2e-uncovered by design
+(kubestellar-mcp#1760, which delivered the metrics-path composition test
+below and documented these remainders): `RecordAIQuery` needs a live
+Anthropic API (the same out-of-scope external dependency as `ai query`
+above and `pkg/deploy/mcp/helm` below); `RecordDeprecatedToolCall` is
+wired on the live wire arm (`rpcloop.ToolsCall`'s alias hook) but
+production registers no deprecated alias yet, so the arm is unreachable
+until the v1.0 deprecation cycle (#1469) arms one; and
+`RecordResponseWriteFailure` needs a dead stdout mid-loop (a closed reply
+pipe forcing EPIPE through the SIGPIPE registration the root command
+wires), a harness of its own that the composition test does not attempt.
+
+### Metrics observability path (`deploy_metrics_test.go`)
+
+`test/integration/deploy_metrics_test.go`
+(kubestellar-mcp#1760) drives the metrics observability path end-to-end
+for the first time: the real `kubestellar-deploy` root command
+(`pkg/deploy/cmd.NewRootCommand`, the same constructor
+`cmd/kubestellar-deploy`'s `Execute` uses) with `--mcp-server` and
+`--metrics-addr` set, so the full RunE startup wiring runs exactly as a
+monitoring-enabled deployment runs it — the real `metrics.SetBuildInfo`
+on `internal/version`'s values, the real `metrics.StartServer` listener
+with its `/metrics` + `/healthz` mux, the real `mcp.RunMCPServer` over
+swapped `os.Stdin`/`os.Stdout`, and the deferred `metrics.Shutdown` after
+the loop exits on input EOF. Every unit test of this wiring
+(`pkg/deploy/cmd/root_metrics_test.go`, `root_build_info_test.go`)
+stubs all four seams, so the composition is what only this test sees: the
+`mcpserver_build_info` series present on the listener's **first** scrape
+(recorded before the listener starts), `/healthz` answering `200 ok` on
+a real socket, the wire-path series (`mcpserver_discovery_latency_seconds`,
+`mcpserver_tool_calls_total`) landing on the same registry the scrape
+reads, and the listener actually closed after the command returns. The
+stdio swap is `deploy_server_test.go`'s technique with a keep-open
+request write end (the metrics listener is torn down by RunE's deferred
+shutdown the moment the loop exits on EOF, so every scrape has to happen
+while the loop is still blocked reading stdin).
 
 ### Why `pkg/deploy/mcp/helm` is out of scope for envtest
 
