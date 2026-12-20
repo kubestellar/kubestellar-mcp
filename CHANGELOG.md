@@ -1,6 +1,14 @@
 ## [Unreleased]
 
 ### Changed
+
+### Added
+
+### Fixed
+
+## [v0.9.29] - 2026-12-27
+
+### Changed
 - Refreshed the `docs/HOMEBREW.md` migration guide's binary-size figure to the current stable release (kubestellar-mcp#1758): the "Smaller binaries" bullet now cites the v0.9.28 linux/amd64 sizes (29-31 MB uncompressed, ~10 MB compressed) instead of the one-release-old v0.9.27 numbers, matching the Homebrew formulas' pinned `0.9.28` while the surrounding claims stay unchanged.
 
 ### Added
@@ -646,7 +654,8 @@
 ### Removed
 - Removed the image-scanning workflow that did not apply to the CLI binary release flow.
 
-[Unreleased]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.28...HEAD
+[Unreleased]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.29...HEAD
+[v0.9.29]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.28...v0.9.29
 [v0.9.28]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.27...v0.9.28
 [v0.9.27]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.26...v0.9.27
 [v0.9.26]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.25...v0.9.26
