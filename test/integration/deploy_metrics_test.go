@@ -69,17 +69,26 @@ func TestDeployRootCommandMetricsServerScrape(t *testing.T) {
 	metricsAddr := reserve.Addr().String()
 	require.NoError(t, reserve.Close(), "release the reserved port so StartServer can bind it")
 
-	// initialize + tools/list: the wire pair whose metrics the scrape then
-	// asserts (the discovery-latency observation the timer records between
-	// them, and one recorded tool-call series so the scrape sees the wire
-	// path and the metrics path sharing one registry). The write end stays
-	// open (deployStdioKeepOpen below); the replies are drained but not
-	// asserted line-by-line - deploy_server_test.go owns the wire contract;
-	// this test owns the metrics contract.
+	// initialize + tools/list + one real tools/call: the requests whose
+	// metrics the scrape then asserts. The discovery-latency observation
+	// is the one the timer records between initialize and tools/list; the
+	// tool-call series needs an actual tools/call dispatch - tools/list
+	// alone never reaches metrics.RecordToolCall (rpcloop.InstrumentToolCall
+	// is the only recording site, and it runs on the ToolsCall skeleton,
+	// not the list arm), so the request that proves the wire path and the
+	// metrics path share one registry has to drive a tool. list_cluster_capabilities
+	// is the same tool deploy_server_test.go's wire cycle calls against
+	// envtest (a live Nodes().List that reports zero nodes, no kubelet
+	// needed) - cheap, side-effect-free, and exercised over this exact
+	// composition already. The write end stays open (deployStdioKeepOpen
+	// below); the replies are drained but not asserted line-by-line -
+	// deploy_server_test.go owns the wire contract; this test owns the
+	// metrics contract.
 	requests := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":"init-1","method":"initialize"}`,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		`{"jsonrpc":"2.0","id":"list-1","method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":"call-1","method":"tools/call","params":{"name":"list_cluster_capabilities","arguments":{}}}`,
 	}, "\n") + "\n"
 	collect := deployStdioKeepOpen(t, requests)
 
@@ -174,10 +183,12 @@ func TestDeployRootCommandMetricsServerScrape(t *testing.T) {
 		}
 		scrape = string(body)
 		// The discovery-latency observation lands when the tools/list
-		// reply is written, which races the first scrape by design (the
-		// reply is drained by the collector goroutine); poll until the
-		// observation is visible.
-		return strings.Contains(scrape, "mcpserver_discovery_latency_seconds_bucket")
+		// reply is written and the tool-call series when the tools/call
+		// dispatch completes, both of which race the first scrape by
+		// design (the replies are drained by the collector goroutine);
+		// poll until both observations are visible.
+		return strings.Contains(scrape, "mcpserver_discovery_latency_seconds_bucket") &&
+			strings.Contains(scrape, "mcpserver_tool_calls_total")
 	}, 15*time.Second, 200*time.Millisecond, "the scrape must expose the wire-path series")
 
 	assert.Contains(t, scrape, "# HELP", "the scrape body is Prometheus text exposition")

@@ -89,3 +89,24 @@ dropped); re-verified with correct exit capture, single-file AND
 full-package probe (all 22 test files + the new one, package renamed,
 exit 0). Lesson: never pipe the compile probe; capture BUILD_EXIT
 before any pipe. Pushed; CI re-runs on the new head.
+
+## Follow-up 2 (post-PR)
+Second CI run (integration job, run 50617214270) failed at the
+assertion, not the compile: the scrape did not contain
+mcpserver_tool_calls_total ("a recorded tool-call series must share
+the registry the listener scrapes", deploy_metrics_test.go:190). Root
+cause: the request stream was only initialize + tools/list. Tools/list
+records the discovery-latency histogram (DiscoveryTimer.ToolsList) but
+never reaches metrics.RecordToolCall - the only recording site for
+mcpserver_tool_calls_total is rpcloop.InstrumentToolCall on the
+ToolsCall skeleton, which nothing dispatches without a tools/call. The
+scrape body in the log confirms it: discovery latency present,
+tool_calls absent, so the registry sharing held for the pair the wire
+actually drove. Fixed by adding a real tools/call of
+list_cluster_capabilities (the same envtest-proven tool
+deploy_server_test.go's wire cycle calls - cheap, side-effect-free;
+RecordToolCall fires on both success and error outcomes, so the series
+lands either way) and extending the scrape poll to wait for both
+wire-path series, not just the latency one. Probe re-verified
+full-package (all 22 test files, package renamed, BUILD_EXIT=0, no
+pipe - the follow-up-1 lesson held).
