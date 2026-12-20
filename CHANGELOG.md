@@ -1,6 +1,7 @@
 ## [Unreleased]
 
 ### Changed
+- Refreshed the `docs/HOMEBREW.md` migration guide's binary-size figure to the current stable release (kubestellar-mcp#1758): the "Smaller binaries" bullet now cites the v0.9.28 linux/amd64 sizes (29-31 MB uncompressed, ~10 MB compressed) instead of the one-release-old v0.9.27 numbers, matching the Homebrew formulas' pinned `0.9.28` while the surrounding claims stay unchanged.
 
 ### Added
 - Added `scripts/__tests__/suite-invocation-wiring-drift.test.sh` (kubestellar-mcp#1756), a drift suite pinning build-test.yml's two suite-invoking steps to the suites they run so a workflow refactor cannot silently stop them: it fails when the `Run shell tests` step stops executing `./scripts/run_shell_tests.sh` (the 44-file battery), when the `Check inline workflow-logic copies for drift` step stops executing either of its two by-name python invocations (`scripts/__tests__/check-workflow-inline-drift.test.py`, wired by name because `run_shell_tests.sh` discovers only `*.test.sh` so a rename strands it, and `scripts/check_workflow_inline_drift.py`), when a `paths:` filter appears on the workflow's push/pull_request triggers (the unfiltered shape plus the daily schedule is what gates every PR), and when either step name is renamed; each direction is red-first verified by mutation, and a deliberate wiring or policy change carries the pin edit in the same PR.
