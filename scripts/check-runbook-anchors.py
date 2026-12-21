@@ -51,15 +51,19 @@ def slugify_heading(text: str) -> str:
     Rules used in practice:
     - Lower-case.
     - Drop everything that is not alphanumeric, hyphen, underscore, or space.
-    - Collapse whitespace runs to a single hyphen.
+    - Each whitespace character becomes one hyphen (no run collapsing);
+      consecutive hyphens are NOT collapsed either. GitHub really does
+      render ``SLO 5 — AI`` (em-dash dropped, two spaces kept) as
+      ``slo-5--ai``: a slugifier that collapses whitespace runs or hyphen
+      runs admits anchors GitHub 404s (the reverse also holds - a link
+      carrying the double hyphen never matched a collapsed heading set).
+      Verified against the blob page's ``user-content-*`` ids.
     """
     text = text.strip().lower()
     # Drop characters GitHub drops (punctuation etc).
     text = re.sub(r"[^\w\s-]", "", text, flags=re.UNICODE)
-    # Whitespace -> hyphen.
-    text = re.sub(r"\s+", "-", text)
-    # Collapse repeated hyphens.
-    text = re.sub(r"-+", "-", text)
+    # Each whitespace character -> one hyphen, never a collapsed run.
+    text = re.sub(r"\s", "-", text)
     return text.strip("-")
 
 

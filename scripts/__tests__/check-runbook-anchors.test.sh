@@ -194,6 +194,45 @@ if [ -d "$REPO_ALERTS" ] && [ -d "$REPO_RUNBOOKS" ]; then
   fi
 fi
 
+# Case 6 (the em-dash anchor class): GitHub does NOT collapse the hyphen run
+# an em-dash heading produces — "SLO 5 — AI Provider Query Availability"
+# renders as user-content-slo-5--ai-provider-query-availability (verified
+# against the live blob page), so the checker must accept the double-hyphen
+# anchor and reject the collapsed single-hyphen form, which 404s on GitHub.
+# The pre-fix slugifier collapsed "-+" and admitted exactly that dead link.
+D=$(setup_case case6-em-dash-heading)
+cat >"$D/runbooks/ops.md" <<'EOF'
+# Runbook
+
+## SLO 5 — AI Provider Query Availability
+Body.
+EOF
+cat >"$D/alerts/rules.yaml" <<'EOF'
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+spec:
+  groups:
+    - name: t
+      rules:
+        - alert: GoodAnchor
+          annotations:
+            description: See runbooks/ops.md#slo-5--ai-provider-query-availability.
+        - alert: CollapsedAnchor
+          annotations:
+            description: See runbooks/ops.md#slo-5-ai-provider-query-availability.
+EOF
+set +e
+OUT=$(python3 "$SUT" --alerts-dir "$D/alerts" --runbooks-dir "$D/runbooks" 2>&1)
+EXIT=$?
+set -e
+if [ "$EXIT" -ne 0 ] \
+  && grep -q "OK runbooks/ops.md#slo-5--ai-provider-query-availability" <<< "$OUT" \
+  && grep -q "MISSING ANCHOR runbooks/ops.md#slo-5-ai-provider-query-availability" <<< "$OUT"; then
+  pass "Case 6: em-dash heading resolves its double-hyphen anchor, rejects the collapsed form"
+else
+  fail "Case 6: em-dash heading resolves its double-hyphen anchor, rejects the collapsed form" "exit=$EXIT out=$OUT"
+fi
+
 echo ""
 echo "──────────────────────────────────────────"
 echo "check-runbook-anchors.py: $TESTS_PASSED / $TESTS_RUN passed"
