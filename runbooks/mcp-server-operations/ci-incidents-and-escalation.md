@@ -157,7 +157,23 @@ did not) alarms. The canary's `CANARY_SUMMARY`
 record carries the window as its `fold_liveness` leg (the #1572
 record shape). The by-hand backstop between canary runs is
 `LIVENESS_WORKFLOW=changelog-unreleased-fold.yml
-scripts/startup_failure_patrol.sh patrol-liveness-count`.
+scripts/startup_failure_patrol.sh patrol-liveness-count`, and the
+guard itself has a shared, regression-tested form since issue
+#1771 factored the ordering comparison out of the fold step's
+inline copy: `scripts/startup_failure_patrol.sh
+liveness-migration-gap` performs the same two queries (the
+workflow's newest scheduled run, the workflow file's last change
+on main) and prints one `verdict=<gap|stop>` line, exit 1 on a
+dead query. That mode is the surface every zero-count liveness leg
+is to read the verdict through, and the
+`liveness-migration-gap-wiring-drift.test.sh` suite pins the
+migration off the fold step's inline copy. **Guard coverage today
+is the fold leg's alone** (wiring the mode into the other three
+liveness steps - the patrol's own, the dependency-audit's, the
+incident-label-ensure's - is workflow-file work tracked on #1771):
+a cron move on any of those three workflows still false-alarms the
+canary exactly once, the #1769 shape, until their steps call the
+mode.
 Every scheduled workflow therefore carries a never-runs watch as of
 kubestellar-mcp#1636's gate, in one of two forms (or one documented
 exemption): the seven auto-alerted workflows

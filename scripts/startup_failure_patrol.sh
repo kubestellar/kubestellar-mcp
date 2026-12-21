@@ -90,6 +90,28 @@
 #     whose self-signaling covers a run that fails but not one that
 #     never happens - can take the same never-runs watch from the
 #     same regression-tested mode.
+#   startup_failure_patrol.sh liveness-migration-gap
+#     The cron-migration gap observer for the zero-count liveness
+#     alarm (issue #1771, the guard #1769 landed inline on the fold
+#     leg factored once for all four liveness legs): a zero-count
+#     liveness reading is either a real never-runs stop or the
+#     one-day gap a cron move leaves when it lands after the day's
+#     old slot has passed and before the new slot arrives, and the
+#     alarm branch cannot tell them apart on the count alone. This
+#     mode compares the LIVENESS_WORKFLOW's newest SCHEDULED run
+#     (createdAt) against that workflow file's last change on main
+#     (the path-scoped commits API) and prints one
+#     `verdict=<gap|stop>` line: gap when the newest run predates
+#     the file's last change (the migration window, informational
+#     until the next slot carries a run), stop otherwise (the
+#     schedule had a window after the change and did not fire, or
+#     the workflow has no scheduled run at all). Exit 0 on a
+#     successful query with either verdict - the alarm branch
+#     belongs to the caller - and exit 1 on a failed or unparsable
+#     query or a missing last-change read, so a dead query can never
+#     read as a gap (a permanent false informational) or a stop (a
+#     swallowed never-runs): the same dead-query-reds-the-detector
+#     polarity every mode here carries, applied to the guard.
 #   startup_failure_patrol.sh stuck-queued-count
 #     The stuck-run observer (#1551, the run-that-never-starts class):
 #     counts the repository's workflow runs that are STILL `queued`
@@ -1643,6 +1665,148 @@ EOF2
     esac
     printf 'run_count=%s\n' "$liveness_runs"
     ;;
+  liveness-migration-gap)
+    # The cron-migration gap observer (issue #1771, generalizing the
+    # guard #1769 landed inline on the canary's fold-liveness step):
+    # a zero-count liveness reading is a real never-runs stop OR the
+    # one-day gap a cron move leaves when it lands after the day's
+    # old slot has passed and before the new slot arrives - the live
+    # instance being 408f8ec (moving the fold from 06:43 to 04:12
+    # UTC) landing at 04:14:17Z Dec 21 2026, two minutes after the
+    # new slot and ~90 minutes before the old one, so the canary's
+    # 08:04 firing filed 'changelog-unreleased-fold stopped running'
+    # for a workflow that was active with its schedule block intact.
+    # #1769's guard answered that for the fold leg only; the other
+    # three zero-count liveness legs (the patrol's own, the
+    # dependency-audit's, the incident-label-ensure's) carry the same
+    # alarm branch with no guard, so the next cron move on any of
+    # their workflows repeats the false alarm exactly once. This mode
+    # is the guard factored once, so all four legs read the same
+    # verdict through the same regression-tested code instead of
+    # four inline copies of the ordering comparison.
+    #
+    # Contract: LIVENESS_WORKFLOW names the watched workflow file
+    # (the same override patrol-liveness-count reads, same refusal
+    # shapes). The verdict is the ordering between the workflow's
+    # NEWEST scheduled run (createdAt, from the runs endpoint, event
+    # filter schedule) and the workflow FILE's last change on main
+    # (committer date, from the path-scoped commits API):
+    #   - newest run PREDATES the file's last change -> gap: the
+    #     zero count is the migration window, informational until
+    #     the next scheduled slot carries a run (exit 0,
+    #     verdict=gap). The same shape the staleness leg uses for a
+    #     notify job that predates its landing.
+    #   - newest run POSTDATES the change (or equals it) -> stop:
+    #     the schedule had a full window to fire after the last file
+    #     change and did not (exit 0, verdict=stop). The alarm
+    #     branch belongs to the caller, as with the count modes.
+    #   - a workflow whose runs endpoint holds NO scheduled run at
+    #     all is also stop: with no newest run to compare, the file
+    #     has never had a scheduled firing after its last change,
+    #     which is the never-runs class the liveness legs exist to
+    #     catch (an empty newest-run read on an unchanged file says
+    #     the same thing - there is no run postdating the change).
+    #   - a failed or unparsable query is fatal (exit 1, no verdict
+    #     line): a dead query must never read as either verdict -
+    #     the dead-query-reds-the-detector convention every mode
+    #     here carries, applied to the guard itself, because a guard
+    #     whose queries are silently swallowed converts a dead API
+    #     into a permanent false gap (the exact false-all-clear class
+    #     the exit-1 contract exists to prevent).
+    # Output: exactly one 'verdict=<gap|stop>' line on stdout.
+    require REPOSITORY
+    # The same override contract patrol-liveness-count reads: a bare
+    # .yml file name, refused rather than queried when malformed, so
+    # a typo'd override cannot count some other workflow's runs (or
+    # 404 into the failed-query exit) while the caller believes it
+    # judged its own.
+    gap_workflow="${LIVENESS_WORKFLOW:-startup-failure-patrol.yml}"
+    case "$gap_workflow" in
+      *.yml)
+        ;;
+      *)
+        echo "startup_failure_patrol.sh: LIVENESS_WORKFLOW must be a workflow file name ending in .yml (got '${gap_workflow}')" >&2
+        exit 1
+        ;;
+    esac
+    case "$gap_workflow" in
+      */*)
+        echo "startup_failure_patrol.sh: LIVENESS_WORKFLOW must be a bare file name, not a path (got '${gap_workflow}'); the mode queries .github/workflows/<name> itself" >&2
+        exit 1
+        ;;
+    esac
+    gh_bin="${GH:-gh}"
+    # The newest scheduled run's createdAt. gh's stderr goes to a
+    # scratch file, not into the captured value (the #1538 shape
+    # patrol-liveness-count carries: gh can exit 0 while warning, and
+    # a merged stream would make the timestamp multi-line).
+    gap_run_stderr="$(mktemp)"
+    gap_commits_stderr="$(mktemp)"
+    trap 'rm -f "$gap_run_stderr" "$gap_commits_stderr"' EXIT
+    if ! gap_newest_run="$("$gh_bin" run list \
+      --repo "$REPOSITORY" \
+      --workflow "$gap_workflow" \
+      --event schedule \
+      --limit 1 \
+      --json createdAt \
+      --jq '.[0].createdAt // empty' 2>"$gap_run_stderr")"; then
+      echo "startup_failure_patrol.sh: liveness-migration-gap: gh run list failed for repo=${REPOSITORY} workflow=${gap_workflow}: $(cat "$gap_run_stderr")" >&2
+      exit 1
+    fi
+    if [ -s "$gap_run_stderr" ]; then
+      cat "$gap_run_stderr" >&2
+    fi
+    # The workflow file's last change on main, path-scoped. The run
+    # list above reads the default branch's schedule; the commits
+    # query must read the same branch, so ref=main is explicit (a
+    # repository whose default branch is renamed carries its own
+    # drift, loudly, rather than silently comparing against another
+    # branch's history).
+    if ! gap_last_change="$("$gh_bin" api \
+      "repos/${REPOSITORY}/commits?path=.github/workflows/${gap_workflow}&ref=main&per_page=1" \
+      --jq '.[0].commit.committer.date // empty' 2>"$gap_commits_stderr")"; then
+      echo "startup_failure_patrol.sh: liveness-migration-gap: gh api commits failed for repo=${REPOSITORY} workflow=${gap_workflow}: $(cat "$gap_commits_stderr")" >&2
+      exit 1
+    fi
+    if [ -s "$gap_commits_stderr" ]; then
+      cat "$gap_commits_stderr" >&2
+    fi
+    # Both reads must carry a timestamp, or the verdict is not
+    # derivable and the mode fails loudly rather than guessing: a
+    # missing committer date (an API change, a squash with no
+    # committer metadata) is a corrupt read, not a gap and not a
+    # stop. An empty newest-run read is the no-scheduled-run-at-all
+    # arm documented above (stop), so only the change side is
+    # required here.
+    case "$gap_last_change" in
+      '')
+        echo "startup_failure_patrol.sh: liveness-migration-gap: no last-change commit returned for .github/workflows/${gap_workflow} on main (repo=${REPOSITORY}); cannot derive the verdict" >&2
+        exit 1
+        ;;
+    esac
+    # A malformed timestamp must not compare silently: the ISO-8601
+    # shape is what the lexicographic ordering below relies on (both
+    # sides are GitHub-API createdAt/committer-date strings in the
+    # same format), so anything else is a corrupt read.
+    for gap_ts_name in gap_newest_run gap_last_change; do
+      gap_ts="${!gap_ts_name}"
+      if [ -n "$gap_ts" ]; then
+        case "$gap_ts" in
+          [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]*Z)
+            ;;
+          *)
+            echo "startup_failure_patrol.sh: liveness-migration-gap: unparsable timestamp for ${gap_ts_name} (got '${gap_ts}'); expected the GitHub API's ISO-8601 shape" >&2
+            exit 1
+            ;;
+        esac
+      fi
+    done
+    if [ -n "$gap_newest_run" ] && [ "$gap_newest_run" \< "$gap_last_change" ]; then
+      printf 'verdict=gap\n'
+    else
+      printf 'verdict=stop\n'
+    fi
+    ;;
   stuck-queued-count)
     # The stuck-run observer (#1551, the run-that-never-starts class):
     # counts the repository's workflow runs that are STILL `queued`
@@ -2632,7 +2796,7 @@ EOF5
     fi
     ;;
   *)
-    echo "startup_failure_patrol.sh: unknown mode '$mode' (expected list-runs|patrol-body|clean-window-body|patrol-summary|canary-summary|patrol-liveness-count|stuck-queued-count|event-caller-failure-count|stuck-queued-cancel|stuck-queued-residue-count|audit-tracker-closes|ensure-label|select-tracker)" >&2
+    echo "startup_failure_patrol.sh: unknown mode '$mode' (expected list-runs|patrol-body|clean-window-body|patrol-summary|canary-summary|patrol-liveness-count|liveness-migration-gap|stuck-queued-count|event-caller-failure-count|stuck-queued-cancel|stuck-queued-residue-count|audit-tracker-closes|ensure-label|select-tracker)" >&2
     exit 1
     ;;
 esac
