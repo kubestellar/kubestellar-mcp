@@ -168,10 +168,10 @@ fi
 # the clock actually keeps: the stable fragment names the release
 # cluster and lands-before.
 COMMENT_JOINED="$(grep -v '^[[:space:]]*$' "$FOLD_WF" | tr '\n' ' ' | tr -s ' ')"
-if printf '%s' "$COMMENT_JOINED" | grep -qiE 'lands (well )?before (any|the) (tag|release)' \
+if grep -qiE 'lands (well )?before (any|the) (tag|release)' <<< "$COMMENT_JOINED" \
    && [ "$FOLD_HOUR" -lt "$RELEASE_HOUR" ]; then
   pass "the design comment's lands-before claim matches the clock (fold hour $FOLD_HOUR before release hour $RELEASE_HOUR)"
-elif printf '%s' "$COMMENT_JOINED" | grep -qiE 'lands (well )?before (any|the) (tag|release)'; then
+elif grep -qiE 'lands (well )?before (any|the) (tag|release)' <<< "$COMMENT_JOINED"; then
   fail "the design comment claims the fold lands before the tag window but the cron fires after it" \
     "the comment and the clock disagree (fold '$FOLD_CRON' vs release '$RELEASE_CRON'): either move the cron before the release cluster or rewrite the comment to state the actual ordering; a design comment that misstates the clock sends the next reader away from the arming class it names"
 else
@@ -218,7 +218,7 @@ fi
 # time; a future refactor that moves the cron back for cosmetic
 # reasons then fails case 1 AND loses this record.
 ROLLBACK_JOINED="$(printf '%s' "$(cat "$ROLLBACK_RUNBOOK")" | tr '\n' ' ' | tr -s ' ')"
-if printf '%s' "$ROLLBACK_JOINED" | grep -qiE 'before (the|any|its) (Sunday |weekly |nightly )?(tag|release|05:00)'; then
+if grep -qiE 'before (the|any|its) (Sunday |weekly |nightly )?(tag|release|05:00)' <<< "$ROLLBACK_JOINED"; then
   pass "release-rollback.md records the before-the-release ordering as the fold's purpose"
 else
   fail "release-rollback.md no longer records the before-the-release ordering" \
