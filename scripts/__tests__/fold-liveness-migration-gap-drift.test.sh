@@ -107,11 +107,11 @@ STEP_BODY="$(sed -n "${STEP_START},${STEP_END}p" "$CANARY")"
 # without the last-change read every zero count looks like a gap;
 # without the comparison the two reads are dead weight.
 MISSING=""
-printf '%s' "$STEP_BODY" | grep -q -- '--workflow changelog-unreleased-fold.yml --event schedule' \
+grep -q -- '--workflow changelog-unreleased-fold.yml --event schedule' <<< "$STEP_BODY" \
   || MISSING="$MISSING newest-run-query"
-printf '%s' "$STEP_BODY" | grep -q 'commits?path=.github/workflows/changelog-unreleased-fold.yml' \
+grep -q 'commits?path=.github/workflows/changelog-unreleased-fold.yml' <<< "$STEP_BODY" \
   || MISSING="$MISSING last-change-query"
-printf '%s' "$STEP_BODY" | grep -qF '[ "$FOLD_NEWEST" \< "$FOLD_LAST_CHANGE" ]' \
+grep -qF '[ "$FOLD_NEWEST" \< "$FOLD_LAST_CHANGE" ]' <<< "$STEP_BODY" \
   || MISSING="$MISSING ordering-comparison"
 if [ -z "$MISSING" ]; then
   pass "the fold-liveness step carries the migration-gap guard's three parts"
@@ -125,7 +125,7 @@ fi
 # anyway and is a no-op; the informational line is the log evidence
 # a responder reads.
 GAP_VERDICT="$(printf '%s' "$STEP_BODY" | sed -n '/migration gap: newest scheduled run/,+2p')"
-if printf '%s' "$GAP_VERDICT" | grep -q 'exit 0'; then
+if grep -q 'exit 0' <<< "$GAP_VERDICT"; then
   pass "the migration-gap verdict is informational (exit 0)"
 else
   fail "the migration-gap verdict does not exit 0" \
@@ -151,9 +151,9 @@ fi
 # clean window (the same contract list-runs and the run-count query
 # carry). A guard whose queries are silently swallowed converts a
 # dead API into a permanent false informational.
-if printf '%s' "$STEP_BODY" | grep -q 'FOLD_NEWEST=$(gh run list' \
-   && printf '%s' "$STEP_BODY" | grep -q 'FOLD_LAST_CHANGE=$(gh api' \
-   && ! printf '%s' "$STEP_BODY" | grep -qE '(FOLD_NEWEST|FOLD_LAST_CHANGE)=.*\|\| (true|echo)'; then
+if grep -q 'FOLD_NEWEST=$(gh run list' <<< "$STEP_BODY" \
+   && grep -q 'FOLD_LAST_CHANGE=$(gh api' <<< "$STEP_BODY" \
+   && ! grep -qE '(FOLD_NEWEST|FOLD_LAST_CHANGE)=.*\|\| (true|echo)' <<< "$STEP_BODY"; then
   pass "the guard's queries fail loudly (no swallow fallback)"
 else
   fail "the guard's queries are not both unguarded captures" \
