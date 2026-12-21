@@ -139,7 +139,21 @@ auto-close it) and reds the canary run, while a dead query also
 reds it (the mode exits 1 on a failed or unparsable query) - so
 neither failure mode can read as a clean window, and the treadmill
 the fold exists to drain re-opens for at most the 24h between the
-fold's death and the next canary run. The canary's `CANARY_SUMMARY`
+fold's death and the next canary run. The zero-count alarm carries
+a cron-migration gap guard (issue #1769, landed after the canary's
+first false alarm of the class): a cron move that lands after the
+day's old slot has passed and before the new slot arrives (the Dec
+21 2026 firing - `408f8ec` moved the fold from 06:43 to 04:12 UTC
+and landed at 04:14Z, two minutes after the new slot and ~90
+minutes before the old one) leaves the 24h window with zero runs
+while the workflow is healthy, so the step compares the newest
+scheduled run's `createdAt` against the fold workflow file's last
+change on main and treats a newest run that predates the change as
+informational - the same shape the staleness leg uses for a notify
+job that predates its landing - until the next scheduled slot
+carries a run; only a newest run that postdates the workflow
+file's last change (so the schedule had a full window to fire and
+did not) alarms. The canary's `CANARY_SUMMARY`
 record carries the window as its `fold_liveness` leg (the #1572
 record shape). The by-hand backstop between canary runs is
 `LIVENESS_WORKFLOW=changelog-unreleased-fold.yml
