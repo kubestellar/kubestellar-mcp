@@ -5,6 +5,7 @@
 ### Added
 
 ### Fixed
+- Fixed the alert canary's fold-liveness leg false-alarming on a cron migration (kubestellar-mcp#1769): the `Check changelog-unreleased-fold ran in last 24h` step counts the fold workflow's runs over a trailing 24h window and alarms on zero, but a cron move that lands after the day's old slot has passed and before the new slot arrives leaves that window empty while the workflow is healthy - the live instance being `408f8ec` (moving the fold from 06:43 to 04:12 UTC) landing at 04:14Z Dec 21 2026, two minutes after the new slot and ~90 minutes before the old one, so the canary's 08:04 firing filed `changelog-unreleased-fold stopped running` for an active workflow with its schedule block intact. The zero-count alarm now carries a migration-gap guard: before alarming, the step compares the newest scheduled run's `createdAt` against the fold workflow file's last change on main, and a newest run predating the change is informational (the same shape the staleness leg uses for a notify job that predates its landing) until the next scheduled slot carries a run; only a newest run postdating the file's last change alarms. New `scripts/__tests__/fold-liveness-migration-gap-drift.test.sh` (5 checks, auto-discovered by `run_shell_tests.sh`) holds the class closed in both directions - the guard's three parts, the informational exit, the guard-before-alarm ordering, the dead-query convention, and the runbook's record of the class - each red-first verified against pristine main.
 
 ## [v0.9.29] - 2026-12-27
 
