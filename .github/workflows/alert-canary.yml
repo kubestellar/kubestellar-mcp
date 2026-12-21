@@ -98,6 +98,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
+          # The patrol's own file, explicit: the count mode's default
+          # is the same value, but the migration-gap guard below
+          # reads the binding (issue #1776), and a later workflow
+          # edit that repoints the count must not silently repoint
+          # the guard.
+          LIVENESS_WORKFLOW: startup-failure-patrol.yml
           SEARCH_TITLE: "Workflow failure: pull_request_target startup_failure burst"
         run: |
           set -euo pipefail
@@ -116,6 +122,22 @@ jobs:
             exit 0
           fi
           echo "status=dead" >> "$GITHUB_OUTPUT"
+          # Cron-migration gap guard (issue #1776, the #1769 class's
+          # shared form): a cron move landing after the day's old slot
+          # and before the new one leaves the 24h window empty while
+          # the workflow is healthy; read the shared verdict before
+          # alarming. The step's env binds
+          # LIVENESS_WORKFLOW=startup-failure-patrol.yml (the count
+          # mode's default, made explicit for the guard), the
+          # override the mode reads. The mode exits 1 on a dead
+          # query, and under this step's set -euo pipefail that
+          # propagates - the dead-query-reds-the-detector convention.
+          GAP_VERDICT="$(scripts/startup_failure_patrol.sh liveness-migration-gap)"
+          GAP_VERDICT="${GAP_VERDICT#verdict=}"
+          if [ "$GAP_VERDICT" = "gap" ]; then
+            echo "  -> migration gap: newest scheduled run predates the workflow file's last change; informational until the next scheduled slot carries a run (issue #1776)"
+            exit 0
+          fi
           # Dedup onto the patrol's own tracker line: the same title the
           # patrol workflow's burst issue uses, so a dead patrol and a
           # detected burst share one open tracker instead of two. The
@@ -177,6 +199,21 @@ jobs:
           COUNT=${COUNT#run_count=}
           echo "Dependency-audit runs in the last 24h: $COUNT"
           if [ "$COUNT" -gt 0 ]; then
+            exit 0
+          fi
+          # Cron-migration gap guard (issue #1776, the #1769 class's
+          # shared form): a cron move landing after the day's old slot
+          # and before the new one leaves the 24h window empty while
+          # the workflow is healthy; read the shared verdict before
+          # alarming. The step's env already binds
+          # LIVENESS_WORKFLOW=dependency-audit.yml, the override the
+          # mode reads. The mode exits 1 on a dead query, and under
+          # this step's set -euo pipefail that propagates - the
+          # dead-query-reds-the-detector convention.
+          GAP_VERDICT="$(scripts/startup_failure_patrol.sh liveness-migration-gap)"
+          GAP_VERDICT="${GAP_VERDICT#verdict=}"
+          if [ "$GAP_VERDICT" = "gap" ]; then
+            echo "  -> migration gap: newest scheduled run predates the workflow file's last change; informational until the next scheduled slot carries a run (issue #1776)"
             exit 0
           fi
           # Dedup onto one stable title, labeled
@@ -250,6 +287,21 @@ jobs:
           if [ "$COUNT" -gt 0 ]; then
             exit 0
           fi
+          # Cron-migration gap guard (issue #1776, the #1769 class's
+          # shared form): a cron move landing after the day's old slot
+          # and before the new one leaves the 24h window empty while
+          # the workflow is healthy; read the shared verdict before
+          # alarming. The step's env already binds
+          # LIVENESS_WORKFLOW=incident-label-ensure.yml, the override
+          # the mode reads. The mode exits 1 on a dead query, and
+          # under this step's set -euo pipefail that propagates -
+          # the dead-query-reds-the-detector convention.
+          GAP_VERDICT="$(scripts/startup_failure_patrol.sh liveness-migration-gap)"
+          GAP_VERDICT="${GAP_VERDICT#verdict=}"
+          if [ "$GAP_VERDICT" = "gap" ]; then
+            echo "  -> migration gap: newest scheduled run predates the workflow file's last change; informational until the next scheduled slot carries a run (issue #1776)"
+            exit 0
+          fi
           # Dedup onto one stable title, labeled
           # workflow-failure,kind/bug,lifecycle/frozen so stale.yml
           # cannot auto-close it (the patrol-liveness and
@@ -300,34 +352,31 @@ jobs:
           if [ "$COUNT" -gt 0 ]; then
             exit 0
           fi
-          # Cron-migration gap guard (issue #1769, the canary's own
-          # false-alarm class): a cron move that lands after the day's
-          # old slot has passed and before the new slot arrives leaves
-          # the 24h window with zero runs while the workflow is
-          # perfectly healthy - the exact shape the Dec 21 2026 firing
-          # hit (408f8ec moved the fold from 06:43 to 04:12 and landed
-          # at 04:14Z, two minutes after the new slot and ~90 minutes
-          # before the old one). Before alarming, compare the newest
-          # scheduled run's age against the fold workflow file's last
-          # change on main: when the newest run PREDATES the cron
-          # change, the zero count is the migration gap, not a stop -
-          # informational until the next slot carries a run, the same
-          # shape the staleness leg uses for a notify job that
-          # predates its landing. Only a newest run that postdates the
-          # cron change (so the schedule had a full window to fire and
-          # did not) is a real stop. A dead commits query here reds the
-          # canary run (the same dead-query-reds-the-detector
-          # convention as every other leg): a query failure must never
-          # read as a clean window.
-          FOLD_NEWEST=$(gh run list --repo "$REPOSITORY" \
-            --workflow changelog-unreleased-fold.yml --event schedule \
-            --limit 1 --json createdAt --jq '.[0].createdAt // empty')
-          FOLD_LAST_CHANGE=$(gh api \
-            "repos/$REPOSITORY/commits?path=.github/workflows/changelog-unreleased-fold.yml&per_page=1" \
-            --jq '.[0].commit.committer.date // empty')
-          if [ -n "$FOLD_NEWEST" ] && [ -n "$FOLD_LAST_CHANGE" ] \
-            && [ "$FOLD_NEWEST" \< "$FOLD_LAST_CHANGE" ]; then
-            echo "  -> migration gap: newest scheduled run ($FOLD_NEWEST) predates the fold workflow's last cron change ($FOLD_LAST_CHANGE); informational until the next scheduled slot carries a run (issue #1769)"
+          # Cron-migration gap guard (issue #1769's class, first
+          # landed inline here; migrated onto the shared mode by
+          # issue #1776 so all four liveness legs read the same
+          # verdict through the same regression-tested code instead
+          # of this step carrying the only inline copy - the
+          # select-tracker consolidation shape, #1543): a cron move
+          # that lands after the day's old slot has passed and
+          # before the new slot arrives leaves the 24h window with
+          # zero runs while the workflow is perfectly healthy - the
+          # exact shape the Dec 21 2026 firing hit (408f8ec moved
+          # the fold from 06:43 to 04:12 and landed at 04:14Z, two
+          # minutes after the new slot and ~90 minutes before the
+          # old one). The step's env already binds
+          # LIVENESS_WORKFLOW=changelog-unreleased-fold.yml, the
+          # override the mode reads; the mode performs the same two
+          # queries this step once pasted inline (the newest
+          # scheduled run, the workflow file's last change on main)
+          # and prints one verdict line. The mode exits 1 on a dead
+          # query, and under this step's set -euo pipefail that
+          # propagates - the dead-query-reds-the-detector convention
+          # this step's inline form kept.
+          GAP_VERDICT="$(scripts/startup_failure_patrol.sh liveness-migration-gap)"
+          GAP_VERDICT="${GAP_VERDICT#verdict=}"
+          if [ "$GAP_VERDICT" = "gap" ]; then
+            echo "  -> migration gap: newest scheduled run predates the workflow file's last change; informational until the next scheduled slot carries a run (issue #1769, the shared mode's form since #1776)"
             exit 0
           fi
           TITLE="Workflow failure: changelog-unreleased-fold stopped running"

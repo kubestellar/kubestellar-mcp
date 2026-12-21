@@ -164,16 +164,16 @@ inline copy: `scripts/startup_failure_patrol.sh
 liveness-migration-gap` performs the same two queries (the
 workflow's newest scheduled run, the workflow file's last change
 on main) and prints one `verdict=<gap|stop>` line, exit 1 on a
-dead query. That mode is the surface every zero-count liveness leg
-is to read the verdict through, and the
-`liveness-migration-gap-wiring-drift.test.sh` suite pins the
-migration off the fold step's inline copy. **Guard coverage today
-is the fold leg's alone** (wiring the mode into the other three
-liveness steps - the patrol's own, the dependency-audit's, the
-incident-label-ensure's - is workflow-file work tracked on #1771):
-a cron move on any of those three workflows still false-alarms the
-canary exactly once, the #1769 shape, until their steps call the
-mode.
+dead query. Since issue #1776's workflow half landed, **every
+zero-count liveness step calls the mode**: the patrol's own, the
+dependency-audit's, the incident-label-ensure's and the fold's
+(the fold's step read the verdict from its own inline copy before
+#1776 migrated it, and the
+`liveness-migration-gap-wiring-drift.test.sh` suite pins all four
+steps' guard state). A cron move on any of the four workflows now
+reads as the migration gap - informational until the next
+scheduled slot carries a run - instead of false-alarming the
+canary exactly once, the #1769 shape.
 Every scheduled workflow therefore carries a never-runs watch as of
 kubestellar-mcp#1636's gate, in one of two forms (or one documented
 exemption): the seven auto-alerted workflows

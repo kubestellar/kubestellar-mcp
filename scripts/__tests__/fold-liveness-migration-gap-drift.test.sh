@@ -2,8 +2,9 @@
 # scripts/__tests__/fold-liveness-migration-gap-drift.test.sh
 #
 # Drift tests for the cron-migration gap guard on the alert canary's
-# fold-liveness leg (kubestellar-mcp#1769). The zero-count alarm the
-# #1689 wiring added is correct for every never-runs mode it names
+# fold-liveness leg (kubestellar-mcp#1769, migrated onto the shared
+# mode by kubestellar-mcp#1776's workflow half). The zero-count alarm
+# the #1689 wiring added is correct for every never-runs mode it names
 # (GitHub's 60-day scheduled-workflow inactivity auto-disable, a
 # dropped or renamed `schedule:` block, a manual disable in the
 # Actions UI), but one legitimate shape also reads as a zero count:
@@ -16,33 +17,41 @@
 # 08:04 firing filed "changelog-unreleased-fold stopped running"
 # for a workflow that was active with its schedule block intact.
 #
-# The guard (landed with this suite): before alarming on a zero
-# count, the step compares the newest scheduled run's createdAt
-# against the fold workflow file's last change on main (the commits
-# API, path-scoped). A newest run that PREDATES the change means the
-# zero count is the migration gap - informational, exit 0, the same
-# shape the staleness leg uses for a notify job that predates its
-# landing. A newest run that POSTDATES the change (or an empty
-# newest-run read on an unchanged file) means the schedule had a
-# full window to fire and did not - the real never-runs class, and
-# the alarm branch runs.
+# The guard (landed inline with #1769, migrated to the shared mode
+# by #1776): before alarming on a zero count, the step calls
+# `scripts/startup_failure_patrol.sh liveness-migration-gap` (the
+# regression-tested mode #1771 factored out of this step's inline
+# copy, so all four zero-count liveness legs read the same verdict
+# through the same code - the select-tracker consolidation shape,
+# #1543). The mode compares the newest scheduled run's createdAt
+# against the fold workflow file's last change on main and prints
+# `verdict=gap` when the newest run PREDATES the change - the
+# migration gap, informational, exit 0, the same shape the
+# staleness leg uses for a notify job that predates its landing -
+# and `verdict=stop` otherwise (the schedule had a window after the
+# change and did not fire - the real never-runs class, and the
+# alarm branch runs).
 #
 # These pins are source-driven in both directions, the same shape
 # the sibling wiring suites (incident-label-liveness-wiring,
 # dependency-audit-liveness-wiring) use:
-#   1. the canary's fold-liveness step carries the guard: a
-#      newest-run query, a last-change query, and the string
-#      comparison that orders them - losing any one re-opens the
-#      false-alarm class on the next cron move;
-#   2. the guard exits 0 (informational), not exit 1 (alarm): a
-#      guard that fires the alarm anyway is a no-op guard;
+#   1. the canary's fold-liveness step calls the mode with the
+#      workflow bound: a liveness-migration-gap invocation whose
+#      LIVENESS_WORKFLOW is the fold's own file (the step env's
+#      binding) - losing the call, or pointing it at another
+#      workflow, re-opens the false-alarm class on the next cron
+#      move;
+#   2. the guard's gap verdict exits 0 (informational), not exit 1
+#      (alarm): a guard that fires the alarm anyway is a no-op
+#      guard;
 #   3. the guard runs BEFORE the alarm branch (the TITLE/select-
 #      tracker/issue-create block), so the informational path can
 #      actually preempt it;
-#   4. the dead-query convention: both queries run under
-#      set -euo pipefail with no || true, so a failed query reds
-#      the canary run rather than reading as a clean window - the
-#      same contract every other leg carries;
+#   4. the dead-query convention: the mode call is an unguarded
+#      capture under set -euo pipefail with no || true, so the
+#      mode's exit 1 on a dead query reds the canary run rather
+#      than reading as a clean window - the same contract every
+#      other leg carries;
 #   5. the runbook's twelfth-workflow paragraph documents the guard
 #      (the cron-migration gap class, the Dec 21 firing, and the
 #      predates/informational semantics), so a responder reading a
@@ -99,25 +108,23 @@ STEP_END="$(awk -v s="$STEP_START" 'NR > s && /^      - name:/{print NR; exit}' 
 if [ -z "$STEP_END" ]; then STEP_END="$(wc -l < "$CANARY")"; fi
 STEP_BODY="$(sed -n "${STEP_START},${STEP_END}p" "$CANARY")"
 
-# Case 1: the guard's three load-bearing parts are all present in
-# the step - the newest-run query (a schedule-event run list), the
-# last-change query (the path-scoped commits API call), and the
-# ordering comparison between them. Any one missing re-opens the
-# class: without the newest-run read there is nothing to compare;
-# without the last-change read every zero count looks like a gap;
-# without the comparison the two reads are dead weight.
+# Case 1: the guard is a call to the shared mode with the fold's
+# own workflow bound. The invocation names the mode; the binding is
+# the step env's LIVENESS_WORKFLOW (the mode reads the same override
+# patrol-liveness-count does), so the step's env block must carry
+# the fold's file name. Losing the call re-opens the class on the
+# next cron move; pointing the binding at another workflow judges
+# the wrong workflow's runs.
 MISSING=""
-grep -q -- '--workflow changelog-unreleased-fold.yml --event schedule' <<< "$STEP_BODY" \
-  || MISSING="$MISSING newest-run-query"
-grep -q 'commits?path=.github/workflows/changelog-unreleased-fold.yml' <<< "$STEP_BODY" \
-  || MISSING="$MISSING last-change-query"
-grep -qF '[ "$FOLD_NEWEST" \< "$FOLD_LAST_CHANGE" ]' <<< "$STEP_BODY" \
-  || MISSING="$MISSING ordering-comparison"
+grep -q 'scripts/startup_failure_patrol.sh liveness-migration-gap' <<< "$STEP_BODY" \
+  || MISSING="$MISSING mode-call"
+grep -q 'LIVENESS_WORKFLOW: changelog-unreleased-fold.yml' <<< "$STEP_BODY" \
+  || MISSING="$MISSING workflow-binding"
 if [ -z "$MISSING" ]; then
-  pass "the fold-liveness step carries the migration-gap guard's three parts"
+  pass "the fold-liveness step calls the migration-gap mode bound to the fold's workflow"
 else
   fail "the fold-liveness step is missing the guard's parts:$MISSING" \
-    "the #1769 cron-migration gap class: a cron move landing between the day's old and new slots leaves the 24h count at zero while the workflow is healthy, and the guard (newest-run query + last-change query + ordering comparison) is what tells that shape from a real stop; restore the missing parts in the same PR"
+    "the #1769 cron-migration gap class: a cron move landing between the day's old and new slots leaves the 24h count at zero while the workflow is healthy, and the shared-mode call (with LIVENESS_WORKFLOW bound to changelog-unreleased-fold.yml, which the mode reads for both its queries) is what tells that shape from a real stop; restore the missing parts in the same PR"
 fi
 
 # Case 2: the guard's gap verdict exits 0 (informational), not 1
@@ -133,31 +140,32 @@ else
 fi
 
 # Case 3: the guard runs BEFORE the alarm branch. The alarm branch
-# starts at the TITLE assignment; the guard's comparison must appear
-# earlier in the step body, or the informational path can never
-# preempt the alarm.
-GUARD_LINE="$(printf '%s\n' "$STEP_BODY" | grep -n 'FOLD_LAST_CHANGE' | head -1 | cut -d: -f1)"
+# starts at the TITLE assignment; the mode call must appear earlier
+# in the step body, or the informational path can never preempt the
+# alarm.
+GUARD_LINE="$(printf '%s\n' "$STEP_BODY" | grep -n 'liveness-migration-gap' | head -1 | cut -d: -f1)"
 TITLE_LINE="$(printf '%s\n' "$STEP_BODY" | grep -n 'TITLE="Workflow failure: changelog-unreleased-fold stopped running"' | head -1 | cut -d: -f1)"
 if [ -n "$GUARD_LINE" ] && [ -n "$TITLE_LINE" ] && [ "$GUARD_LINE" -lt "$TITLE_LINE" ]; then
   pass "the guard runs before the alarm branch"
 else
   fail "the guard does not run before the alarm branch (guard line $GUARD_LINE, alarm TITLE line $TITLE_LINE)" \
-    "the informational path must preempt the alarm: move the guard's comparison above the TITLE/select-tracker/issue-create block"
+    "the informational path must preempt the alarm: move the mode call above the TITLE/select-tracker/issue-create block"
 fi
 
-# Case 4: the dead-query convention. Both queries must run under the
-# step's set -euo pipefail with no || true on their capture lines,
-# so a failed query reds the canary run instead of reading as a
-# clean window (the same contract list-runs and the run-count query
-# carry). A guard whose queries are silently swallowed converts a
-# dead API into a permanent false informational.
-if grep -q 'FOLD_NEWEST=$(gh run list' <<< "$STEP_BODY" \
-   && grep -q 'FOLD_LAST_CHANGE=$(gh api' <<< "$STEP_BODY" \
-   && ! grep -qE '(FOLD_NEWEST|FOLD_LAST_CHANGE)=.*\|\| (true|echo)' <<< "$STEP_BODY"; then
-  pass "the guard's queries fail loudly (no swallow fallback)"
+# Case 4: the dead-query convention. The mode call must be an
+# unguarded capture under the step's set -euo pipefail with no
+# || true fallback, so the mode's exit 1 on a dead query (its own
+# dead-query-reds-the-detector contract) reds the canary run
+# instead of reading as a clean window (the same contract list-runs
+# and the run-count query carry). A guard whose capture is silently
+# swallowed converts a dead API into a permanent false
+# informational.
+if grep -q 'GAP_VERDICT="$(scripts/startup_failure_patrol.sh liveness-migration-gap)"' <<< "$STEP_BODY" \
+   && ! grep -qE 'GAP_VERDICT=.*\|\| (true|echo)' <<< "$STEP_BODY"; then
+  pass "the guard's mode call fails loudly (no swallow fallback)"
 else
-  fail "the guard's queries are not both unguarded captures" \
-    "under set -euo pipefail an unguarded capture reds the canary on a dead query; a || true fallback on either query converts a dead API into a permanent false informational - the exact false-all-clear class the exit-1 contract exists to prevent"
+  fail "the guard's mode call is not an unguarded capture" \
+    "under set -euo pipefail an unguarded capture reds the canary on the mode's dead-query exit 1; a || true fallback converts a dead API into a permanent false informational - the exact false-all-clear class the exit-1 contract exists to prevent"
 fi
 
 # Case 5: the runbook documents the guard. The twelfth-workflow
