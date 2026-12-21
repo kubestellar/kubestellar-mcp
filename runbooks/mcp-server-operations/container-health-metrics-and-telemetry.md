@@ -372,7 +372,7 @@ outright (error-rate alert), so check both.
    Cross-reference with [Diagnosing Silent Failures](#diagnosing-silent-failures)
    for panic/log inspection if errors span all providers.
 
-5. Per [SLO 5 exclusions](../../docs/slo.md#slo-5-ai-provider-query-availability),
+5. Per [SLO 5 exclusions](../../docs/slo.md#slo-5--ai-provider-query-availability),
    failures attributable to the underlying cluster/API server rather than
    the AI provider integration itself are excluded from this SLO, but still
    merit follow-up via [Multi-Cluster Connectivity Loss](README.md#multi-cluster-connectivity-loss)
