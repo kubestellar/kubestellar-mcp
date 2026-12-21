@@ -112,9 +112,12 @@ between canary runs is `LIVENESS_WORKFLOW=incident-label-ensure.yml
 scripts/startup_failure_patrol.sh patrol-liveness-count` (the mode's
 `LIVENESS_WORKFLOW` override, the #1575 script half; it prints
 `run_count=<N>` over a 24h window and exits 1 on a dead query). A
-twelfth, `changelog-unreleased-fold.yml` (daily, 06:43 UTC), is
+twelfth, `changelog-unreleased-fold.yml` (daily, 04:12 UTC), is
 likewise **not auto-alerted** in the notify-job sense (it has no
-`notify` job): it is the daily [Unreleased] fold (#1676's workflow
+`notify` job) - and its slot is deliberate: the fold runs before
+the 05:00 UTC release cluster so its PR can reach main ahead of the
+tag attempt (the ordering the fold-cron-window-drift suite pins).
+It is the daily [Unreleased] fold (#1676's workflow
 half, the standing mechanism for the #1632/#1647/#1665/#1675
 re-arming treadmill), and it publishes its fold through a PR rather
 than pushing main (the console #25882 GH006 lesson), so a run that

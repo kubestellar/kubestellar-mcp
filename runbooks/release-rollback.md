@@ -84,8 +84,15 @@ because the fold never creates a version section - the section creation
 stays the deliberate pre-tag act this remedy describes. The scheduled
 workflow half has landed (PR #1688, closing kubestellar-mcp#1676's
 workflow half): `.github/workflows/changelog-unreleased-fold.yml` runs
-the fold daily at 06:43 UTC and publishes it through a PR (never a
-direct `main` push, the console #25882 GH006 lesson), and the alert
+the fold daily at 04:12 UTC and publishes it through a PR (never a
+direct `main` push, the console #25882 GH006 lesson). The time is
+load-bearing, not cosmetic: the fold runs BEFORE the 05:00 UTC
+release cluster so its result has the pre-tag window to reach main -
+the original 06:43 cron fired 1h43m AFTER the Sunday 05:00 tag
+attempt, so the automation could never deliver the remedy for the
+window it was in and #1742/#1743/#1764 each needed a hand fold
+(`scripts/__tests__/fold-cron-window-drift.test.sh` pins the
+ordering). The alert
 canary's fold-liveness leg (`Check changelog-unreleased-fold ran in
 last 24h`, the #1689 wiring) files a frozen tracker if it stops
 running. The by-hand script above remains the remedy when the gate

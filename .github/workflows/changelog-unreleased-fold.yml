@@ -22,8 +22,20 @@ name: Changelog Unreleased Fold
 #   - with no staged section (every version's tag exists), bullets stay
 #     under [Unreleased] for the next promotion.
 #
-# The cron is offset from the 05:00/08:00 release cluster so the fold
-# lands well before any tag window and never contends the same minute.
+# The cron fires at 04:12 UTC, BEFORE the 05:00 release cluster
+# (release.yml's nightly and Sunday-weekly tag attempts both fire at
+# 05:00), because the fold exists to empty the [Unreleased] block the
+# release's Changelog pre-flight gate reds on: a fold that fires after
+# the tag attempt cannot serve the window it is in, which is the
+# #1742/#1743/#1764 hand-fold class (the original 06:43 cron sat
+# 1h43m AFTER the 05:00 tag attempt while this comment claimed it
+# "lands well before any tag window"). The fold's PR still needs CI
+# plus a Tide merge to reach main, so the gap before 05:00 is the
+# whole budget the automation has; the minute is offset from the
+# cluster's :00 so the fold never contends the release minute itself,
+# and from dependency-audit.yml's 06:40 and stale.yml's 00:00 so the
+# scheduled set stays spread (nothing else fires in the 04:00 hour
+# except codeql.yml's weekly Monday run).
 #
 # Publishing path (kubestellar/console#25882): main requires the
 # build-gate check on every direct push, so the fold can never publish
@@ -33,7 +45,7 @@ name: Changelog Unreleased Fold
 
 on:
   schedule:
-    - cron: '43 6 * * *' # Daily 06:43 UTC (offset from release 05:00/08:00)
+    - cron: '12 4 * * *' # Daily 04:12 UTC, before the 05:00 release cluster (see the cron comment above)
   workflow_dispatch:
     inputs:
       dry_run:
