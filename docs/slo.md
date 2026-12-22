@@ -59,7 +59,7 @@ This document defines Service Level Indicators (SLIs) and Service Level Objectiv
 
 ### SLO 4 — Tool-Call Accuracy (Cluster Health)
 
-**SLI:** Proportion of `check_cluster_health` tool calls that correctly reflect the actual cluster state (healthy ↔ unhealthy) within one reconciliation cycle.
+**SLI:** Proportion of `get_cluster_health` tool calls that correctly reflect the actual cluster state (healthy ↔ unhealthy) within one reconciliation cycle.
 
 **Measurement:** Validated by integration tests comparing tool output to direct `kubectl get nodes` responses.
 
