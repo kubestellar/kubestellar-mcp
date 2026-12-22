@@ -144,8 +144,11 @@ spec:
               p95 AI provider query latency has exceeded 2s for 15m. This
               can indicate a degraded AI provider endpoint even when
               queries still succeed (no signal from
-              MCPServerHighAIQueryErrorRate). Compare against SLO 5 in
-              ../slo.md and follow
+              MCPServerHighAIQueryErrorRate). This is a companion
+              operational signal, not itself a formal latency objective -
+              SLO 5 in ../slo.md defines availability targets only, and
+              the 2s threshold mirrors MCPServerHighToolLatencyP95's, not
+              an SLO target. Follow
               runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md#diagnosing-high-ai-provider-query-error-rate-or-latency
               to inspect mcpserver_ai_query_duration_seconds{provider}
               and isolate the affected provider.

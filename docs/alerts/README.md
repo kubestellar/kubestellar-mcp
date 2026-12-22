@@ -91,7 +91,12 @@ rule file's severity labels drift apart.
   (`mcpserver_ai_query_errors_total` over `mcpserver_ai_query_total`)
   versus the SLO 5 error budget.
 - `MCPServerHighAIQueryLatencyP95` — p95 AI provider query latency
-  (`mcpserver_ai_query_duration_seconds`) versus SLO 5 targets.
+  (`mcpserver_ai_query_duration_seconds`) versus a general operational
+  threshold (2s); a companion signal for SLO 5 in
+  [`../slo.md`](../slo.md), not itself a formal latency objective —
+  SLO 5 defines availability targets only (no percentile objective
+  exists for AI provider queries), unlike
+  `MCPServerHighAIQueryErrorRate` above, which fires on that budget.
 - `MCPServerHighGitOpsSyncFailureRate` — GitOps sync resource failure rate
   (`mcpserver_gitops_sync_total{action="failed"}`) versus the SLO 6 error
   budget in [`../slo.md`](../slo.md) (`kubestellar-deploy`-only —
