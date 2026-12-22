@@ -328,6 +328,16 @@ func TestClassifyError(t *testing.T) {
 			err:  fmt.Errorf("helm repo URL %q uses a blocked IP address: %w", "https://169.254.169.254", netguard.ErrBlockedIP),
 			want: ErrorKindBlockedIP,
 		},
+		{
+			name: "ai api response",
+			err:  ErrAIAPIResponse,
+			want: ErrorKindAIAPI,
+		},
+		{
+			name: "wrapped ai api response",
+			err:  fmt.Errorf("API error (status 429): rate limited: %w", ErrAIAPIResponse),
+			want: ErrorKindAIAPI,
+		},
 		{name: "unrecognized error", err: errors.New("boom"), want: ErrorKindUnknown},
 	}
 
