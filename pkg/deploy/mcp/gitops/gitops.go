@@ -72,11 +72,70 @@ func (s *Server) DiscoverClusterNames() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return clusterNames(clusters), nil
+}
+
+// discoverOnce runs one ClusterAccess discovery and returns both shapes the
+// handlers need from it: the names-only target list (the fanout.Deps half)
+// and the bounded label set (the knownGitOpsClusters half). Both handlers
+// previously ran discovery twice per call - once through
+// fanout.ResolveTargets's fallback and once inside knownGitOpsClusters for
+// the failure arms' label bounding (kubestellar-mcp#1790) - while the two
+// walks always observe the same Access and therefore produce the same set.
+// A discovery failure propagates to the caller as an error, matching
+// ResolveTargets's contract on the fallback path; the explicit-cluster path
+// never needs the names, so handlers call this only when the caller passed
+// no clusters (the one case where both halves need the walk).
+func (s *Server) discoverOnce() (names []string, known map[string]bool, err error) {
+	if s.Access == nil {
+		return nil, nil, fmt.Errorf("gitops server has no cluster access")
+	}
+	clusters, err := s.Access.DiscoverClusters()
+	if err != nil {
+		return nil, nil, err
+	}
+	return clusterNames(clusters), clusterNameSet(clusters), nil
+}
+
+// clusterNames projects a discovery result into the names-only list
+// DiscoverClusterNames returns, preserving the empty-but-non-nil shape the
+// JSON response contract keeps (`targetClusters: []`, not null, when
+// discovery finds nothing).
+func clusterNames(clusters []multicluster.ClusterInfo) []string {
 	names := make([]string, 0, len(clusters))
 	for _, c := range clusters {
 		names = append(names, c.Name)
 	}
-	return names, nil
+	return names
+}
+
+// resolveTargetsAndKnownClusters is the gitops handlers' single-walk
+// replacement for the fanout.ResolveTargets + knownGitOpsClusters pair the
+// two handlers each ran as two separate discovery walks per call
+// (kubestellar-mcp#1790). It preserves fanout.ResolveTargets's observable
+// contract exactly: an explicit cluster list is returned as-is with NO
+// discovery for the targets (the append-preservation means a caller passing
+// no clusters while discovery reports none still gets a nil slice, so the
+// tools' JSON response keeps rendering `targetClusters: null`
+// byte-identically), and the bounded label set comes from the same walk the
+// fallback targets came from - one DiscoverClusters call per handler
+// invocation either way. The label-set half keeps knownGitOpsClusters's
+// conservative fallback (nil on discovery failure or empty discovery), so
+// the failure arms' bounding degrades exactly as before.
+func (s *Server) resolveTargetsAndKnownClusters(clusters []string) (targetClusters []string, known map[string]bool, err error) {
+	if len(clusters) > 0 {
+		// Explicit targets need no discovery walk; the label set still
+		// needs one, exactly as the pre-#1790 knownGitOpsClusters call
+		// did on this path.
+		return clusters, s.knownGitOpsClusters(), nil
+	}
+	names, known, err := s.discoverOnce()
+	if err != nil {
+		return nil, nil, err
+	}
+	// append (not a fresh make) preserves the exact nil-ness semantics of
+	// fanout.ResolveTargets over the caller's slice.
+	return append(clusters, names...), known, nil
 }
 
 // gitopsFanoutDeps adapts the concrete *Server to the fanout.Deps
@@ -181,6 +240,13 @@ func (s *Server) knownGitOpsClusters() map[string]bool {
 	if err != nil {
 		return nil
 	}
+	return clusterNameSet(clusters)
+}
+
+// clusterNameSet projects a discovery result into the bounded label set
+// knownGitOpsClusters hands its callers, or nil for an empty discovery
+// (matching knownGitOpsClusters's nil-on-nothing-usable contract).
+func clusterNameSet(clusters []multicluster.ClusterInfo) map[string]bool {
 	if len(clusters) == 0 {
 		return nil
 	}
@@ -229,9 +295,15 @@ func (s *Server) HandleDetectDrift(ctx context.Context, args json.RawMessage) (i
 		}, nil
 	}
 
-	// Resolve target clusters, defaulting to discovery when the caller
-	// passed none (the fan-out prologue every domain shares).
-	targetClusters, err := fanout.ResolveTargets(params.Clusters, s.AsFanout())
+	// Resolve target clusters and the bounded label set from ONE discovery
+	// walk: when the caller passed no clusters, both the fan-out fallback
+	// and the failure arms' label bounding need the same discovered set, so
+	// discoverOnce serves both halves rather than the handler running
+	// discovery twice per call (kubestellar-mcp#1790). An explicit cluster
+	// list skips discovery for targets exactly as
+	// fanout.ResolveTargets does, and the label set still comes from the
+	// one walk the bounding needs.
+	targetClusters, knownClusters, err := s.resolveTargetsAndKnownClusters(params.Clusters)
 	if err != nil {
 		return nil, err
 	}
@@ -244,12 +316,6 @@ func (s *Server) HandleDetectDrift(ctx context.Context, args json.RawMessage) (i
 
 	allDrifts := make([]upstreamgitops.DriftResult, 0)
 	var mu sync.Mutex
-
-	// Bounded label set for the failure arms' metrics (#1548's review):
-	// targetClusters is caller-supplied except on the discovery fallback,
-	// so the cluster label must be resolved against the kubeconfig set
-	// before any arm records with it.
-	knownClusters := s.knownGitOpsClusters()
 
 	// A per-cluster failure below records DriftTypeError, not
 	// DriftTypeMissing: nothing about the cluster's manifests was checked,
@@ -376,9 +442,9 @@ func (s *Server) HandleSyncFromGit(ctx context.Context, args json.RawMessage) (i
 		}, nil
 	}
 
-	// Resolve target clusters, defaulting to discovery when the caller
-	// passed none (the fan-out prologue every domain shares).
-	targetClusters, err := fanout.ResolveTargets(params.Clusters, s.AsFanout())
+	// Resolve target clusters and the bounded label set from ONE discovery
+	// walk, same as HandleDetectDrift (kubestellar-mcp#1790).
+	targetClusters, knownClusters, err := s.resolveTargetsAndKnownClusters(params.Clusters)
 	if err != nil {
 		return nil, err
 	}
@@ -398,11 +464,6 @@ func (s *Server) HandleSyncFromGit(ctx context.Context, args json.RawMessage) (i
 
 	summaries := make([]upstreamgitops.SyncSummary, 0, len(targetClusters))
 	var mu sync.Mutex
-
-	// Bounded label set for the failure arms' metrics (#1548's review):
-	// same as HandleDetectDrift's - the sync arms record with the same
-	// caller-supplied strings the drift arms do.
-	knownClusters := s.knownGitOpsClusters()
 
 	// Each per-cluster failure arm below records its own
 	// mcpserver_gitops_sync_total{action="failed"} observation via
