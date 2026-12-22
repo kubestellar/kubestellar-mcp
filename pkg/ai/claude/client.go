@@ -23,6 +23,14 @@ import (
 // checking this name with errors.Is (kubestellar-mcp#1786).
 var ErrAPIResponse = metrics.ErrAIAPIResponse
 
+// marshalRequest is the JSON encoder sendRequest uses to serialize the
+// provider request. It is a package-level variable (the same seam shape
+// pkg/cmd/ai/query.go uses for newClaudeQueryClient) so tests can drive
+// the marshal-error branch of sendRequest: Request's fields are all
+// marshalable, so the arm is otherwise unreachable through any input.
+// Production code always uses json.Marshal.
+var marshalRequest = json.Marshal
+
 const (
 	DefaultBaseURL = "https://api.anthropic.com/v1"
 	DefaultModel   = "claude-sonnet-4-20250514"
@@ -179,7 +187,7 @@ func (c *Client) sendRequest(ctx context.Context, req Request) (result string, e
 		}
 	}()
 
-	body, err := json.Marshal(req)
+	body, err := marshalRequest(req)
 	if err != nil {
 		return "", fmt.Errorf("failed to marshal request: %w", err)
 	}
