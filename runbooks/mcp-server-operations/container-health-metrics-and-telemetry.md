@@ -111,7 +111,7 @@ in `docs/alerts/README.md` for a copy-pasteable `scrape_configs` snippet.
 ### What to look for
 
 - `mcpserver_tool_calls_total{tool,cluster,status}` — call volume and success/error split per tool and cluster.
-- `mcpserver_tool_errors_total{tool,cluster,error_kind}` — error volume by tool, cluster, and a closed `error_kind` enum. Both dispatch loops classify (`kubestellar-deploy` since #881 via `metrics.ClassifyError`; `kubestellar-ops` since kubestellar-mcp#1609 via the handler-reported kind — `metrics.ClassifyError` at each handler's typed failure points plus the hand-set `auth_forbidden` on the RBAC tools' authorization-rejection arms), with the dispatch site's context signal as the `timeout` fallback.
+- `mcpserver_tool_errors_total{tool,cluster,error_kind}` — error volume by tool, cluster, and a closed `error_kind` enum: `marshal` (a JSON encode/decode failure), `k8s_api` (a Kubernetes API error), `timeout`, `blocked_ip` (the netguard SSRF guard), `auth_forbidden` (a 403/401 authorization rejection), `ai_api` (a non-2xx AI provider response), and `unknown` (the unclassified fallback — a classification gap, not a mystery; see [Diagnosing High Tool Error Rate or Latency](#diagnosing-high-tool-error-rate-or-latency) for the per-kind triage ladder). Both dispatch loops classify (`kubestellar-deploy` since #881 via `metrics.ClassifyError`; `kubestellar-ops` since kubestellar-mcp#1609 via the handler-reported kind — `metrics.ClassifyError` at each handler's typed failure points plus the hand-set `auth_forbidden` on the RBAC tools' authorization-rejection arms), with the dispatch site's context signal as the `timeout` fallback.
 - `mcpserver_tool_duration_seconds{tool,cluster}` — latency histogram; compare against [SLO 1/2](../../docs/slo.md) targets.
 - `mcpserver_discovery_latency_seconds` — the [SLO 2](../../docs/slo.md) SLI measured directly: time from `initialize` request receipt to the first `tools/list` response, recorded once per connection by `pkg/mcp/rpcloop.DiscoveryTimer` (unlike `mcpserver_tool_duration_seconds` above, which aggregates every tool call and only approximates SLO 2); watch alongside `MCPServerHighDiscoveryLatencyP95` in [`docs/alerts/mcpserver-rules.yaml`](../../docs/alerts/mcpserver-rules.yaml) — see [Diagnosing High Tool Error Rate or Latency](#diagnosing-high-tool-error-rate-or-latency) when it fires.
 - `mcpserver_active_clusters` — reachable cluster count from the most recent discovery; a sudden drop indicates connectivity loss (see [Multi-Cluster Connectivity Loss](README.md#multi-cluster-connectivity-loss)). Published by both binaries' discovery operations (kubestellar-mcp#1721): `kubestellar-deploy`'s `multicluster.Executor` entry points (`pkg/multicluster/executor.go`) — the all-clusters fan-out (`executeAll`), the explicit-cluster fan-out (`ExecuteOnSelected`), and the single-cluster leg (`executeSingle`) all publish the discovered count, so explicit-cluster-only sessions keep it current (issue #1422) — and `kubestellar-ops`'s `pkg/cluster.Discoverer.DiscoverClusters`, which runs at server startup and on every cluster-labeled tool call, `list_clusters`, and `get_cluster_health` (until #1721 that binary never published the gauge, and this row scoped it away as deploy-only — the #1090 stopgap #1721 retired). A discovery that finds nothing publishes 0 on both binaries; a failed discovery publishes nothing to the gauge, leaving the last value in place — the failure itself is counted by `mcpserver_discovery_failures_total` (kubestellar-mcp#1736). Watch alongside `MCPServerActiveClustersDroppedToZero` in [`docs/alerts/mcpserver-rules.yaml`](../../docs/alerts/mcpserver-rules.yaml) — see [`docs/slo.md`](../../docs/slo.md) for the scope note.
@@ -331,6 +331,51 @@ has fired (see [SLO 1/2](../../docs/slo.md)).
    `get_cluster_role_bindings`/`analyze_subject_permissions`/`describe_role`);
    on `kubestellar-deploy` the same kind appears on any tool whose cluster
    API call is rejected, via `metrics.ClassifyError`.
+7. If `error_kind` shows a concentration of `k8s_api` (kubestellar-mcp#1784;
+   the generic Kubernetes API error - any failure satisfying
+   `apierrors.APIStatus` that is not a Forbidden/Unauthorized rejection):
+   the tool reached the cluster's API server and the server returned an
+   error, so triage the named `cluster` label, not the MCP server - a
+   degraded or restarting API server, a resource gone mid-read, or a
+   request the server refused outright. On `kubestellar-deploy` this is
+   the expected kind for most cluster-side failures (every non-forbidden
+   API error classifies here via `metrics.ClassifyError` since #881); on
+   `kubestellar-ops` it appears on any handler whose typed failure point
+   passes an API error through `metrics.ClassifyError` (#1609). Confirm
+   the cluster's health per step 3; failures attributable to the target
+   cluster API server itself being unavailable are excluded from the SLO 1
+   error budget (see [SLO 1 exclusions](../../docs/slo.md#slis-and-slos)),
+   so a `k8s_api` concentration concentrated on one cluster is that
+   exclusion, not this service's budget burning.
+8. If `error_kind` shows a concentration of `marshal` (kubestellar-mcp#1784):
+   a JSON encode or decode failure inside one tool's argument or response
+   path, not a cluster problem. The `tool` label names the defective
+   tool - check that tool's input schema in `tools/list` against what the
+   client is sending, and the tool's response shaping, before looking at
+   any cluster. A `marshal` concentration across many tools points at a
+   client sending malformed arguments (see the `invalid_params` kind on
+   `mcpserver_protocol_errors_total`, which catches undecodable `tools/call`
+   params before dispatch).
+9. If `error_kind` shows a concentration of `unknown` (kubestellar-mcp#1784):
+   this is a classification gap, not an unexplained failure - the closed
+   enum's fallback for a failure no `ClassifyError` site recognized, the
+   same signal that diagnosed the pre-#1609 all-unknown state on
+   `kubestellar-ops` (#859/#748) and the pre-#881 state on
+   `kubestellar-deploy` (#748). Size it against
+   `mcpserver_tool_calls_total` (the ratio the alert already fired on),
+   isolate it by `tool` and `cluster`, and read the tool's own error text
+   from the client response or the structured `tool call failed` log line
+   (`--v=2`, both binaries register klog's flags). A growing `unknown`
+   share on a specific tool means a new failure mode landed without its
+   handler-side classification site - a defect to file, not an
+   environment problem to chase.
+10. The remaining two kinds have their own dedicated sections: a
+   `blocked_ip` concentration is a security signal (the netguard SSRF
+   guard rejected an outbound URL) - see
+   [Diagnosing Blocked-IP (SSRF Guard) Attempts](networking-and-protocol.md#diagnosing-blocked-ip-ssrf-guard-attempts);
+   an `ai_api` concentration on `mcpserver_ai_query_errors_total` is a
+   provider-side rejection - see
+   [Diagnosing High AI Provider Query Error Rate or Latency](#diagnosing-high-ai-provider-query-error-rate-or-latency).
 
 ---
 
