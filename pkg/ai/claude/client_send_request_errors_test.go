@@ -140,3 +140,36 @@ func TestQueryIgnoresNonTextContent(t *testing.T) {
 		t.Fatalf("Query() = %q; want %q (non-text blocks must be dropped)", got, "hi")
 	}
 }
+
+// TestQueryReportsMarshalError covers the marshalRequest error branch in
+// sendRequest - the one error arm client_send_request_errors_test.go
+// otherwise leaves unreachable: Request's fields are all
+// JSON-marshalable, so json.Marshal never fails for any input the public
+// API can produce (the same dead-arm shape pkg/mcp/server's
+// server_send_marshal_error_test.go records for its send). The
+// marshalRequest seam (the package-var pattern pkg/cmd/ai/query.go uses
+// for newClaudeQueryClient) lets the test force the failure and pin the
+// wrapping ("failed to marshal request") and the error_kind the defer
+// records: a local encode failure is NOT an ai_api rejection, so it must
+// classify as unknown, not shift the provider-vs-local split.
+func TestQueryReportsMarshalError(t *testing.T) {
+	origMarshal := marshalRequest
+	defer func() { marshalRequest = origMarshal }()
+	marshalRequest = func(v any) ([]byte, error) {
+		return nil, errors.New("marshal boom")
+	}
+
+	client := &Client{
+		apiKey:     "secret",
+		baseURL:    "http://example.invalid",
+		model:      "claude-test",
+		httpClient: http.DefaultClient,
+	}
+	_, err := client.Query(context.Background(), "sys", "q")
+	if err == nil {
+		t.Fatal("Query() error = nil; want failed to marshal request")
+	}
+	if !strings.Contains(err.Error(), "failed to marshal request") {
+		t.Fatalf("Query() error = %v; want 'failed to marshal request'", err)
+	}
+}

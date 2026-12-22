@@ -51,12 +51,23 @@ const (
 	ErrorKindAuthForbidden ErrorKind = "auth_forbidden"
 	// ErrorKindAIAPI classifies a non-2xx response from an AI provider API
 	// (e.g. rate limiting, auth failure, server error) distinctly from a
-	// local marshal/timeout failure. Callers detect this via their own
-	// provider-specific sentinel error (see pkg/ai/claude) since the
-	// sentinel cannot live in this package without an import cycle.
+	// local marshal/timeout failure, via the ErrAIAPIResponse sentinel the
+	// provider clients wrap into their errors (pkg/ai/claude keeps
+	// ErrAPIResponse as an alias of it, so existing errors.Is callers keep
+	// working).
 	ErrorKindAIAPI   ErrorKind = "ai_api"
 	ErrorKindUnknown ErrorKind = "unknown"
 )
+
+// ErrAIAPIResponse is the sentinel wrapped into the error an AI provider
+// client returns when the provider API answers with a non-2xx status (e.g.
+// rate limiting, auth failure, server error). It lives in this package -
+// below the classifier - so ClassifyError can name it and produce the
+// ai_api error kind itself, instead of each provider client hand-inlining
+// a cross-package bridge at its recording site (kubestellar-mcp#1786).
+// Provider clients may alias it under their own exported name
+// (pkg/ai/claude's ErrAPIResponse) for errors.Is compatibility.
+var ErrAIAPIResponse = errors.New("ai provider api error")
 
 // unknownCluster is the label value used when a tool call is not scoped to
 // a specific cluster, keeping the "cluster" label bounded.
@@ -547,6 +558,14 @@ func ClassifyError(err error) ErrorKind {
 
 	if errors.Is(err, netguard.ErrBlockedIP) {
 		return ErrorKindBlockedIP
+	}
+
+	// The AI-provider rejection arm: a wrapped ErrAIAPIResponse is a
+	// provider-side non-2xx answer, classified ahead of the generic
+	// fallback so the ai_api kind is produced by this single classifier
+	// like every other enum value (kubestellar-mcp#1786).
+	if errors.Is(err, ErrAIAPIResponse) {
+		return ErrorKindAIAPI
 	}
 
 	// The authorization rejection must be classified ahead of the generic

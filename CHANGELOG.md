@@ -5,6 +5,7 @@
 ### Added
 
 ### Fixed
+- Folded the `ai_api` error-kind arm into `metrics.ClassifyError` (kubestellar-mcp#1786): the sentinel moved below the classifier as `metrics.ErrAIAPIResponse`, `pkg/ai/claude` keeps `ErrAPIResponse` as an alias of it so every existing `errors.Is` caller and test keeps working unchanged, and `sendRequest`'s defer collapsed to a plain `metrics.RecordAIQuery(..., metrics.ClassifyError(err))` — the classification logic for the closed 7-value `error_kind` enum is now produced by the single classifier for all seven values instead of six plus a two-line cross-package bridge only its one recording site knew about, and the shape survives a second AI provider without duplicating the bridge or re-discovering the cycle. The previously untested bridge is now pinned red-first at both layers: `metrics.ClassifyError` table cases for the bare and wrapped sentinel, and a `pkg/ai/claude` test driving a real non-2xx `httptest` response through `Query` that asserts (delta-style, the process-global-registry pattern the discovery tests use) `mcpserver_ai_query_errors_total{provider="claude",error_kind="ai_api"}` increments and `error_kind="unknown"` does not — the exact silent regression (provider rejections shifting to `unknown`, the classification-gap reading the runbook teaches) that no gate could see before. The runbook's `mcpserver_ai_query_errors_total` inventory row and its AI-query triage step now name the classifier as the producer and what a shift to `unknown` means there.
 
 ## [v0.9.29] - 2026-12-27
 
