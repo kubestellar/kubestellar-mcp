@@ -1,6 +1,7 @@
 ## [Unreleased]
 
 ### Changed
+- Locked in the Go coverage ratchet floor CI has measured high on every Build and Test run since PR #1787 landed (issue #1797): `pkg/ai/claude` 98.7 → 100.0 (runs 51262121934 and 51255225949 on main, head `5e328a1`, identical values; the gate's own `::notice::` named the lock-in). The rise came from #1787's ClassifyError sentinel refactor plus the `marshalRequest` package-var seam covering `sendRequest`'s `json.Marshal` error return. Total stays 98.9 (measured total is 98.9) and every other package floor is current. Same lock-in shape as PR #1730 for #1728.
 
 ### Added
 
