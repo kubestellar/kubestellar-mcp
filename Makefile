@@ -97,6 +97,11 @@ dashboard-lint:
 		if [ "$$(jq 'has("panels")' "$$f")" != "true" ]; then \
 			echo "  missing \"panels\": $$f"; fail=1; \
 		fi; \
+		if [ -n "$$(jq -r '.panels[] | select(has("datasource") | not) | .title' "$$f")" ]; then \
+			echo "  panel(s) missing \"datasource\" (they ignore the dashboard's datasource variable and fall back to the workspace default): $$f"; \
+			jq -r '.panels[] | select(has("datasource") | not) | "    " + .title' "$$f"; \
+			fail=1; \
+		fi; \
 	done; \
 	exit $$fail
 
