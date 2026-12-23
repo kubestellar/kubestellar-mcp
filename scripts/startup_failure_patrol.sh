@@ -102,10 +102,15 @@
 #     (createdAt) against that workflow file's last change on main
 #     (the path-scoped commits API) and prints one
 #     `verdict=<gap|stop>` line: gap when the newest run predates
-#     the file's last change (the migration window, informational
-#     until the next slot carries a run), stop otherwise (the
-#     schedule had a window after the change and did not fire, or
-#     the workflow has no scheduled run at all). Exit 0 on a
+#     the file's last change by LESS than LIVENESS_GAP_MAX_HOURS
+#     (default 48; the migration window is one day wide, and issue
+#     #1791 bounded it so a workflow whose schedule died at its
+#     last file edit cannot read gap forever - the ordering alone
+#     disarms the only never-runs detector it has), informational
+#     until the next slot carries a run; stop otherwise (the newest
+#     run predates the change by the bound or more, the schedule
+#     had a window after the change and did not fire, or the
+#     workflow has no scheduled run at all). Exit 0 on a
 #     successful query with either verdict - the alarm branch
 #     belongs to the caller - and exit 1 on a failed or unparsable
 #     query or a missing last-change read, so a dead query can never
@@ -423,6 +428,20 @@
 #                       bare `.yml` file name (a path or a non-.yml
 #                       name is refused loudly, so a typo'd override
 #                       cannot silently count some other workflow).
+#   LIVENESS_GAP_MAX_HOURS - liveness-migration-gap only: how far
+#                       the newest scheduled run may predate the
+#                       workflow file's last change and still read
+#                       as the migration gap (default 48; the
+#                       migration window is one day wide by
+#                       construction, so 48h covers the whole class
+#                       with the next slot's jitter). A predating
+#                       run older than the bound reads stop - the
+#                       never-runs class, issue #1791's bound: the
+#                       ordering alone would read gap forever on a
+#                       workflow whose schedule died at its last
+#                       file edit. A non-numeric value fails loudly
+#                       exactly like LIVENESS_WINDOW_HOURS, for the
+#                       same false-all-clear reason.
 #   STUCK_THRESHOLD_HOURS - stuck-queued-count and stuck-queued-cancel:
 #                       how old a run still in `queued` must be before
 #                       it counts as stuck (default 6; this
@@ -1690,12 +1709,29 @@ EOF2
     # shapes). The verdict is the ordering between the workflow's
     # NEWEST scheduled run (createdAt, from the runs endpoint, event
     # filter schedule) and the workflow FILE's last change on main
-    # (committer date, from the path-scoped commits API):
-    #   - newest run PREDATES the file's last change -> gap: the
+    # (committer date, from the path-scoped commits API), BOUNDED in
+    # time (issue #1791's class: the gap is one day wide by
+    # construction - a cron move lands after the day's old slot and
+    # before the new one - so an ordering alone would read
+    # verdict=gap forever on a workflow whose schedule died at its
+    # last file edit, disarming the only never-runs detector it
+    # has; any later unrelated edit to the file resets the false
+    # gap for another unbounded window):
+    #   - newest run PREDATES the file's last change by LESS than
+    #     the gap bound (LIVENESS_GAP_MAX_HOURS, default 48 - the
+    #     migration window is at most one day, so 48h covers the
+    #     whole class with the next slot's jitter) -> gap: the
     #     zero count is the migration window, informational until
     #     the next scheduled slot carries a run (exit 0,
     #     verdict=gap). The same shape the staleness leg uses for a
     #     notify job that predates its landing.
+    #   - newest run predates the change by the bound OR MORE ->
+    #     stop: the schedule has had far more than the migration
+    #     window to fire after the last file change and did not,
+    #     which is the never-runs class (a dropped or renamed
+    #     schedule: block in that same edit, a manual disable, the
+    #     60-day inactivity auto-disable), not a migration gap -
+    #     the alarm branch belongs to the caller.
     #   - newest run POSTDATES the change (or equals it) -> stop:
     #     the schedule had a full window to fire after the last file
     #     change and did not (exit 0, verdict=stop). The alarm
@@ -1801,7 +1837,40 @@ EOF2
         esac
       fi
     done
-    if [ -n "$gap_newest_run" ] && [ "$gap_newest_run" \< "$gap_last_change" ]; then
+    # The gap bound (issue #1791): the migration window is one day
+    # wide by construction, so a newest run predating the file's
+    # last change by the bound or more is not the migration window
+    # - the schedule has had far longer than one slot to fire after
+    # the change and did not, which is the never-runs class the
+    # liveness legs exist to catch. Without the bound the ordering
+    # alone reads verdict=gap forever on exactly that class (no new
+    # run can ever postdate the change, so nothing re-arms the
+    # alarm), and any later unrelated edit to the workflow file
+    # resets the false gap for another unbounded window. A
+    # non-numeric override fails loudly exactly like
+    # LIVENESS_WINDOW_HOURS, for the same false-all-clear reason: a
+    # broken bound computation must not read as a bounded gap.
+    gap_max_hours="${LIVENESS_GAP_MAX_HOURS:-48}"
+    case "$gap_max_hours" in
+      ''|*[!0-9]*)
+        echo "startup_failure_patrol.sh: liveness-migration-gap: LIVENESS_GAP_MAX_HOURS must be a positive integer (got '${gap_max_hours}')" >&2
+        exit 1
+        ;;
+    esac
+    # The bound's cutoff on the run side: a newest run older than
+    # (last change minus the bound) is beyond the migration window
+    # even though it predates the change. date -u -d reads the
+    # GitHub-API ISO-8601 timestamps the validation above pinned,
+    # and a malformed date expression (not a corrupt read - the
+    # timestamps are already validated) fails loudly rather than
+    # reading as either verdict.
+    gap_bound_cutoff="$(date -u -d "${gap_last_change} ${gap_max_hours} hours ago" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)" || {
+      echo "startup_failure_patrol.sh: liveness-migration-gap: could not compute the gap bound (last change '${gap_last_change}', LIVENESS_GAP_MAX_HOURS '${gap_max_hours}')" >&2
+      exit 1
+    }
+    if [ -n "$gap_newest_run" ] \
+       && [ "$gap_newest_run" \< "$gap_last_change" ] \
+       && [ "$gap_newest_run" \> "$gap_bound_cutoff" ]; then
       printf 'verdict=gap\n'
     else
       printf 'verdict=stop\n'

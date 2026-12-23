@@ -3835,12 +3835,16 @@ assert_exit_code "unknown-mode canary-summary exit" 1 "$code"
 assert_contains "unknown-mode message lists canary-summary" "$output" \
   'canary-summary'
 
-echo ""
-if [ "$TESTS_FAILED" -ne 0 ]; then
-  echo "✗ $TESTS_FAILED of $TESTS_RUN patrol checks failed"
-  exit 1
-fi
-echo "✓ $TESTS_RUN patrol checks passed"
+# The tally once lived HERE (an early-exit block between family 66
+# and the ensure-label/gap families below). That placement was a
+# structural hole: every family added below it (67-72 ensure-label,
+# 47+ the gap family, and the #1791 bound family) printed its
+# failures but never gated the suite's exit code - a mutated
+# expectation in any of them read as a passing suite (verified by
+# mutation: a forced gap-family failure exits 0 on the pre-move
+# tree). The tally now runs at the file's end, where it was always
+# meant to be, so EVERY family gates the exit. The echo "" and the
+# pass line moved with it.
 
 # --- 67-72. ensure-label (#1581, the incident-template labeling
 # half): the create is idempotent, the verify re-reads the live list,
@@ -4260,3 +4264,84 @@ assert_exit_code "gap default-workflow exit" 0 "$code"
 assert_contains "gap default argv targets the patrol's own file" \
   "$(cat "$stub_gap_default/gh.argv")" \
   "--workflow startup-failure-patrol.yml"
+
+# --- The gap bound (issue #1791): the verdict is BOUNDED in time,
+# not ordering alone. The migration window is one day wide by
+# construction, so a newest scheduled run predating the file's last
+# change by the bound (LIVENESS_GAP_MAX_HOURS, default 48) or more
+# reads stop - the never-runs class - because the schedule has had
+# far longer than one slot to fire after the change and did not.
+# Without the bound, the ordering alone reads verdict=gap FOREVER on
+# exactly that class (no new run can ever postdate the change, so
+# nothing re-arms the alarm), and any later unrelated edit to the
+# workflow file resets the false gap for another unbounded window -
+# disarming the only never-runs detector the workflow has.
+
+# A predating run BEYOND the bound (20 days before the change)
+# reads stop, not gap: the defect shape #1791 filed. On pristine
+# (pre-bound) main this same stub read verdict=gap.
+stub_gap_beyond="$work_dir/stub_gap_beyond"
+make_gap_stub "$stub_gap_beyond" "2026-12-01T06:45:38Z" "2026-12-21T04:14:17Z" 0
+output=$(GH="$stub_gap_beyond/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  LIVENESS_WORKFLOW=changelog-unreleased-fold.yml \
+  "$SCRIPT" liveness-migration-gap 2>&1)
+code=$?
+assert_exit_code "beyond-bound verdict exit" 0 "$code"
+assert_contains "beyond-bound predating run reads stop" "$output" "verdict=stop"
+assert_not_contains "beyond-bound predating run is not gap" "$output" "verdict=gap"
+
+# The sub-bound distance keeps the gap: the Dec 21 2026 live
+# instance's exact shape (newest run 2026-12-20T06:45:38Z, change
+# 2026-12-21T04:14:17Z - a 21.5h distance under the 48h default),
+# so the bound changes no recorded instance's verdict.
+stub_gap_within="$work_dir/stub_gap_within"
+make_gap_stub "$stub_gap_within" "2026-12-20T06:45:38Z" "2026-12-21T04:14:17Z" 0
+output=$(GH="$stub_gap_within/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  LIVENESS_WORKFLOW=changelog-unreleased-fold.yml \
+  "$SCRIPT" liveness-migration-gap 2>&1)
+code=$?
+assert_exit_code "within-bound verdict exit" 0 "$code"
+assert_contains "within-bound predating run keeps gap" "$output" "verdict=gap"
+
+# The bound is overridable: a 1h bound turns the 21.5h instance
+# into stop (the schedule had a window after the change and did not
+# fire, past a bound tighter than the migration window), and a
+# 2000h bound keeps the 20-day shape gap (a deliberately loose
+# bound restores the old reading for a caller that wants it).
+output=$(GH="$stub_gap_within/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  LIVENESS_WORKFLOW=changelog-unreleased-fold.yml \
+  LIVENESS_GAP_MAX_HOURS=1 \
+  "$SCRIPT" liveness-migration-gap 2>&1)
+code=$?
+assert_exit_code "tight-bound override exit" 0 "$code"
+assert_contains "tight-bound override reads stop" "$output" "verdict=stop"
+output=$(GH="$stub_gap_beyond/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  LIVENESS_WORKFLOW=changelog-unreleased-fold.yml \
+  LIVENESS_GAP_MAX_HOURS=2000 \
+  "$SCRIPT" liveness-migration-gap 2>&1)
+code=$?
+assert_exit_code "loose-bound override exit" 0 "$code"
+assert_contains "loose-bound override reads gap" "$output" "verdict=gap"
+
+# A non-numeric bound fails loudly (the same refusal shape
+# LIVENESS_WINDOW_HOURS and STUCK_THRESHOLD_HOURS carry): a broken
+# bound computation must not read as a bounded gap.
+output=$(GH="$stub_gap_within/gh" REPOSITORY="kubestellar/kubestellar-mcp" \
+  LIVENESS_WORKFLOW=changelog-unreleased-fold.yml \
+  LIVENESS_GAP_MAX_HOURS=abc \
+  "$SCRIPT" liveness-migration-gap 2>&1)
+code=$?
+assert_exit_code "non-numeric bound exit" 1 "$code"
+assert_contains "non-numeric bound diagnostic" "$output" \
+  "LIVENESS_GAP_MAX_HOURS must be a positive integer"
+assert_not_contains "non-numeric bound prints no verdict" "$output" "verdict="
+
+# --- The suite tally (moved here from its old mid-file position,
+# where families added below it never gated the exit code): every
+# family above now counts. ---
+echo ""
+if [ "$TESTS_FAILED" -ne 0 ]; then
+  echo "✗ $TESTS_FAILED of $TESTS_RUN patrol checks failed"
+  exit 1
+fi
+echo "✓ $TESTS_RUN patrol checks passed"

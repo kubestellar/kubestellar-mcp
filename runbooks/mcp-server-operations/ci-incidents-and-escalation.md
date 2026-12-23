@@ -141,19 +141,31 @@ neither failure mode can read as a clean window, and the treadmill
 the fold exists to drain re-opens for at most the 24h between the
 fold's death and the next canary run. The zero-count alarm carries
 a cron-migration gap guard (issue #1769, landed after the canary's
-first false alarm of the class): a cron move that lands after the
-day's old slot has passed and before the new slot arrives (the Dec
-21 2026 firing - `408f8ec` moved the fold from 06:43 to 04:12 UTC
-and landed at 04:14Z, two minutes after the new slot and ~90
-minutes before the old one) leaves the 24h window with zero runs
-while the workflow is healthy, so the step compares the newest
-scheduled run's `createdAt` against the fold workflow file's last
-change on main and treats a newest run that predates the change as
-informational - the same shape the staleness leg uses for a notify
-job that predates its landing - until the next scheduled slot
-carries a run; only a newest run that postdates the workflow
-file's last change (so the schedule had a full window to fire and
-did not) alarms. The canary's `CANARY_SUMMARY`
+first false alarm of the class, bounded in time by issue #1791): a
+cron move that lands after the day's old slot has passed and
+before the new slot arrives (the Dec 21 2026 firing - `408f8ec`
+moved the fold from 06:43 to 04:12 UTC and landed at 04:14Z, two
+minutes after the new slot and ~90 minutes before the old one)
+leaves the 24h window with zero runs while the workflow is
+healthy, so the step compares the newest scheduled run's
+`createdAt` against the fold workflow file's last change on main
+and treats a newest run that predates the change by LESS than the
+gap bound (`LIVENESS_GAP_MAX_HOURS`, default 48h - the migration
+window is one day wide by construction, so 48h covers the whole
+class with the next slot's jitter) as informational - the same
+shape the staleness leg uses for a notify job that predates its
+landing - until the next scheduled slot carries a run; a newest
+run that predates the change by the bound or more, that postdates
+it, or the absence of any scheduled run (so the schedule had a
+window to fire after the change and did not) alarms. The bound is
+the #1791 fix: without it the ordering alone read `verdict=gap`
+FOREVER on a workflow whose schedule died at its last file edit
+(a dropped `schedule:` block in that same edit, a manual disable,
+the 60-day inactivity auto-disable) - no new run can ever postdate
+the change, so nothing re-armed the alarm, and any later
+unrelated edit to the workflow file reset the false gap for
+another unbounded window - disarming the only never-runs detector
+the workflow had. The canary's `CANARY_SUMMARY`
 record carries the window as its `fold_liveness` leg (the #1572
 record shape). The by-hand backstop between canary runs is
 `LIVENESS_WORKFLOW=changelog-unreleased-fold.yml
@@ -163,8 +175,9 @@ guard itself has a shared, regression-tested form since issue
 inline copy: `scripts/startup_failure_patrol.sh
 liveness-migration-gap` performs the same two queries (the
 workflow's newest scheduled run, the workflow file's last change
-on main) and prints one `verdict=<gap|stop>` line, exit 1 on a
-dead query. Since issue #1776's workflow half landed, **every
+on main) and prints one `verdict=<gap|stop>` line - `gap` only
+within the bound - exit 1 on a dead query. Since issue #1776's
+workflow half landed, **every
 zero-count liveness step calls the mode**: the patrol's own, the
 dependency-audit's, the incident-label-ensure's and the fold's
 (the fold's step read the verdict from its own inline copy before
@@ -172,8 +185,9 @@ dependency-audit's, the incident-label-ensure's and the fold's
 `liveness-migration-gap-wiring-drift.test.sh` suite pins all four
 steps' guard state). A cron move on any of the four workflows now
 reads as the migration gap - informational until the next
-scheduled slot carries a run - instead of false-alarming the
-canary exactly once, the #1769 shape.
+scheduled slot carries a run, and past the 48h bound the
+never-runs alarm resumes - instead of false-alarming the canary
+exactly once, the #1769 shape.
 Every scheduled workflow therefore carries a never-runs watch as of
 kubestellar-mcp#1636's gate, in one of two forms (or one documented
 exemption): the seven auto-alerted workflows
