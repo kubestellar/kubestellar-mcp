@@ -77,8 +77,27 @@ fail() {
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 RUNBOOK="$ROOT/runbooks/mcp-server-operations/ci-incidents-and-escalation.md"
 CANARY="$ROOT/.github/workflows/alert-canary.yml"
+# Since the #1796 patrol split the mode bodies and shared constants
+# live in the family modules the entry sources. PATROL_SCRIPT stays
+# the entry path (existence checks and suite-invocation reads keep
+# their original shape); PATROL_TEXT is the concatenated source of
+# the entry plus every module it sources, so the content pins below
+# keep reading the same text the pre-split monolith held.
 PATROL_SCRIPT="$ROOT/scripts/startup_failure_patrol.sh"
-PATROL_SUITE="$ROOT/scripts/__tests__/startup-failure-patrol.test.sh"
+PATROL_TEXT="$(cat "$PATROL_SCRIPT" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/patrol-common.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/modes.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/burst.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/canary.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/liveness.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/stuck.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/dedup.sh" \
+)"
+# Since the #1796 patrol split the suite is nine family parts
+# (startup-failure-patrol.<part>.test.sh) sharing one helpers
+# scaffold; the existence pin accepts any part (the parts carry the
+# same regression coverage the single file did).
+PATROL_SUITE="$ROOT/scripts/__tests__/startup-failure-patrol.burst.test.sh"
 
 if [ ! -f "$RUNBOOK" ]; then
   echo "stuck-queued-wiring-doc-drift.test.sh: runbook not found at $RUNBOOK" >&2
@@ -169,7 +188,7 @@ fi
 # item 12's command fail with the script's unknown-mode message, and
 # nothing else in this suite would catch that (case 1 reads only the
 # wiring state, not the mode's existence).
-if grep -q 'stuck-queued-count)' "$PATROL_SCRIPT"; then
+if grep -q 'stuck-queued-count)' <<< "$PATROL_TEXT"; then
   pass "the stuck-queued-count mode exists in the patrol script"
 else
   fail "the stuck-queued-count mode vanished from scripts/startup_failure_patrol.sh" \
@@ -247,7 +266,7 @@ fi
 # The mode's own output vocabulary: the refused_count leg the runbook
 # now documents must exist in the script that prints it (the
 # both-direction rule case 3 carries for the mode's existence).
-if grep -qF 'refused_count=' "$PATROL_SCRIPT"; then
+if grep -qF 'refused_count=' <<< "$PATROL_TEXT"; then
   pass "the stuck-queued-cancel mode prints the refused_count leg"
 else
   fail "the refused_count leg vanished from scripts/startup_failure_patrol.sh" \
@@ -296,7 +315,7 @@ fi
 # canary can reach. The mode is the fix's script half; a mode that
 # vanished or a runbook that stopped documenting it is a
 # script/runbook split in the same change.
-if grep -q 'stuck-queued-residue-count)' "$PATROL_SCRIPT"; then
+if grep -q 'stuck-queued-residue-count)' <<< "$PATROL_TEXT"; then
   pass "the stuck-queued-residue-count mode exists in the patrol script"
 else
   fail "the stuck-queued-residue-count mode vanished from scripts/startup_failure_patrol.sh" \
@@ -351,7 +370,7 @@ fi
 # a refusal, the console #25788 optional step 4). Both modes must
 # route through the helper; a mode restating the rails inline can
 # drift from the other.
-classify_uses="$(grep -c 'classify_cancel_status' "$PATROL_SCRIPT" || true)"
+classify_uses="$(grep -c 'classify_cancel_status' <<< "$PATROL_TEXT" || true)"
 if [ "$classify_uses" -ge 3 ]; then
   pass "the sweep and the residue re-measure classify cancel answers through one shared helper"
 else
@@ -359,7 +378,7 @@ else
     "the cancel mode and the residue mode must both classify through classify_cancel_status; a restated copy can drift and let the sweep refuse a run the re-measure reads as actionable (issue #1599)"
 fi
 
-if grep -qE '\*"(409|Conflict|already)"\*|\*"409"\*\|\*"Conflict"' "$PATROL_SCRIPT"; then
+if grep -qE '\*"(409|Conflict|already)"\*|\*"409"\*\|\*"Conflict"' <<< "$PATROL_TEXT"; then
   fail "the unanchored cancel status rails are back in the patrol script" \
     "an unanchored /409|Conflict|already/ case pattern counts a live 500 whose hint mentions Conflict as a refusal; only the anchored HTTP status line classifies (the classify_cancel_status helper, issue #1599)"
 else
@@ -380,15 +399,15 @@ fi
 # the falsified sentence must stay out of the script, and the
 # corrected summary (404 alone is already-done; a 409 is terminal
 # residue on its own refused_count leg) must stay in.
-if grep -qF 'A 409/404 answer is already-done' "$PATROL_SCRIPT"; then
+if grep -qF 'A 409/404 answer is already-done' <<< "$PATROL_TEXT"; then
   fail "the cancel loop's summary comment still reads a 409 as already-done" \
     "the arms below it classify a 409 through classify_cancel_status as a refusal on the refused_count leg (issue #1599); the summary comment re-teaching 'A 409/404 answer is already-done' invites a future edit to fold refusals back into cancelled_count"
 else
   pass "the cancel loop's summary comment no longer reads a 409 as already-done"
 fi
 
-if grep -qF 'Only a 404 answer is already-done' "$PATROL_SCRIPT" && \
-   grep -qF 'terminal residue, counted on its own' "$PATROL_SCRIPT"; then
+if grep -qF 'Only a 404 answer is already-done' <<< "$PATROL_TEXT" && \
+   grep -qF 'terminal residue, counted on its own' <<< "$PATROL_TEXT"; then
   pass "the cancel loop's summary comment carries the 404-done / 409-refused split"
 else
   fail "the cancel loop's summary comment lost the 404-done / 409-refused split" \

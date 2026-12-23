@@ -77,8 +77,27 @@ fail() {
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 RUNBOOK="$ROOT/runbooks/mcp-server-operations/ci-incidents-and-escalation.md"
 CANARY="$ROOT/.github/workflows/alert-canary.yml"
+# Since the #1796 patrol split the mode bodies and shared constants
+# live in the family modules the entry sources. PATROL_SCRIPT stays
+# the entry path (existence checks and suite-invocation reads keep
+# their original shape); PATROL_TEXT is the concatenated source of
+# the entry plus every module it sources, so the content pins below
+# keep reading the same text the pre-split monolith held.
 PATROL_SCRIPT="$ROOT/scripts/startup_failure_patrol.sh"
-PATROL_SUITE="$ROOT/scripts/__tests__/startup-failure-patrol.test.sh"
+PATROL_TEXT="$(cat "$PATROL_SCRIPT" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/patrol-common.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/modes.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/burst.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/canary.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/liveness.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/stuck.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/dedup.sh" \
+)"
+# Since the #1796 patrol split the suite is nine family parts
+# (startup-failure-patrol.<part>.test.sh) sharing one helpers
+# scaffold; the existence pin accepts any part (the parts carry the
+# same regression coverage the single file did).
+PATROL_SUITE="$ROOT/scripts/__tests__/startup-failure-patrol.burst.test.sh"
 
 if [ ! -f "$RUNBOOK" ]; then
   echo "canary-summary-wiring-doc-drift.test.sh: runbook not found at $RUNBOOK" >&2
@@ -168,7 +187,7 @@ fi
 # item 13 command fail with the script unknown-mode message,
 # and nothing else in this suite would catch that (case 1 reads only
 # the wiring state, not the mode existence).
-if grep -q 'canary-summary)' "$PATROL_SCRIPT"; then
+if grep -q 'canary-summary)' <<< "$PATROL_TEXT"; then
   pass "the canary-summary mode exists in the patrol script"
 else
   fail "the canary-summary mode vanished from scripts/startup_failure_patrol.sh" \
@@ -219,7 +238,10 @@ fi
 # PR learns the binding set from a paragraph that lost one; an added
 # name without its doc sentence means a responder greps a record whose
 # shape the runbook does not explain.
-CANARY_ARM_START="$(grep -n '^  canary-summary)' "$PATROL_SCRIPT" | cut -d: -f1 || true)"
+# The #1796 patrol split moved the arm body into the canary module
+# as the patrol_run_canary_summary function; the walk reads the
+# function body instead (opening brace to closing brace at column 0).
+CANARY_ARM_START="$(grep -n '^patrol_run_canary_summary() {' <<< "$PATROL_TEXT" | cut -d: -f1 || true)"
 if [ -z "$CANARY_ARM_START" ]; then
   # The mode arm itself was not found: a renamed or removed mode is
   # case 3's territory, but reaching here with an empty start would
@@ -229,12 +251,12 @@ if [ -z "$CANARY_ARM_START" ]; then
   CANARY_ARM_START=0
   CANARY_ARM_END=0
 else
-  CANARY_ARM_END="$(awk -v s="$CANARY_ARM_START" 'NR > s && /^  [a-z][a-z-]*\)/{print NR; exit}' "$PATROL_SCRIPT")"
+  CANARY_ARM_END="$(printf '%s\n' "$PATROL_TEXT" | awk -v s="$CANARY_ARM_START" 'NR > s && /^}/{print NR; exit}')"
 fi
-if [ -z "$CANARY_ARM_END" ]; then CANARY_ARM_END="$(wc -l < "$PATROL_SCRIPT")"; fi
+if [ -z "$CANARY_ARM_END" ]; then CANARY_ARM_END="$(printf '%s\n' "$PATROL_TEXT" | wc -l)"; fi
 CANARY_ARM=""
 if [ "$CANARY_ARM_START" -gt 0 ] && [ "$CANARY_ARM_END" -ge "$CANARY_ARM_START" ]; then
-  CANARY_ARM="$(sed -n "${CANARY_ARM_START},${CANARY_ARM_END}p" "$PATROL_SCRIPT")"
+  CANARY_ARM="$(printf '%s\n' "$PATROL_TEXT" | sed -n "${CANARY_ARM_START},${CANARY_ARM_END}p")"
 fi
 MODE_LEGS="$(printf '%s' "$CANARY_ARM" | sed -n 's/.*\${\([A-Z_]*\):-unknown}.*/\1/p' | sort -u)"
 MODE_LEG_COUNT="$(printf '%s' "$MODE_LEGS" | grep -c . || true)"

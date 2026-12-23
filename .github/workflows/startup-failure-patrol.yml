@@ -14,7 +14,7 @@
 #
 # The query, lookback filter and body rendering live in the
 # regression-tested scripts/startup_failure_patrol.sh (see
-# scripts/__tests__/startup-failure-patrol.test.sh, run by
+# scripts/__tests__/startup-failure-patrol.*.test.sh, run by
 # scripts/run_shell_tests.sh in build-test.yml); only the orchestration -
 # list, dedup against one open issue, comment or file - is inline here.
 # Dedup is by issue-search on the stable title below (the same
