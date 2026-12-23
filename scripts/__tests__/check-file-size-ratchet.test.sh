@@ -157,6 +157,51 @@ else
   fail "strict mode passes when every hot file is listed" "rc=$RC out=$OUT"
 fi
 
+# --- documented two-argument form <manifest> --strict (issue #1808) ----------
+# The usage line documents `check-file-size-ratchet.sh <manifest>
+# [repo-root] [--strict]`, so the flag with the optional root omitted
+# must behave exactly like the three-argument form. The original
+# positional parser bound REPO_ROOT to the literal `--strict` in that
+# form (every row failed as a missing file) and left STRICT false
+# (the un-watch-by-row-deletion arm silently skipped) - both pinned
+# here, red-first: on the pre-#1808 parser the clean-fixture case
+# below fails all three rows and the evasion case exits 0.
+#
+# The no-root form's default root is the CHECKER'S OWN repo (the
+# script's dirname/..), so each case copies the SUT into the fixture
+# tree (fixture scripts/check-file-size-ratchet.sh) and invokes it
+# from the fixture with a bare relative manifest - exactly the shape
+# the usage line documents, with the fixture standing in for the
+# repository the checker ships in.
+build_fixture "$WORK"
+mkdir -p "$WORK/scripts"
+cp "$SUT" "$WORK/scripts/check-file-size-ratchet.sh"
+cat > "$WORK/manifest.txt" <<'M'
+scripts/hot_patrol.sh 900
+scripts/__tests__/mild.test.sh 500
+runbooks/ops/guide.md 400
+M
+OUT="$(cd "$WORK" && bash scripts/check-file-size-ratchet.sh manifest.txt --strict 2>&1)" && RC=0 || RC=$?
+if [ "$RC" -eq 0 ] && ! grep -q "missing file" <<< "$OUT"; then
+  pass "documented form (manifest --strict, no root) resolves the root and stays green on a clean fixture"
+else
+  fail "documented form (manifest --strict, no root) resolves the root and stays green on a clean fixture" "rc=$RC out=$OUT"
+fi
+
+# The strict arm must actually RUN in that form: a hot file with its
+# row deleted (the un-watch evasion) fails even without an explicit
+# root. The fixture's manifest omits hot_patrol.sh on purpose here.
+build_fixture "$WORK"
+mkdir -p "$WORK/scripts"
+cp "$SUT" "$WORK/scripts/check-file-size-ratchet.sh"
+printf 'scripts/__tests__/mild.test.sh 500\n' > "$WORK/manifest.txt"
+OUT="$(cd "$WORK" && bash scripts/check-file-size-ratchet.sh manifest.txt --strict 2>&1)" && RC=0 || RC=$?
+if [ "$RC" -eq 1 ] && grep -q "hot_patrol.sh exceeds the 800-line default ceiling but has no manifest row" <<< "$OUT"; then
+  pass "documented form (manifest --strict, no root) still runs the strict un-watch arm"
+else
+  fail "documented form (manifest --strict, no root) still runs the strict un-watch arm" "rc=$RC out=$OUT"
+fi
+
 # --- usage errors: exit 2 ----------------------------------------------------
 run_sut "$WORK" "$WORK/no-such-manifest.txt"
 if [ "$RC" -eq 2 ]; then
