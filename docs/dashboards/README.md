@@ -61,9 +61,14 @@ endpoint.
 ## Validating changes
 
 `make dashboard-lint` checks that every `*.json` file here is syntactically
-valid JSON and contains the minimum fields (`title`, `panels`) a Grafana
-dashboard needs. It does not require a running Grafana or Prometheus
-instance.
+valid JSON, contains the minimum fields (`title`, `panels`) a Grafana
+dashboard needs, and carries a `datasource` binding on every panel
+(kubestellar-mcp#1794: a panel without one ignores the `datasource`
+template variable above and falls back to the workspace default). It does
+not require a running Grafana or Prometheus instance. The shell suite's
+`scripts/__tests__/dashboard-datasource-drift.test.sh` additionally pins
+every bound panel's datasource uid to the `${datasource}` variable and
+requires the variable itself to exist.
 
 `make dashboard-lint` is wired into CI via
 [`.github/workflows/dashboard-alert-lint.yml`](../../.github/workflows/dashboard-alert-lint.yml),
