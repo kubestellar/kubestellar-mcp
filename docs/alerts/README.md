@@ -205,7 +205,12 @@ rule file's severity labels drift apart.
   `unknown_tool` kind additionally catches a decoded `tools/call` naming
   no registered tool (client/registry version skew, or an LLM-driven
   client hallucinating a tool name), which is similarly invisible to the
-  tool-call counters.
+  tool-call counters. Well-formed JSON-RPC notifications (id-less
+  methods under the `notifications/` namespace, e.g.
+  `notifications/cancelled` on a user interrupt) never reach this
+  counter - the method table ignores notifications it does not implement
+  (kubestellar-mcp#1804) - so a firing here names a request-shaped
+  defect, not spec-conformant cancellation traffic.
 - `MCPServerResponseWriteFailures` - at least one JSON-RPC response
   failed to write to the stdio transport in the last 15m
   (`mcpserver_response_write_failures_total`, counted by

@@ -441,7 +441,14 @@ spec:
               client, a protocol-version mismatch, an MCP client
               calling a renamed/removed method, or a tools/call naming
               a tool this server does not register; it can also be a
-              probing attempt. See
+              probing attempt. Well-formed JSON-RPC notifications
+              (id-less methods under the notifications/ namespace,
+              e.g. notifications/cancelled on a user interrupt) never
+              reach this counter: the method table ignores
+              notifications it does not implement
+              (kubestellar-mcp#1804), so this firing always names a
+              request-shaped defect, not spec-conformant cancellation
+              traffic. See
               runbooks/mcp-server-operations/networking-and-protocol.md#diagnosing-protocol-errors-parse-unknown-method-invalid-params
               to identify which kind is firing and which client is
               sending it.
