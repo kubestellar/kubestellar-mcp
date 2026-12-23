@@ -70,12 +70,10 @@ SCRIPT="$ROOT/scripts/startup_failure_patrol.sh"
 # corpus the pre-split single file held.
 SUITE="$(cat "$ROOT"/scripts/__tests__/startup-failure-patrol.*.test.sh)"
 
-for f in "$SCRIPT"; do
-  if [ ! -f "$f" ]; then
-    echo "startup-failure-patrol-mode-registry-drift.test.sh: required file not found: $f" >&2
-    exit 2
-  fi
-done
+if [ ! -f "$SCRIPT" ]; then
+  echo "startup-failure-patrol-mode-registry-drift.test.sh: required file not found: $SCRIPT" >&2
+  exit 2
+fi
 if [ -z "$SUITE" ]; then
   echo "startup-failure-patrol-mode-registry-drift.test.sh: no startup-failure-patrol.*.test.sh parts found under scripts/__tests__/" >&2
   exit 2

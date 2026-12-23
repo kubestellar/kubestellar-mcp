@@ -12,6 +12,8 @@
 # shell (one process, one stdout/stderr, one exit status), so every
 # workflow capture of list-runs output and every suite assertion over
 # these modes is unchanged by the split.
+# shellcheck disable=SC2154  # lookback_hours and now are assigned by the sourcing entry (one shell instance - the #1796 split's sourcing contract)
+
 
 patrol_run_list_runs() {
     require REPOSITORY

@@ -21,6 +21,8 @@
 # every workflow capture (`RUNS=$(scripts/startup_failure_patrol.sh
 # list-runs)`) and every suite assertion over output and exit codes
 # is unchanged by the split.
+# shellcheck disable=SC2034  # the constants here are read by the other sourced modules (one shell instance - the #1796 split's sourcing contract)
+
 
 # require <var_name>
 # The required-env refusal every mode shares: missing means exit 1

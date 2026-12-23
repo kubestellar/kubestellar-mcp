@@ -8,6 +8,8 @@
 # startup-failure-patrol-helpers.sh; this part carries only its
 # own family's sections. Sourced verbatim from the pre-split
 # single-file suite - no test was added, dropped or reworded.
+# shellcheck disable=SC2154  # work_dir (and other scaffold vars) are assigned by the sourced helpers module
+
 
 set -uo pipefail
 

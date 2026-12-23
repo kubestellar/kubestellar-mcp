@@ -686,6 +686,10 @@
 # off-box data flow is added.
 
 # shellcheck disable=SC2016  # literal backtick/markdown strings in single quotes, not variable expansion
+# SC2034: now/lookback_hours are assigned here and read by the
+# sourced mode modules (one shell instance - the #1796 split's
+# sourcing contract); shellcheck sees each file standalone.
+# shellcheck disable=SC2034
 set -uo pipefail
 
 mode="${1:-}"
