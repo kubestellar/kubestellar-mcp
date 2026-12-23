@@ -144,7 +144,7 @@ func TestWatchUpgradeCommandEndToEnd(t *testing.T) {
 // documented out of scope in README.md for the same reason: no local,
 // deterministic substitute for an external dependency. What this test does
 // exercise end-to-end is the real cobra wiring a user actually hits running
-// `kubestellar-ops ai query "..."` without ANTHROPIC_API_KEY configured -
+// `kubestellar-ops query "..."` without ANTHROPIC_API_KEY configured -
 // Args validation, RunE dispatch, and the real claude.NewClient error path -
 // none of which the fully-stubbed unit tests touch.
 func TestQueryCommandMissingAPIKeyEndToEnd(t *testing.T) {
