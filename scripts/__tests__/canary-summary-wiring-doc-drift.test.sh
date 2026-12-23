@@ -251,7 +251,13 @@ if [ -z "$CANARY_ARM_START" ]; then
   CANARY_ARM_START=0
   CANARY_ARM_END=0
 else
-  CANARY_ARM_END="$(printf '%s\n' "$PATROL_TEXT" | awk -v s="$CANARY_ARM_START" 'NR > s && /^}/{print NR; exit}')"
+  # Here-string, not printf|pipe: PATROL_TEXT is the entry-plus-modules
+  # concatenation the #1796 split built, and an early-exit awk reader on
+  # the write end of a pipe SIGPIPEs the printf builtin once more than a
+  # pipe buffer of text remains unread (set -euo pipefail turns that
+  # into the suite's own death); awk reading the here-string directly
+  # never has a writer to lose.
+  CANARY_ARM_END="$(awk -v s="$CANARY_ARM_START" 'NR > s && /^}/{print NR; exit}' <<< "$PATROL_TEXT")"
 fi
 if [ -z "$CANARY_ARM_END" ]; then CANARY_ARM_END="$(printf '%s\n' "$PATROL_TEXT" | wc -l)"; fi
 CANARY_ARM=""

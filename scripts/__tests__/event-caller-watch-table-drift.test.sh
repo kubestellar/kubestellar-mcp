@@ -140,7 +140,13 @@ echo ""
 # separated `file|name` lines. Reading the constant - not a
 # hand-copied list here - is the both-directions pin's other half:
 # a table edit cannot leave this suite asserting the old set.
-WATCH_TABLE="$(printf '%s' "$PATROL_TEXT" | awk '/^EVENT_CALLER_WATCH_TABLE=/{inblock=1; sub(/^EVENT_CALLER_WATCH_TABLE="/, ""); if ($0 ~ /"$/) {sub(/"$/, ""); print; exit} print; next} inblock && /"$/{sub(/"$/, ""); print; exit} inblock{print}')"
+# Here-string, not printf|pipe: PATROL_TEXT is the entry-plus-modules
+# concatenation the #1796 split built, and an early-exit awk reader on
+# the write end of a pipe SIGPIPEs the printf builtin once more than a
+# pipe buffer of text remains unread (set -euo pipefail turns that
+# into the suite's own death); awk reading the here-string directly
+# never has a writer to lose.
+WATCH_TABLE="$(awk '/^EVENT_CALLER_WATCH_TABLE=/{inblock=1; sub(/^EVENT_CALLER_WATCH_TABLE="/, ""); if ($0 ~ /"$/) {sub(/"$/, ""); print; exit} print; next} inblock && /"$/{sub(/"$/, ""); print; exit} inblock{print}' <<< "$PATROL_TEXT")"
 if [ -z "$WATCH_TABLE" ]; then
   echo "event-caller-watch-table-drift.test.sh: the EVENT_CALLER_WATCH_TABLE constant was not found in $PATROL_SCRIPT" >&2
   exit 2
