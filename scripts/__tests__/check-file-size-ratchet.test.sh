@@ -65,7 +65,7 @@ scripts/hot_patrol.sh 900
 scripts/__tests__/mild.test.sh 500
 M
 run_sut "$WORK" "$WORK/manifest.txt"
-if [ "$RC" -eq 0 ] && echo "$OUT" | grep -q "OK (2 row"; then
+if [ "$RC" -eq 0 ] && grep -q "OK (2 row" <<< "$OUT"; then
   pass "listed files within ceiling pass"
 else
   fail "listed files within ceiling pass" "rc=$RC out=$OUT"
@@ -77,7 +77,7 @@ cat > "$WORK/manifest.txt" <<'M'
 scripts/hot_patrol.sh 849
 M
 run_sut "$WORK" "$WORK/manifest.txt"
-if [ "$RC" -eq 1 ] && echo "$OUT" | grep -q "hot_patrol.sh is 850 lines, over its 849-line ceiling"; then
+if [ "$RC" -eq 1 ] && grep -q "hot_patrol.sh is 850 lines, over its 849-line ceiling" <<< "$OUT"; then
   pass "over-ceiling file fails naming file, actual and ceiling"
 else
   fail "over-ceiling file fails naming file, actual and ceiling" "rc=$RC out=$OUT"
@@ -107,7 +107,7 @@ fi
 build_fixture "$WORK"
 printf 'scripts/retired_by_split.sh 900\n' > "$WORK/manifest.txt"
 run_sut "$WORK" "$WORK/manifest.txt"
-if [ "$RC" -eq 1 ] && echo "$OUT" | grep -q "manifest row names a missing file"; then
+if [ "$RC" -eq 1 ] && grep -q "manifest row names a missing file" <<< "$OUT"; then
   pass "row naming a missing file fails (repoint rows in the split PR)"
 else
   fail "row naming a missing file fails (repoint rows in the split PR)" "rc=$RC out=$OUT"
@@ -117,7 +117,7 @@ fi
 build_fixture "$WORK"
 printf 'scripts/hot_patrol.sh nine-hundred\n' > "$WORK/manifest.txt"
 run_sut "$WORK" "$WORK/manifest.txt"
-if [ "$RC" -eq 1 ] && echo "$OUT" | grep -q "ceiling is not a positive integer"; then
+if [ "$RC" -eq 1 ] && grep -q "ceiling is not a positive integer" <<< "$OUT"; then
   pass "non-numeric ceiling fails"
 else
   fail "non-numeric ceiling fails" "rc=$RC out=$OUT"
@@ -127,7 +127,7 @@ fi
 build_fixture "$WORK"
 printf 'scripts/__tests__/mild.test.sh 500\n' > "$WORK/manifest.txt"
 run_sut "$WORK" "$WORK/manifest.txt" --strict
-if [ "$RC" -eq 1 ] && echo "$OUT" | grep -q "hot_patrol.sh exceeds the 800-line default ceiling but has no manifest row"; then
+if [ "$RC" -eq 1 ] && grep -q "hot_patrol.sh exceeds the 800-line default ceiling but has no manifest row" <<< "$OUT"; then
   pass "strict mode fails an unlisted file over the default ceiling"
 else
   fail "strict mode fails an unlisted file over the default ceiling" "rc=$RC out=$OUT"

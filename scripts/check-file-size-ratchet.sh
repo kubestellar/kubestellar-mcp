@@ -107,9 +107,10 @@ done < "$MANIFEST"
 # file (the ratchet-only-tightens rule, the same completeness arm
 # check-go-ratchet-completeness.sh enforces for coverage).
 if [ "$STRICT" = "true" ]; then
+  LISTED_PATHS="$(awk '!/^($|#)/ {print $1}' "$MANIFEST")"
   while IFS= read -r hot; do
     [ -z "$hot" ] && continue
-    if ! grep -vE '^($|#)' "$MANIFEST" | awk '{print $1}' | grep -qx "$hot"; then
+    if ! grep -qx "$hot" <<< "$LISTED_PATHS"; then
       echo "::error file=$hot::file-size-ratchet (strict): $hot exceeds the ${DEFAULT_CEILING}-line default ceiling but has no manifest row (a hot file cannot be un-watched by deleting its row)"
       FAILURES=$((FAILURES + 1))
     fi
