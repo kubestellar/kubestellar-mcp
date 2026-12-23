@@ -1,0 +1,131 @@
+#!/bin/bash
+# scripts/check-file-size-ratchet.sh
+#
+# Per-file line-count ceiling for the repository's hot files: scripts,
+# test suites and runbooks. Hot files accrete one mode/section per
+# landing, become the hottest merge surface in the repo, get split by
+# hand, and immediately start regrowing (the split-regrow-resplit loop
+# the gate proposal on issue #1611's fold comment documented across 11
+# instances in 5 repos; this repository's own
+# runbooks/mcp-server-operations/ci-incidents-and-escalation.md
+# regrew past its own split size within six days). This ratchet makes
+# the 12th instance impossible to merge unnoticed: a PR that pushes a
+# listed file past its recorded ceiling fails here, in the battery that
+# already runs.
+#
+# Contract (the accepted ratchet shape, per the jscpd and
+# coverage-ratchet rulings):
+#   - ceilings may be LOWERED at any time (a split lowers its own
+#     ceiling in the same PR);
+#   - a ceiling may never be RAISED without shrinking the file first;
+#   - raising a ceiling by deleting the manifest row instead is caught
+#     by --strict mode: every file that already exceeds the
+#     would-be-default ceiling (see DEFAULT_CEILING) must stay listed.
+#
+# Usage:
+#   scripts/check-file-size-ratchet.sh <manifest> [repo-root] [--strict]
+#
+# Manifest format (one row per watched file):
+#   <path-relative-to-repo-root> <max-lines>
+# Lines beginning with # and blank lines are ignored.
+#
+# Exit codes: 0 pass, 1 any over-ceiling or manifest defect, 2 usage.
+
+set -euo pipefail
+
+if [ "$#" -lt 1 ] || [ "$#" -gt 3 ]; then
+  echo "Usage: $0 <manifest> [repo-root] [--strict]" >&2
+  exit 2
+fi
+
+MANIFEST="$1"
+REPO_ROOT="${2:-$(cd "$(dirname "$0")/.." && pwd)}"
+STRICT="false"
+if [ "${3:-}" = "--strict" ] || [ "${3:-}" = "strict" ]; then
+  STRICT="true"
+fi
+
+if [ ! -f "$MANIFEST" ]; then
+  echo "file-size-ratchet: manifest not found: $MANIFEST" >&2
+  exit 2
+fi
+
+# The seed ceiling for a file nobody listed yet. High enough that only
+# genuinely hot files trip it (the battery's median suite is ~200
+# lines; the largest non-hot script is 389), low enough that a new
+# 1000-line landing cannot arrive unlisted in strict mode.
+DEFAULT_CEILING=800
+
+FAILURES=0
+ROWS=0
+
+is_number() {
+  case "${1:-}" in
+    ''|*[!0-9]*) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
+manifest_fail() {
+  echo "file-size-ratchet: $1" >&2
+  FAILURES=$((FAILURES + 1))
+}
+
+while IFS= read -r line || [ -n "$line" ]; do
+  # Strip comments and blank lines.
+  case "$line" in
+    ''|'#'*) continue ;;
+  esac
+  path="$(echo "$line" | awk '{print $1}')"
+  ceiling="$(echo "$line" | awk '{print $2}')"
+
+  if [ -z "$path" ] || [ -z "$ceiling" ]; then
+    manifest_fail "malformed row (need '<path> <max-lines>'): $line"
+    continue
+  fi
+  if ! is_number "$ceiling"; then
+    manifest_fail "ceiling is not a positive integer: $line"
+    continue
+  fi
+  ROWS=$((ROWS + 1))
+
+  target="$REPO_ROOT/$path"
+  if [ ! -f "$target" ]; then
+    manifest_fail "manifest row names a missing file (remove or repoint the row after a split): $path"
+    continue
+  fi
+
+  actual=$(wc -l < "$target")
+  if [ "$actual" -gt "$ceiling" ]; then
+    echo "::error file=$path::file-size-ratchet: $path is $actual lines, over its $ceiling-line ceiling (split the file and lower the ceiling in the same PR, or move content out)"
+    FAILURES=$((FAILURES + 1))
+  fi
+done < "$MANIFEST"
+
+# Strict mode: every sizeable file in the watched classes must be
+# listed, so deleting a manifest row cannot silently un-watch a hot
+# file (the ratchet-only-tightens rule, the same completeness arm
+# check-go-ratchet-completeness.sh enforces for coverage).
+if [ "$STRICT" = "true" ]; then
+  while IFS= read -r hot; do
+    [ -z "$hot" ] && continue
+    if ! grep -vE '^($|#)' "$MANIFEST" | awk '{print $1}' | grep -qx "$hot"; then
+      echo "::error file=$hot::file-size-ratchet (strict): $hot exceeds the ${DEFAULT_CEILING}-line default ceiling but has no manifest row (a hot file cannot be un-watched by deleting its row)"
+      FAILURES=$((FAILURES + 1))
+    fi
+  done < <({
+    find "$REPO_ROOT/scripts" -maxdepth 1 -type f \( -name '*.sh' -o -name '*.py' -o -name '*.mjs' \) 2>/dev/null
+    find "$REPO_ROOT/scripts/__tests__" -maxdepth 1 -type f 2>/dev/null
+    find "$REPO_ROOT/runbooks" -type f -name '*.md' 2>/dev/null
+  } | while IFS= read -r f; do
+    lines=$(wc -l < "$f")
+    [ "$lines" -gt "$DEFAULT_CEILING" ] && echo "${f#"$REPO_ROOT"/}"
+  done)
+fi
+
+if [ "$FAILURES" -gt 0 ]; then
+  echo "file-size-ratchet: $FAILURES failure(s) across $ROWS manifest row(s)" >&2
+  exit 1
+fi
+
+echo "file-size-ratchet: OK ($ROWS row(s) checked, all within ceiling)"
