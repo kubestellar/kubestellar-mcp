@@ -67,6 +67,7 @@ assert_exit_code() {
 }
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck disable=SC2034  # assigned here, read by the family suites that source this helpers file (the #1796 split's sourcing contract)
 SCRIPT="$ROOT/scripts/startup_failure_patrol.sh"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
