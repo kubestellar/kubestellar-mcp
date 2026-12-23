@@ -5,6 +5,7 @@
 ### Added
 
 ### Fixed
+- Bound the Grafana dashboard's panel 18 to the dashboard's `datasource` variable (kubestellar-mcp#1794): `Exec fan-out latency (p50 / p95 / p99)` was the only panel of 22 shipping with no `datasource` key (present since the dashboard's creation, #1732), so it ignored the operator-selected Prometheus datasource and fell back to the Grafana workspace default while its sibling panels followed the selection. `make dashboard-lint` now requires every panel in every `docs/dashboards/*.json` to carry a datasource binding, and a new regression suite (`scripts/__tests__/dashboard-datasource-drift.test.sh`, 4 checks) additionally pins every bound panel's datasource uid to the `${datasource}` template variable and requires the variable itself to exist. No gate could see the class before: `dashboard-lint` checked JSON syntax and title/panels presence only, `pkg/metrics/dashboard_test.go` pins metric names, and the job-scope drift suite pins the `job=~"$job"` matcher, none of them a panel's datasource wiring.
 
 ## [v0.9.29] - 2026-12-27
 
