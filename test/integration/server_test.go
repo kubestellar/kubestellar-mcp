@@ -36,13 +36,17 @@ func TestMCPServerWireCycle(t *testing.T) {
 
 	// One request stream covering the whole cycle: the malformed line
 	// first (the -32700 arm must not stop the loop), then initialize,
-	// the initialized notification (no reply expected), tools/list, a
-	// real tools/call of list_clusters against envtest, ping, and an
-	// unknown method.
+	// the initialized notification (no reply expected), an unrecognized
+	// notification (notifications/cancelled, the method every
+	// mainstream MCP client emits when the user interrupts a call -
+	// must produce no reply and no protocol-error count,
+	// kubestellar-mcp#1804), tools/list, a real tools/call of
+	// list_clusters against envtest, ping, and an unknown method.
 	requests := strings.Join([]string{
 		`{not-json}`,
 		`{"jsonrpc":"2.0","id":"init-1","method":"initialize"}`,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":99}}`,
 		`{"jsonrpc":"2.0","id":"list-1","method":"tools/list"}`,
 		`{"jsonrpc":"2.0","id":"call-1","method":"tools/call","params":{"name":"list_clusters","arguments":{}}}`,
 		`{"jsonrpc":"2.0","id":"ping-1","method":"ping"}`,
@@ -63,7 +67,7 @@ func TestMCPServerWireCycle(t *testing.T) {
 	require.NoError(t, s.Run(ctx), "server Run must exit cleanly on input EOF")
 
 	responses := decodeWireResponses(t, output.String())
-	require.Len(t, responses, 6, "one reply per request except the notification: %s", output.String())
+	require.Len(t, responses, 6, "one reply per request except the two notifications (initialized and the unrecognized notifications/cancelled, kubestellar-mcp#1804): %s", output.String())
 
 	// 1. The malformed line produced the -32700 parse error and did not
 	// stop the loop: every later request still got its reply.
@@ -84,8 +88,12 @@ func TestMCPServerWireCycle(t *testing.T) {
 	assert.Equal(t, protocol.MCPVersion, initResult.ProtocolVersion)
 	require.NotNil(t, initResult.Capabilities.Tools, "initialize must advertise the tools capability")
 
-	// 3. The initialized notification produced no reply: responses[2] is
-	// tools/list's, verified by id below.
+	// 3. Both notifications produced no reply: responses[2] is
+	// tools/list's, verified by id below. The unrecognized
+	// notifications/cancelled (kubestellar-mcp#1804) produced no reply
+	// either - no -32601 frame addressed to an id nobody sent - which
+	// is why the response count stayed at 6 despite the 8 request
+	// lines.
 
 	// 4. tools/list: the real registered tool set through the server's
 	// own registeredTools(), which only the unit tests had exercised.

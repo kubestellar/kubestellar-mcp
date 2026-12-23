@@ -78,6 +78,17 @@ handler ran.
    - `unknown_tool` - a decoded `tools/call` whose `name` matched no
      registered tool.
 
+   Well-formed JSON-RPC notifications never appear in this counter: an
+   id-less method under the `notifications/` namespace that this server
+   does not implement (`notifications/cancelled`,
+   `notifications/roots/list_changed`, ...) is ignored with no reply and
+   no protocol-error count, the same way the lifecycle
+   `initialized` notification is (kubestellar-mcp#1804). Before that
+   change a single user cancellation of an in-flight tool call (every
+   mainstream MCP client emits `notifications/cancelled` on interrupt)
+   fired this alert, so a firing here always names a request-shaped
+   defect, never spec-conformant cancellation traffic.
+
 3. Interpret each kind:
    - **`parse_error`** - usually a misbehaving or hand-rolled client, or
      something other than an MCP client writing to the server's stdin
@@ -94,7 +105,11 @@ handler ran.
      revision). The `-32601` reply the client received names the method,
      so the client-side error log identifies the exact method string.
      This kind can also indicate a probing attempt against the stdio
-     transport.
+     transport. An unrecognized notification never lands here (it is
+     ignored outright, kubestellar-mcp#1804); a `notifications/` method
+     that lands here arrived carrying an `id`, which no notification
+     ever does - a client-side framing bug worth surfacing to the
+     client's maintainer.
    - **`invalid_params`** - the client is well-formed but sends a
      `tools/call` whose `params` do not match the expected schema (e.g.
      after a tool's argument schema changed). The failing tool name is
