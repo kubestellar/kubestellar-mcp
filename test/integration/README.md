@@ -245,13 +245,13 @@ Covered packages:
   the real `pkg/cluster.Discoverer` end-to-end (clientcmd loading, live
   `Discovery().ServerVersion()`/`Nodes().List()`); `watch-upgrade` issues a
   real dynamic `Get` for the OpenShift `ClusterVersion` CRD and returns the
-  genuine apiserver not-found error before the watch loop starts. `ai
-  query`'s Claude API call has no local override hook reachable from the
-  CLI, so — mirroring how `pkg/deploy/mcp/helm` below is a documented
-  out-of-scope external dependency — this test only drives it up to the
-  real, deterministic `ANTHROPIC_API_KEY`-missing error from
+  genuine apiserver not-found error before the watch loop starts. The
+  `query` command's Claude API call has no local override hook reachable
+  from the CLI, so — mirroring how `pkg/deploy/mcp/helm` below is a
+  documented out-of-scope external dependency — this test only drives it
+  up to the real, deterministic `ANTHROPIC_API_KEY`-missing error from
   `pkg/ai/claude.NewClient`, which still exercises the real cobra
-  Args/RunE wiring a user hits running `kubestellar-ops ai query "..."`.
+  Args/RunE wiring a user hits running `kubestellar-ops query "..."`.
 
 Still uncovered: `pkg/deploy/mcp/helm` (see below), the OpenShift/OLM/Helm-only
 `upgrades` tools noted above, plus `can_i` noted in `rbac_test.go` — it calls
@@ -263,7 +263,7 @@ than the tool's real behavior.
 Three `pkg/metrics` recording functions remain e2e-uncovered by design
 (kubestellar-mcp#1760, which delivered the metrics-path composition test
 below and documented these remainders): `RecordAIQuery` needs a live
-Anthropic API (the same out-of-scope external dependency as `ai query`
+Anthropic API (the same out-of-scope external dependency as `query`
 above and `pkg/deploy/mcp/helm` below); `RecordDeprecatedToolCall` is
 wired on the live wire arm (`rpcloop.ToolsCall`'s alias hook) but
 production registers no deprecated alias yet, so the arm is unreachable
