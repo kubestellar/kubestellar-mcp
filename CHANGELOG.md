@@ -1,6 +1,7 @@
 ## [Unreleased]
 
 ### Changed
+- Locked in the Go coverage ratchet floor CI has measured high on every Build and Test run since PR #1787 landed (issue #1797): `pkg/ai/claude` 98.7 → 100.0 (runs 51262121934 and 51255225949 on main, head `5e328a1`, identical values; the gate's own `::notice::` named the lock-in). The rise came from #1787's ClassifyError sentinel refactor plus the `marshalRequest` package-var seam covering `sendRequest`'s `json.Marshal` error return. Total stays 98.9 (measured total is 98.9) and every other package floor is current. Same lock-in shape as PR #1730 for #1728.
 
 ### Added
 - Added the hot-file size ratchet (kubestellar-mcp#1796, the re-filed #1611/#1791 fold): `scripts/check-file-size-ratchet.sh` + `.github/file-size-ratchet.txt` enforce per-file line-count ceilings over the repository's scripts, suites and runbooks, wired into `run_shell_tests.sh`. The manifest seeds the five files already past the 800-line default ceiling (`startup_failure_patrol.sh` 2871, its suite 4347, `ci-incidents-and-escalation.md` 1818, `pr-target-burst-doc-drift.test.sh` 898, `check-workflow-inline-drift.test.py` 826); the ratchet only tightens (a split lowers its own ceiling in the same PR, a row may not be raised or deleted to un-watch a file - strict mode fails any unlisted file over the default), and a 12-check behavior suite pins all of it red-first.

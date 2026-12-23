@@ -43,7 +43,7 @@ pkg/mcp/tools/upgrades 98.4
 pkg/gitops 99.0
 pkg/multicluster 97.8
 pkg/cluster 100.0
-pkg/ai/claude 98.7
+pkg/ai/claude 100.0
 
 # --- Tier 2: CLI / commands ---
 pkg/cmd 97.5
