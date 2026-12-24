@@ -21,8 +21,9 @@ import (
 )
 
 type stubDiscoverer struct {
-	discoverClusters   func(source string) ([]cluster.ClusterInfo, error)
-	checkHealthByCtxFn func(contextName string) (*cluster.HealthInfo, error)
+	discoverClusters    func(source string) ([]cluster.ClusterInfo, error)
+	checkHealthByCtxFn  func(contextName string) (*cluster.HealthInfo, error)
+	knownClusterNamesFn func() []string
 }
 
 func (s stubDiscoverer) DiscoverClusters(source string) ([]cluster.ClusterInfo, error) {
@@ -54,6 +55,18 @@ func (s stubDiscoverer) CheckHealthByContext(contextName string) (*cluster.Healt
 		return s.checkHealthByCtxFn(contextName)
 	}
 	return nil, nil
+}
+
+// KnownClusterNames mirrors the real Discoverer's last-good read
+// (kubestellar-mcp#1790): the names of the most recent successful
+// discovery, so the bounded-label path degrades to the last good set on
+// a failed refresh rather than to "other". A stub with no
+// knownClusterNamesFn reports nothing, matching a cold process.
+func (s stubDiscoverer) KnownClusterNames() []string {
+	if s.knownClusterNamesFn != nil {
+		return s.knownClusterNamesFn()
+	}
+	return nil
 }
 
 func TestHandleToolsCallDispatch(t *testing.T) {
