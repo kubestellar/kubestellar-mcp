@@ -295,7 +295,15 @@ func (d *Discoverer) DiscoverClusters(source string) ([]ClusterInfo, error) {
 	// empty set AND publishes 0 - both whole-snapshot).
 	metrics.SetActiveClusters(len(clusters))
 
-	return clusters, nil
+	// Hand out a copy, not the slice storeSnapshot cached: the cache and
+	// this return value must not share a backing array, or a caller
+	// mutating its result would mutate the snapshot through it even
+	// though cachedSnapshot already copies on every later hit (the
+	// defensive-copy contract TestDiscoverClustersSnapshotCopyIsDefensive
+	// pins, #1790).
+	out := make([]ClusterInfo, len(clusters))
+	copy(out, clusters)
+	return out, nil
 }
 
 // discoverFromKubeconfig discovers clusters from kubeconfig contexts
