@@ -38,12 +38,44 @@ if [ "$#" -lt 1 ] || [ "$#" -gt 3 ]; then
   exit 2
 fi
 
-MANIFEST="$1"
-REPO_ROOT="${2:-$(cd "$(dirname "$0")/.." && pwd)}"
+# Argument parsing (#1808): the strict flag is accepted in ANY trailing
+# position and the optional repo root is the first non-flag argument
+# after the manifest, so the documented two-argument form
+# `<manifest> --strict` behaves exactly like `<manifest> <root> --strict`.
+# The original positional parser bound the root to $2 and the flag to
+# $3, so `<manifest> --strict` set the repo root to the literal string
+# `--strict` (every row then failed as "names a missing file", a red
+# herring naming every watched file) while STRICT stayed false - the
+# completeness arm that catches a hot file being un-watched by deleting
+# its manifest row silently never ran in that form. Positionally
+# independent parsing makes all documented shapes equivalent without
+# changing the manifest format, the exit codes, or the default-root
+# resolution (still the checker's own repo when no root is passed).
+MANIFEST=""
+EXPLICIT_ROOT=""
 STRICT="false"
-if [ "${3:-}" = "--strict" ] || [ "${3:-}" = "strict" ]; then
-  STRICT="true"
+for arg in "$@"; do
+  case "$arg" in
+    --strict|strict)
+      STRICT="true"
+      ;;
+    *)
+      if [ -z "$MANIFEST" ]; then
+        MANIFEST="$arg"
+      elif [ -z "$EXPLICIT_ROOT" ]; then
+        EXPLICIT_ROOT="$arg"
+      else
+        echo "Usage: $0 <manifest> [repo-root] [--strict]" >&2
+        exit 2
+      fi
+      ;;
+  esac
+done
+if [ -z "$MANIFEST" ]; then
+  echo "Usage: $0 <manifest> [repo-root] [--strict]" >&2
+  exit 2
 fi
+REPO_ROOT="${EXPLICIT_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 
 if [ ! -f "$MANIFEST" ]; then
   echo "file-size-ratchet: manifest not found: $MANIFEST" >&2
