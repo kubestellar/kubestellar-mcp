@@ -3,6 +3,7 @@ package cluster
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -41,9 +42,40 @@ type HealthInfo struct {
 	Error           string
 }
 
+// snapshotTTL bounds how stale a cached discovery may be. The kubeconfig
+// changes only when an operator edits it, so re-reading and re-parsing the
+// file (a merge across every KUBECONFIG-listed path) on every tools/call
+// that names a cluster is pure hot-path waste: the dispatch seam's
+// boundedClusterLabel funneled a full clientcmd load into every such call
+// (kubestellar-mcp#1790). The TTL keeps the freshness contract explicit:
+// a discovered set is never older than the process's most recent
+// successful discovery plus snapshotTTL.
+const snapshotTTL = 2 * time.Second
+
 // Discoverer handles cluster discovery from multiple sources
 type Discoverer struct {
 	kubeconfig string
+
+	// snapshotMu guards the cached discovery below. DiscoverClusters may
+	// be called concurrently from the dispatch seam and the
+	// list_clusters/get_cluster_health handlers, so the cache fields
+	// need their own lock rather than relying on caller serialization.
+	snapshotMu sync.RWMutex
+	// snapshot is the most recent successful discovery result, together
+	// with the source it answered and the time it was taken. A nil
+	// snapshot (with snapshotAt zero) means no successful discovery has
+	// run yet, so the next call must walk the kubeconfig.
+	snapshot []ClusterInfo
+	// snapshotSource is the source the cached snapshot answered; the
+	// cache is keyed per source so alternating "kubeconfig"/"all" calls
+	// cannot serve one source's set for the other's question.
+	snapshotSource string
+	// snapshotAt is when the cached snapshot was taken (time.Now() at
+	// the successful walk), compared against snapshotTTL on read.
+	snapshotAt time.Time
+	// ttl overrides snapshotTTL for tests that need a short window; set
+	// via SetSnapshotTTL. Zero means the package default.
+	ttl time.Duration
 }
 
 // NewDiscoverer creates a new cluster discoverer
@@ -51,6 +83,64 @@ func NewDiscoverer(kubeconfig string) *Discoverer {
 	return &Discoverer{
 		kubeconfig: kubeconfig,
 	}
+}
+
+// SetSnapshotTTL overrides the discovery snapshot's time-to-live. It
+// exists for tests that need a short TTL; production callers keep the
+// package default (snapshotTTL).
+func (d *Discoverer) SetSnapshotTTL(ttl time.Duration) {
+	d.snapshotMu.Lock()
+	defer d.snapshotMu.Unlock()
+	d.ttl = ttl
+}
+
+// cachedSnapshot returns the cached discovery for source when one exists
+// and is younger than the effective TTL, with ok=false otherwise.
+func (d *Discoverer) cachedSnapshot(source string) (clusters []ClusterInfo, ok bool) {
+	d.snapshotMu.RLock()
+	defer d.snapshotMu.RUnlock()
+	ttl := d.ttl
+	if ttl <= 0 {
+		ttl = snapshotTTL
+	}
+	if d.snapshot == nil || d.snapshotSource != source || time.Since(d.snapshotAt) > ttl {
+		return nil, false
+	}
+	// Return a copy so a caller cannot mutate the cached set through the
+	// returned slice (the snapshot must stay the value the next reader
+	// within TTL sees).
+	out := make([]ClusterInfo, len(d.snapshot))
+	copy(out, d.snapshot)
+	return out, true
+}
+
+// storeSnapshot records clusters as the cached discovery for source.
+func (d *Discoverer) storeSnapshot(source string, clusters []ClusterInfo) {
+	d.snapshotMu.Lock()
+	defer d.snapshotMu.Unlock()
+	d.snapshot = clusters
+	d.snapshotSource = source
+	d.snapshotAt = time.Now()
+}
+
+// KnownClusterNames returns the cluster names from the most recent
+// successful discovery, regardless of TTL, or nil when no discovery has
+// succeeded yet. It is the bounded-label half's read (#1790): a failed
+// refresh keeps the last good set for label bounding - the same
+// degradation registerDiscoveredClusters logs and continues past -
+// rather than collapsing every label to "other" on a transient
+// kubeconfig read failure.
+func (d *Discoverer) KnownClusterNames() []string {
+	d.snapshotMu.RLock()
+	defer d.snapshotMu.RUnlock()
+	if d.snapshot == nil {
+		return nil
+	}
+	names := make([]string, 0, len(d.snapshot))
+	for _, c := range d.snapshot {
+		names = append(names, c.Name)
+	}
+	return names
 }
 
 // RawClusterEntry is one context resolved by DiscoverRawClusterEntries from a
@@ -132,6 +222,20 @@ func DiscoverRawClusterEntries(rawConfig api.Config, onSkipped func(contextName,
 // value in place - the degradation registerDiscoveredClusters already
 // logs and continues past.
 func (d *Discoverer) DiscoverClusters(source string) ([]ClusterInfo, error) {
+	// Snapshot read (kubestellar-mcp#1790): within the TTL, a discovery
+	// for the same source serves the cached result and skips the
+	// kubeconfig walk entirely - every tools/call that names a cluster
+	// previously re-read and re-parsed the kubeconfig from disk just to
+	// bound a metrics label. The cache is per source, so an "all" call
+	// never serves a "kubeconfig"-only snapshot. The metric/gauge
+	// registration below does not re-run on a cached hit: the snapshot
+	// was registered when it was taken, and re-registering the same set
+	// would be a no-op against SetDiscoveredClusters's whole-snapshot
+	// semantics anyway.
+	if cached, ok := d.cachedSnapshot(source); ok {
+		return cached, nil
+	}
+
 	var clusters []ClusterInfo
 
 	switch source {
@@ -156,6 +260,13 @@ func (d *Discoverer) DiscoverClusters(source string) ([]ClusterInfo, error) {
 		metrics.RecordDiscoveryFailure()
 		return nil, fmt.Errorf("unsupported discovery source %q", source)
 	}
+
+	// Cache the successful walk before the registration side effects
+	// below, so a registration panic cannot leave a half-written cache.
+	// The error paths above return without caching: a failed discovery
+	// keeps the last good snapshot (see KnownClusterNames) rather than
+	// poisoning it.
+	d.storeSnapshot(source, clusters)
 
 	// TODO: Add KubeStellar discovery when source is "kubestellar" or "all"
 	// This will query ManagedCluster CRDs from an ITS cluster

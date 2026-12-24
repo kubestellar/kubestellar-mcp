@@ -23,6 +23,11 @@ import (
 type Discoverer interface {
 	DiscoverClusters(source string) ([]cluster.ClusterInfo, error)
 	CheckHealthByContext(contextName string) (*cluster.HealthInfo, error)
+	// KnownClusterNames returns the cluster names from the most recent
+	// successful discovery, regardless of TTL (kubestellar-mcp#1790): it
+	// is the bounded-label half's read, so a failed refresh keeps the
+	// last good set instead of collapsing every label to "other".
+	KnownClusterNames() []string
 }
 
 // ManifestReader reads Kubernetes manifests from a git source.

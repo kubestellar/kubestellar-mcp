@@ -20,6 +20,11 @@ func (stubDiscoverer) DiscoverClusters(string) ([]cluster.ClusterInfo, error) { 
 
 func (stubDiscoverer) CheckHealthByContext(string) (*cluster.HealthInfo, error) { return nil, nil }
 
+// KnownClusterNames satisfies the #1790 widening of handlers.Discoverer (the
+// last-good read boundedClusterLabel degrades to on a failed refresh); these
+// handlers never call it, so the stub reports nothing, matching a cold process.
+func (stubDiscoverer) KnownClusterNames() []string { return nil }
+
 // testServer mirrors the subset of pkg/mcp/server.Server fields the moved
 // RBAC tests configure, so they keep their original shape.
 type testServer struct {
