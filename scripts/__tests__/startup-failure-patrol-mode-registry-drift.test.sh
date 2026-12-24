@@ -63,14 +63,21 @@ fail() {
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT="$ROOT/scripts/startup_failure_patrol.sh"
-SUITE="$ROOT/scripts/__tests__/startup-failure-patrol.test.sh"
+# Since the #1796 patrol split the suite is nine family parts
+# (startup-failure-patrol.<part>.test.sh) plus the shared
+# startup-failure-patrol-helpers.sh scaffold; the corpus walk and the
+# literal pin read the concatenation of all parts, which is the same
+# corpus the pre-split single file held.
+SUITE="$(cat "$ROOT"/scripts/__tests__/startup-failure-patrol.*.test.sh)"
 
-for f in "$SCRIPT" "$SUITE"; do
-  if [ ! -f "$f" ]; then
-    echo "startup-failure-patrol-mode-registry-drift.test.sh: required file not found: $f" >&2
-    exit 2
-  fi
-done
+if [ ! -f "$SCRIPT" ]; then
+  echo "startup-failure-patrol-mode-registry-drift.test.sh: required file not found: $SCRIPT" >&2
+  exit 2
+fi
+if [ -z "$SUITE" ]; then
+  echo "startup-failure-patrol-mode-registry-drift.test.sh: no startup-failure-patrol.*.test.sh parts found under scripts/__tests__/" >&2
+  exit 2
+fi
 
 echo ""
 echo "startup-failure-patrol-mode-registry-drift (dispatch arms vs error string vs suite corpus)"
@@ -111,8 +118,18 @@ if [ "$arm_count" -lt 3 ]; then
 fi
 
 # Parse the unknown-mode error string: the `expected name|name|...`
-# list inside the `*)` arm of the top-level case.
-error_names="$(grep -o 'unknown mode .\$mode. (expected [a-z0-9|-]*)' "$SCRIPT" | sed 's/.*expected //; s/)"$//; s/)$//' | tr '|' '\n')"
+# list inside the `*)` arm of the top-level case. Since the #1796
+# patrol split the list renders from the single-source mode registry
+# (scripts/lib/startup-failure-patrol-modes/modes.sh's PATROL_MODES
+# via patrol_modes_list), so the read accepts BOTH shapes: the
+# pre-split inline pipe-list and the registry render call, both
+# resolved to the same name-per-line set before the comparisons.
+error_names="$(grep -o 'unknown mode .\$mode. (expected [a-z0-9|-]*)' "$SCRIPT" | sed 's/.*expected //; s/)"$//; s/)$//' | tr '|' '\n' || true)"
+if [ -z "$error_names" ]; then
+  if grep -q "unknown mode .\$mode. (expected \$(patrol_modes_list))" "$SCRIPT"; then
+    error_names="$(printf '%s\n' "$("$ROOT/scripts/startup_failure_patrol.sh" __registry-list 2>/dev/null || true)")"
+  fi
+fi
 
 if [ -z "$error_names" ]; then
   echo "startup-failure-patrol-mode-registry-drift.test.sh: unknown-mode error string not found - the usage message every caller reads was moved or reshaped" >&2
@@ -151,7 +168,7 @@ fi
 # is "$SCRIPT" <mode> followed by a non-name character or end of line.
 uninvoked=""
 while IFS= read -r arm; do
-  if ! grep -qE "\"\\\$SCRIPT\" $arm([^a-z0-9-]|$)" "$SUITE"; then
+  if ! grep -qE "\"\\\$SCRIPT\" $arm([^a-z0-9-]|$)" <<< "$SUITE"; then
     uninvoked="$uninvoked $arm"
   fi
 done <<< "$derived_arms"
@@ -174,7 +191,7 @@ fi
 # its successor, then extract the pipe-list from whichever holds it.
 # The trailing quote of the suite's shell-quoted literal is stripped so
 # the comparison sees the bare pipe-list.
-suite_literal="$(grep -A1 'unknown mode names all modes' "$SUITE" | grep -o 'expected [a-z0-9|-]*' | head -n1 | sed 's/^expected //; s/x27$//')"
+suite_literal="$(grep -A1 'unknown mode names all modes' <<< "$SUITE" | grep -o 'expected [a-z0-9|-]*' | head -n1 | sed 's/^expected //; s/x27$//')"
 suite_literal="${suite_literal%\'}"
 if [ -z "$suite_literal" ]; then
   echo "startup-failure-patrol-mode-registry-drift.test.sh: the patrol suite's hand-copied expected-list literal was not found - the unknown-mode assertion was moved or reshaped" >&2

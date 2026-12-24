@@ -104,7 +104,22 @@ fail() {
 }
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# Since the #1796 patrol split the mode bodies and shared constants
+# live in the family modules the entry sources. PATROL_SCRIPT stays
+# the entry path (existence checks and suite-invocation reads keep
+# their original shape); PATROL_TEXT is the concatenated source of
+# the entry plus every module it sources, so the content pins below
+# keep reading the same text the pre-split monolith held.
 PATROL_SCRIPT="$ROOT/scripts/startup_failure_patrol.sh"
+PATROL_TEXT="$(cat "$PATROL_SCRIPT" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/patrol-common.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/modes.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/burst.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/canary.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/liveness.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/stuck.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/dedup.sh" \
+)"
 WORKFLOWS_DIR="$ROOT/.github/workflows"
 
 if [ ! -f "$PATROL_SCRIPT" ]; then
@@ -125,7 +140,13 @@ echo ""
 # separated `file|name` lines. Reading the constant - not a
 # hand-copied list here - is the both-directions pin's other half:
 # a table edit cannot leave this suite asserting the old set.
-WATCH_TABLE="$(awk '/^EVENT_CALLER_WATCH_TABLE=/{inblock=1; sub(/^EVENT_CALLER_WATCH_TABLE="/, ""); if ($0 ~ /"$/) {sub(/"$/, ""); print; exit} print; next} inblock && /"$/{sub(/"$/, ""); print; exit} inblock{print}' "$PATROL_SCRIPT")"
+# Here-string, not printf|pipe: PATROL_TEXT is the entry-plus-modules
+# concatenation the #1796 split built, and an early-exit awk reader on
+# the write end of a pipe SIGPIPEs the printf builtin once more than a
+# pipe buffer of text remains unread (set -euo pipefail turns that
+# into the suite's own death); awk reading the here-string directly
+# never has a writer to lose.
+WATCH_TABLE="$(awk '/^EVENT_CALLER_WATCH_TABLE=/{inblock=1; sub(/^EVENT_CALLER_WATCH_TABLE="/, ""); if ($0 ~ /"$/) {sub(/"$/, ""); print; exit} print; next} inblock && /"$/{sub(/"$/, ""); print; exit} inblock{print}' <<< "$PATROL_TEXT")"
 if [ -z "$WATCH_TABLE" ]; then
   echo "event-caller-watch-table-drift.test.sh: the EVENT_CALLER_WATCH_TABLE constant was not found in $PATROL_SCRIPT" >&2
   exit 2
@@ -295,7 +316,7 @@ fi
 # it - the awk pipeline that builds EVENT_CALLER_WATCH_NAMES_JQ
 # from EVENT_CALLER_WATCH_TABLE must still exist in the script, so
 # the two cannot drift apart.
-if grep -qF 'EVENT_CALLER_WATCH_NAMES_JQ="$(printf '"'"'%s\n'"'"' "$EVENT_CALLER_WATCH_TABLE"' "$PATROL_SCRIPT"; then
+if grep -qF 'EVENT_CALLER_WATCH_NAMES_JQ="$(printf '"'"'%s\n'"'"' "$EVENT_CALLER_WATCH_TABLE"' <<< "$PATROL_TEXT"; then
   pass "the projection's membership set is derived from the watch table"
 else
   fail "the projection's membership set is no longer derived from the watch table" \

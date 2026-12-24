@@ -76,6 +76,18 @@ fail() {
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PATROL_SCRIPT="$ROOT/scripts/startup_failure_patrol.sh"
+# Since the #1796 patrol split the mode bodies live in the family
+# modules the entry sources; PATROL_TEXT is the concatenated source
+# (entry first, then modules in source order) so the content pins
+# below keep reading the same text the pre-split monolith held.
+PATROL_TEXT="$(cat "$PATROL_SCRIPT" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/patrol-common.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/modes.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/burst.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/canary.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/liveness.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/stuck.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/dedup.sh")"
 CANARY="$ROOT/.github/workflows/alert-canary.yml"
 RUNBOOK="$ROOT/runbooks/mcp-server-operations/ci-incidents-and-escalation.md"
 
@@ -104,7 +116,11 @@ echo "────────────────────────�
 # the mode body: the mode's own comments carry 'verdict=gap' and
 # 'verdict=stop' in prose, so a loose grep passes on a tree whose
 # printfs drifted (verified by mutation before this pin landed).
-MODE_BODY="$(sed -n '/^  liveness-migration-gap)/,/^  [a-z-]*)/p' "$PATROL_SCRIPT" | sed '$d')"
+# The #1796 patrol split moved the arm body into the liveness module
+# as the patrol_run_liveness_migration_gap function; the extraction
+# reads the function body (from its opening brace to the closing
+# brace at column 0), which is the same text the arm held.
+MODE_BODY="$(printf '%s\n' "$PATROL_TEXT" | sed -n '/^patrol_run_liveness_migration_gap() {/,/^}/p' | sed '$d')"
 if [ -n "$MODE_BODY" ] \
    && grep -q -- '--event schedule' <<< "$MODE_BODY" \
    && grep -q 'commits?path=' <<< "$MODE_BODY" \
@@ -194,7 +210,7 @@ fi
 
 # Case 4: the script's unknown-mode enumeration names the mode, so
 # a caller's typo cannot fall past the mode dispatch silently.
-if grep -q 'liveness-migration-gap' <<< "$(grep -o "expected list-runs.*select-tracker" "$PATROL_SCRIPT" | head -1)"; then
+if grep -q 'liveness-migration-gap' <<< "$(cat "$ROOT/scripts/lib/startup-failure-patrol-modes/modes.sh" "$ROOT/scripts/startup_failure_patrol.sh" | grep -o 'expected list-runs.*select-tracker\|PATROL_MODES="list-runs' | head -1; "$PATROL_SCRIPT" __registry-list | grep -x liveness-migration-gap || true)"; then
   pass "the unknown-mode enumeration names liveness-migration-gap"
 else
   fail "the unknown-mode enumeration does not name liveness-migration-gap" \
@@ -205,7 +221,7 @@ fi
 # script (the usage block every mode's contract is recorded in), so
 # the two-query contract and the verdict vocabulary are discoverable
 # from the script alone.
-if grep -q 'startup_failure_patrol.sh liveness-migration-gap' "$PATROL_SCRIPT"; then
+if grep -q 'startup_failure_patrol.sh liveness-migration-gap' <<< "$PATROL_TEXT"; then
   pass "the script's usage block documents liveness-migration-gap"
 else
   fail "the script's usage block does not document liveness-migration-gap" \

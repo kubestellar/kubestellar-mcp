@@ -423,25 +423,25 @@ if grep -qF 'issues/1405)' "$RUNBOOK" && ! grep -qF 'supersedes the collateral-c
 else
   pass "no live-tracker citation of the closed #1405 without a superseded-by qualifier"
 fi
-
-# Case 16: the tested half the runbook names is real on disk. The runbook's
-# step 5 cites scripts/startup_failure_patrol.sh as landed; if the script is
-# removed or renamed, that citation (and the workflow it promises) rots
-# silently, which is exactly how #1405's citation rotted.
+# Case 16: the tested half the runbook names is real on disk (a
+# removal rots the runbook's step-5 citation, exactly as #1405's
+# rotted). Post-#1796 split, PATROL_TEXT = entry + the seven family
+# modules the entry sources, hard-listed NOT globbed - an unsourced
+# module must not satisfy these pins.
 PATROL_SCRIPT="$ROOT/scripts/startup_failure_patrol.sh"
+PATROL_TEXT="$(cat "$PATROL_SCRIPT" "$ROOT"/scripts/lib/startup-failure-patrol-modes/{patrol-common,modes,burst,canary,liveness,stuck,dedup}.sh)"
 if [ -f "$PATROL_SCRIPT" ]; then
   pass "scripts/startup_failure_patrol.sh exists, as the runbook's step 5 cites"
 else
   fail "scripts/startup_failure_patrol.sh not found" \
     "the runbook's step 5 names it as the landed tested half; remove or repoint the citation and this pin in the same PR"
 fi
-if [ -f "$ROOT/scripts/__tests__/startup-failure-patrol.test.sh" ]; then
+if ls "$ROOT"/scripts/__tests__/startup-failure-patrol.*.test.sh >/dev/null 2>&1; then
   pass "the patrol's regression suite exists beside its script"
 else
-  fail "scripts/__tests__/startup-failure-patrol.test.sh not found" \
+  fail "no scripts/__tests__/startup-failure-patrol.*.test.sh part found" \
     "the patrol script is CI-gated only through its test; a missing suite means the tested half is unguarded"
 fi
-
 # Case 17: the 17:16 UTC re-verification stays recorded (kubestellar-mcp#1472,
 # second reopen). The first-firing section (case 10c) hands the count record
 # to the patrol's own dated comments in its tracker; this subsection is the
@@ -696,19 +696,19 @@ fi
 # keeping the modes discoverable; a removed mode must flip the runbook's
 # not-yet-wired sentence in the same PR, the pin-then-flip convention
 # case 16 uses for the script itself).
-if grep -q 'clean-window-body)' -- "$PATROL_SCRIPT"; then
+if grep -q 'clean-window-body)' -- <<< "$PATROL_TEXT"; then
   pass "clean-window-body mode exists in the patrol script"
 else
   fail "clean-window-body mode vanished from scripts/startup_failure_patrol.sh" \
     "the runbook's Closing-the-loop section names it as the landed script half; remove the citation and this pin in the same PR"
 fi
-if grep -q 'patrol-summary)' -- "$PATROL_SCRIPT"; then
+if grep -q 'patrol-summary)' -- <<< "$PATROL_TEXT"; then
   pass "patrol-summary mode exists in the patrol script"
 else
   fail "patrol-summary mode vanished from scripts/startup_failure_patrol.sh" \
     "the runbook's triage step 5 names it as the landed outcome-record half; remove the citation and this pin in the same PR"
 fi
-if grep -q 'PATROL_SUMMARY' "$PATROL_SCRIPT"; then
+if grep -q 'PATROL_SUMMARY' <<< "$PATROL_TEXT"; then
   pass "the PATROL_SUMMARY record name is stable in the script"
 else
   fail "the PATROL_SUMMARY record name vanished from the script" \
@@ -768,13 +768,13 @@ else
   fail "the runbook's audit paragraph no longer names the wired step" \
     "the Closing the loop section must name the Audit closed burst trackers step it says is wired, or flip both in the same PR"
 fi
-if grep -q 'audit-tracker-closes)' -- "$PATROL_SCRIPT"; then
+if grep -q 'audit-tracker-closes)' -- <<< "$PATROL_TEXT"; then
   pass "audit-tracker-closes mode exists in the patrol script"
 else
   fail "audit-tracker-closes mode vanished from scripts/startup_failure_patrol.sh" \
     "the runbook's Closing the loop section names the wired audit step; removing the mode must flip the runbook and this pin in the same PR"
 fi
-if grep -q 'BURST_TRACKER_CLOSE_AUDIT_SUMMARY' "$PATROL_SCRIPT"; then
+if grep -q 'BURST_TRACKER_CLOSE_AUDIT_SUMMARY' <<< "$PATROL_TEXT"; then
   pass "the BURST_TRACKER_CLOSE_AUDIT_SUMMARY record name is stable in the script"
 else
   fail "the BURST_TRACKER_CLOSE_AUDIT_SUMMARY record name vanished from the script" \
@@ -790,19 +790,19 @@ fi
 # branch, and the runbook sentence, so the guard cannot silently
 # un-land (the #1520 finding was a comment block claiming this exact
 # refusal while the code did not implement it).
-if grep -q 'COMMENTS_PAGE_SIZE=100' -- "$PATROL_SCRIPT"; then
+if grep -q 'COMMENTS_PAGE_SIZE=100' -- <<< "$PATROL_TEXT"; then
   pass "the audit carries the COMMENTS_PAGE_SIZE constant"
 else
   fail "the audit lost its COMMENTS_PAGE_SIZE constant" \
     "the comment read and the full-page refusal must compare against one number; a loose 100 in the URL can drift from the refusal"
 fi
-if grep -qF 'possibly truncated: the page returned exactly' -- "$PATROL_SCRIPT"; then
+if grep -qF 'possibly truncated: the page returned exactly' -- <<< "$PATROL_TEXT"; then
   pass "the audit refuses a possibly-truncated comment page"
 else
   fail "the audit lost its full-comment-page refusal" \
     "a tracker whose comment page comes back exactly full must exit 1 unjudged (#1520); restoring a refusal must keep the diagnostic naming the tracker and the page size"
 fi
-if grep -q 'comments?per_page=${COMMENTS_PAGE_SIZE}' -- "$PATROL_SCRIPT"; then
+if grep -q 'comments?per_page=${COMMENTS_PAGE_SIZE}' -- <<< "$PATROL_TEXT"; then
   pass "the comment read uses the COMMENTS_PAGE_SIZE constant"
 else
   fail "the audit's comment read stopped using the COMMENTS_PAGE_SIZE constant" \
@@ -826,25 +826,25 @@ fi
 # that records the widened audit - so the widening cannot silently
 # un-land the way #1520's refusal once did (a comment block claiming
 # behavior the code did not implement).
-if grep -q 'walk_state closed' -- "$PATROL_SCRIPT" && grep -q 'walk_state open' -- "$PATROL_SCRIPT"; then
+if grep -q 'walk_state closed' -- <<< "$PATROL_TEXT" && grep -q 'walk_state open' -- <<< "$PATROL_TEXT"; then
   pass "the audit walks an open-state listing beside the closed one"
 else
   fail "the audit lost its open-state listing walk" \
     "a reopened tracker carries its past closes in the events endpoint only; restore the second listing walk (#1533) or flip the runbook and these pins in the same PR"
 fi
-if grep -q 'issues/${tracker_number}/events?per_page=${EVENTS_PAGE_SIZE}' -- "$PATROL_SCRIPT"; then
+if grep -q 'issues/${tracker_number}/events?per_page=${EVENTS_PAGE_SIZE}' -- <<< "$PATROL_TEXT"; then
   pass "the audit reads each tracker's close-event history"
 else
   fail "the audit lost its close-event history read" \
     "the events endpoint is the only read that carries a tracker's PAST closes; restore it (#1533) or flip the runbook and these pins in the same PR"
 fi
-if grep -q 'EVENTS_PAGE_CAP=20' -- "$PATROL_SCRIPT"; then
+if grep -q 'EVENTS_PAGE_CAP=20' -- <<< "$PATROL_TEXT"; then
   pass "the audit carries the EVENTS_PAGE_CAP constant"
 else
   fail "the audit lost its EVENTS_PAGE_CAP constant" \
     "the events read and its loud cap must compare against one number; a loose per_page in the URL can drift from the refusal (#1533)"
 fi
-if grep -q '"trackers":%s,"closes":%s,"violations":%s' -- "$PATROL_SCRIPT"; then
+if grep -q '"trackers":%s,"closes":%s,"violations":%s' -- <<< "$PATROL_TEXT"; then
   pass "the audit's summary record counts trackers and closes separately"
 else
   fail "the audit's summary record lost its closes field" \
@@ -871,19 +871,19 @@ else
 fi
 if grep -q 'the recorded activation instant' "$RUNBOOK" \
   && grep -q '2026-12-09T15:27:20Z' "$RUNBOOK" \
-  && grep -q '2026-12-09T15:27:20Z' "$PATROL_SCRIPT"; then
+  && grep -q '2026-12-09T15:27:20Z' <<< "$PATROL_TEXT"; then
   pass "the recorded activation instant stays pinned in both the runbook and the script"
 else
   fail "the recorded activation instant drifted out of the runbook or the script" \
     "the fallback cutoff and its runbook record must stay in sync; update both in the same PR"
 fi
-if grep -q 'POLICY_CUTOFF' "$PATROL_SCRIPT"; then
+if grep -q 'POLICY_CUTOFF' <<< "$PATROL_TEXT"; then
   pass "the patrol script carries the POLICY_CUTOFF override"
 else
   fail "the patrol script lost the POLICY_CUTOFF override" \
     "the configurable-date fallback is the cutoff's second resolution arm; restoring it needs the runbook record and this pin flipped together"
 fi
-if grep -q 'policies' "$PATROL_SCRIPT"; then
+if grep -q 'policies' <<< "$PATROL_TEXT"; then
   pass "the patrol script reads the repository policies endpoint for the cutoff"
 else
   fail "the patrol script no longer reads the policies endpoint" \

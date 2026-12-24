@@ -137,7 +137,12 @@ done < "$MANIFEST"
 # Strict mode: every sizeable file in the watched classes must be
 # listed, so deleting a manifest row cannot silently un-watch a hot
 # file (the ratchet-only-tightens rule, the same completeness arm
-# check-go-ratchet-completeness.sh enforces for coverage).
+# check-go-ratchet-completeness.sh enforces for coverage). The walk
+# reaches scripts/lib at any depth (recursively): a split that moves
+# a hot file's bulk into a sub-directory - the #1796 patrol split
+# moved 2472 of the 2871-line entry into scripts/lib/ - must not
+# leave the moved files un-watched, the directory-shaped equivalent
+# of deleting the row.
 if [ "$STRICT" = "true" ]; then
   LISTED_PATHS="$(awk '!/^($|#)/ {print $1}' "$MANIFEST")"
   while IFS= read -r hot; do
@@ -149,6 +154,7 @@ if [ "$STRICT" = "true" ]; then
   done < <({
     find "$REPO_ROOT/scripts" -maxdepth 1 -type f \( -name '*.sh' -o -name '*.py' -o -name '*.mjs' \) 2>/dev/null
     find "$REPO_ROOT/scripts/__tests__" -maxdepth 1 -type f 2>/dev/null
+    find "$REPO_ROOT/scripts/lib" -type f \( -name '*.sh' -o -name '*.py' -o -name '*.mjs' \) 2>/dev/null
     find "$REPO_ROOT/runbooks" -type f -name '*.md' 2>/dev/null
   } | while IFS= read -r f; do
     lines=$(wc -l < "$f")

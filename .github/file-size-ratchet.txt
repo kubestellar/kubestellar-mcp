@@ -1,6 +1,13 @@
 # Per-file line-count ceilings for the repository's hot files
 # (scripts, test suites, runbooks) - the gate the #1611 fold-comment
 # census asked for, seeded at main sizes on 2026-12-23 (issue #1796).
+# The #1796 patrol split lowered the entry's seed to its post-split
+# size and retired the suite row (the nine family parts stay under
+# the default ceiling except the stuck part, seeded at its own size);
+# the strict walk reaches scripts/lib recursively, and the split's
+# mode-family modules are seeded at their post-split sizes so the
+# moved bulk cannot regrow un-watched past the default ceiling
+# either.
 #
 # Format: <path-relative-to-repo-root> <max-lines>
 #
@@ -13,10 +20,18 @@
 # split lowers its own ceiling in the same PR); it may never be raised
 # without shrinking the file first; and a hot file cannot be un-watched
 # by deleting its row (strict mode fails any unlisted file over the
-# 800-line default ceiling). When a split retires a file, repoint or
-# remove its row in the same PR and seed the successor files.
-scripts/startup_failure_patrol.sh 2871
-scripts/__tests__/startup-failure-patrol.test.sh 4347
+# 800-line default ceiling, including files under scripts/lib). When
+# a split retires a file, repoint or remove its row in the same PR
+# and seed the successor files.
+scripts/startup_failure_patrol.sh 787
+scripts/lib/startup-failure-patrol-modes/stuck.sh 585
+scripts/lib/startup-failure-patrol-modes/dedup.sh 438
+scripts/lib/startup-failure-patrol-modes/canary.sh 412
+scripts/lib/startup-failure-patrol-modes/liveness.sh 305
+scripts/lib/startup-failure-patrol-modes/patrol-common.sh 275
+scripts/lib/startup-failure-patrol-modes/burst.sh 260
+scripts/lib/startup-failure-patrol-modes/modes.sh 56
+scripts/__tests__/startup-failure-patrol.stuck.test.sh 974
 runbooks/mcp-server-operations/ci-incidents-and-escalation.md 1818
 scripts/__tests__/check-workflow-inline-drift.test.py 826
 scripts/__tests__/pr-target-burst-doc-drift.test.sh 898

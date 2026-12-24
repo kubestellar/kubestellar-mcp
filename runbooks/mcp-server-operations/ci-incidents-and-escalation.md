@@ -1703,7 +1703,7 @@ one duplicated comment, not the record.
    alert-canary's 08:00), delegating the query, window filter,
    pagination and body rendering to the regression-tested
    `scripts/startup_failure_patrol.sh` (`list-runs` and `patrol-body`
-   modes; `scripts/__tests__/startup-failure-patrol.test.sh`), dedups
+   modes; `scripts/__tests__/startup-failure-patrol.*.test.sh`), dedups
    against one open issue titled "Workflow failure: pull_request_target
    startup_failure burst", and labels the auto-filed issue
    `workflow-failure,kind/bug,lifecycle/frozen` so `stale.yml` cannot

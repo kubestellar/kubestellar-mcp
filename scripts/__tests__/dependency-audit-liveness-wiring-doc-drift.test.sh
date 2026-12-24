@@ -70,7 +70,22 @@ fail() {
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 RUNBOOK="$ROOT/runbooks/mcp-server-operations/ci-incidents-and-escalation.md"
 CANARY="$ROOT/.github/workflows/alert-canary.yml"
+# Since the #1796 patrol split the mode bodies and shared constants
+# live in the family modules the entry sources. PATROL_SCRIPT stays
+# the entry path (existence checks and suite-invocation reads keep
+# their original shape); PATROL_TEXT is the concatenated source of
+# the entry plus every module it sources, so the content pins below
+# keep reading the same text the pre-split monolith held.
 PATROL_SCRIPT="$ROOT/scripts/startup_failure_patrol.sh"
+PATROL_TEXT="$(cat "$PATROL_SCRIPT" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/patrol-common.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/modes.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/burst.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/canary.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/liveness.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/stuck.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/dedup.sh" \
+)"
 AUDIT_WF="$ROOT/.github/workflows/dependency-audit.yml"
 
 if [ ! -f "$RUNBOOK" ]; then
@@ -137,7 +152,7 @@ fi
 # and the wired step both break at once. The anchor is the env read
 # itself (`${LIVENESS_WORKFLOW:-...}`), which no comment-only mention
 # satisfies.
-if grep -qF '${LIVENESS_WORKFLOW:-' "$PATROL_SCRIPT"; then
+if grep -qF '${LIVENESS_WORKFLOW:-' <<< "$PATROL_TEXT"; then
   pass "the patrol-liveness-count mode reads LIVENESS_WORKFLOW, as the unwired caveat's backstop names"
 else
   fail "LIVENESS_WORKFLOW vanished from scripts/startup_failure_patrol.sh" \

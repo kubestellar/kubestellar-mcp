@@ -68,8 +68,30 @@ fail() {
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 RUNBOOK="$ROOT/runbooks/mcp-server-operations/ci-incidents-and-escalation.md"
 CANARY="$ROOT/.github/workflows/alert-canary.yml"
+# Since the #1796 patrol split the mode bodies and shared constants
+# live in the family modules the entry sources. PATROL_SCRIPT stays
+# the entry path (existence checks and suite-invocation reads keep
+# their original shape); PATROL_TEXT is the concatenated source of
+# the entry plus every module it sources, so the content pins below
+# keep reading the same text the pre-split monolith held.
 PATROL_SCRIPT="$ROOT/scripts/startup_failure_patrol.sh"
-PATROL_SUITE="$ROOT/scripts/__tests__/startup-failure-patrol.test.sh"
+PATROL_TEXT="$(cat "$PATROL_SCRIPT" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/patrol-common.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/modes.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/burst.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/canary.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/liveness.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/stuck.sh" \
+  "$ROOT/scripts/lib/startup-failure-patrol-modes/dedup.sh" \
+)"
+# Since the #1796 patrol split the suite is nine family parts
+# (startup-failure-patrol.<part>.test.sh) sharing one helpers
+# scaffold. The existence pin matches the parts by their family glob
+# (the pr-target-burst shape, quoted so shellcheck keeps it a literal
+# pattern): any surviving part satisfies the pin, a deleted part is
+# still caught by the mode-registry drift suite's case-3 corpus
+# walk, and a suite wholly retired by a future split must repoint
+# this glob in the same PR.
 
 for f in "$RUNBOOK" "$CANARY" "$PATROL_SCRIPT"; do
   if [ ! -f "$f" ]; then
@@ -132,7 +154,7 @@ fi
 # Case 2: the documented backstop command stays real. Item 14's
 # by-hand count is the manual backstop between canary runs, so the
 # command it prints must keep naming the mode that exists.
-if grep -q 'event-caller-failure-count)' "$PATROL_SCRIPT"; then
+if grep -q 'event-caller-failure-count)' <<< "$PATROL_TEXT"; then
   pass "the event-caller-failure-count mode exists in the patrol script"
 else
   fail "the event-caller-failure-count mode vanished from scripts/startup_failure_patrol.sh" \
@@ -144,10 +166,10 @@ else
   fail "item 14's by-hand backstop no longer names the mode" \
     "the backstop command is what makes the gap actionable between canary runs; restore it in the same PR as this test's expectations"
 fi
-if [ -f "$PATROL_SUITE" ]; then
+if ls "$ROOT"/scripts/__tests__/startup-failure-patrol.*.test.sh >/dev/null 2>&1; then
   pass "the patrol's regression suite exists beside its script"
 else
-  fail "scripts/__tests__/startup-failure-patrol.test.sh not found" \
+  fail "no scripts/__tests__/startup-failure-patrol.*.test.sh part found" \
     "the patrol script is CI-gated only through its test; a missing suite means the tested half is unguarded"
 fi
 

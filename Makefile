@@ -142,7 +142,7 @@ shell-lint:
 	# on (kubestellar-mcp#802), so this must catch real bugs (warning and
 	# above); style/info-level nits (e.g. SC2016 on an intentionally
 	# single-quoted sed literal) are not worth failing the build over.
-	shellcheck --severity=warning scripts/*.sh scripts/__tests__/*.sh
+	shellcheck --severity=warning scripts/*.sh scripts/lib/startup-failure-patrol-modes/*.sh scripts/__tests__/*.sh
 
 .PHONY: help
 help:
