@@ -1,5 +1,23 @@
 # Session: review-fix pass on PR #1806 (patrol split, issue #1796)
 
+Attempt 3 of 6 (Hive-Fix-Attempt: 3/6), 2026-12-24.
+
+## Review finding addressed this pass
+
+1. (medium) The attempt-2 lib-walk change made the documented-form
+   case (issue #1808's `<manifest> --strict` form, no explicit root)
+   stale: `build_fixture` plants an 810-line
+   `scripts/lib/patrol-modes/hot_module.sh` in every fixture, but
+   that case's manifest listed only three of the four fixture files,
+   so the new recursive scripts/lib strict walk correctly failed the
+   case's clean-fixture expectation - the one red check in the build
+   job (CI run 51501446993, `check-file-size-ratchet.test.sh` 1/15).
+   Fixed by adding the `hot_module.sh 850` row to that case's
+   manifest, exactly as the fully-listed case at the top of the
+   strict block already does. No SUT change: the checker behaved
+   correctly; the fixture's manifest was incomplete. Suite back to
+   15/15, full battery 63/63.
+
 Attempt 2 of 6 (Hive-Fix-Attempt: 2/6), 2026-12-23.
 
 ## Review findings addressed

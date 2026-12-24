@@ -203,6 +203,7 @@ cp "$SUT" "$WORK/scripts/check-file-size-ratchet.sh"
 cat > "$WORK/manifest.txt" <<'M'
 scripts/hot_patrol.sh 900
 scripts/__tests__/mild.test.sh 500
+scripts/lib/patrol-modes/hot_module.sh 850
 runbooks/ops/guide.md 400
 M
 OUT="$(cd "$WORK" && bash scripts/check-file-size-ratchet.sh manifest.txt --strict 2>&1)" && RC=0 || RC=$?
