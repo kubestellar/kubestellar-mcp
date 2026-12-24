@@ -24,7 +24,16 @@ LABEL io.modelcontextprotocol.server.name="io.github.kubestellar/kubestellar-mcp
 USER nonroot:nonroot
 
 # The MCP server uses stdio transport (not HTTP), so a process-existence check
-# is the appropriate liveness signal. This catches OOM kills, panics, and hangs.
+# is the appropriate image-level liveness signal: it catches the failure classes
+# that remove the process (OOM kills, panics that terminate the process). It
+# does NOT catch hangs - a hung process still exists, so pgrep keeps succeeding
+# and the verdict stays healthy - nor panics recovered inside the server that
+# leave it wedged but running. For those classes use the stdin/stdout
+# connectivity check in runbooks/mcp-server-operations/
+# container-health-metrics-and-telemetry.md (Container Health Verification), or
+# the /healthz listener when the server is started with --metrics-addr.
+# scripts/__tests__/dockerfile-healthcheck-doc-drift.test.sh pins this comment
+# and the runbook's section together.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD pgrep -x kubestellar-ops > /dev/null || exit 1
 

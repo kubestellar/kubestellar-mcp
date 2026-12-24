@@ -35,6 +35,17 @@ curl -sf http://<metrics-addr>/healthz
 
 `/healthz` only confirms the HTTP listener/process is alive (no clusters or downstream dependencies are checked) — it is not a substitute for the tool-level diagnostics above. When `--metrics-addr` is not set, this endpoint does not exist and the process/exit-code checks above are the only options.
 
+### Read the image's built-in health status
+
+The published image (`ghcr.io/kubestellar/kubestellar-mcp`) carries its own `HEALTHCHECK` instruction (Dockerfile, `pgrep -x kubestellar-ops` at a 30s interval with a 5s timeout and 3 retries), so Docker, Podman, and orchestrators that honor image-level health checks (Docker Swarm, Nomad's docker driver, ECS with an inherited `healthCheck`) maintain a health verdict without any operator configuration:
+
+```bash
+docker inspect <container_id> --format '{{.State.Health.Status}}'
+# Expected: healthy
+```
+
+Read the verdict for exactly what it proves: **`healthy` means the `kubestellar-ops` process exists in the container's PID namespace — nothing more.** It catches the failure classes that remove the process (OOM kills, panics that terminate the process) but **not hangs**: a hung, deadlocked, or wedged-but-running server still matches pgrep, so the verdict stays `healthy` through the exact class this runbook's stdin/stdout connectivity check (above) and the `MCPServerResponseWriteFailures`/`MCPServerScrapeTargetDown` signals (when `--metrics-addr` is set) exist to catch. An `unhealthy` verdict, conversely, means the process is gone — go straight to the exit-code check below for why. Do not wire alerting or restart policy to the verdict alone expecting hang coverage; the Dockerfile's HEALTHCHECK comment carries the same caveat, and `scripts/__tests__/dockerfile-healthcheck-doc-drift.test.sh` holds the two surfaces together.
+
 ---
 
 ## Diagnosing Silent Failures
