@@ -38,13 +38,16 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
 # build_fixture lays out a miniature repo tree: one hot script past the
-# 800-line default ceiling, one in-range suite, and a runbook.
+# 800-line default ceiling, one in-range suite, a runbook, and one
+# hot module under a scripts/lib sub-directory (the #1796 patrol
+# split's shape: the mode families live in scripts/lib/).
 build_fixture() {
   local d="$1"
-  mkdir -p "$d/scripts/__tests__" "$d/runbooks/ops"
+  mkdir -p "$d/scripts/__tests__" "$d/scripts/lib/patrol-modes" "$d/runbooks/ops"
   seq 1 850 > "$d/scripts/hot_patrol.sh"
   seq 1 400 > "$d/scripts/__tests__/mild.test.sh"
   seq 1 300 > "$d/runbooks/ops/guide.md"
+  seq 1 810 > "$d/scripts/lib/patrol-modes/hot_module.sh"
 }
 
 # run_sut runs the checker in fixture dir $1 with manifest $2 and
@@ -148,6 +151,7 @@ build_fixture "$WORK"
 cat > "$WORK/manifest.txt" <<'M'
 scripts/hot_patrol.sh 900
 scripts/__tests__/mild.test.sh 500
+scripts/lib/patrol-modes/hot_module.sh 850
 runbooks/ops/guide.md 400
 M
 run_sut "$WORK" "$WORK/manifest.txt" --strict
@@ -156,6 +160,26 @@ if [ "$RC" -eq 0 ]; then
 else
   fail "strict mode passes when every hot file is listed" "rc=$RC out=$OUT"
 fi
+
+# --- strict: a hot file under scripts/lib cannot hide from the walk ----------
+# The #1796 patrol split's shape: a monolith's bulk moved into
+# scripts/lib/<family>/ modules. Before the lib arm, a 900-line file
+# planted there passed strict green with every top-level row listed -
+# the directory-shaped equivalent of deleting a manifest row. The walk
+# must reach it at any depth under scripts/lib.
+build_fixture "$WORK"
+cat > "$WORK/manifest.txt" <<'M'
+scripts/hot_patrol.sh 900
+scripts/__tests__/mild.test.sh 500
+runbooks/ops/guide.md 400
+M
+run_sut "$WORK" "$WORK/manifest.txt" --strict
+if [ "$RC" -eq 1 ] && grep -q "scripts/lib/patrol-modes/hot_module.sh exceeds the 800-line default ceiling but has no manifest row" <<< "$OUT"; then
+  pass "strict mode fails an unlisted hot module under scripts/lib (split-bulk cannot hide)"
+else
+  fail "strict mode fails an unlisted hot module under scripts/lib (split-bulk cannot hide)" "rc=$RC out=$OUT"
+fi
+
 
 # --- documented form <manifest> --strict, no explicit root (issue #1808) ----
 # The usage line documents `check-file-size-ratchet.sh <manifest>

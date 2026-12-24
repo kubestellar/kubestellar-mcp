@@ -95,9 +95,12 @@ PATROL_TEXT="$(cat "$PATROL_SCRIPT" \
 )"
 # Since the #1796 patrol split the suite is nine family parts
 # (startup-failure-patrol.<part>.test.sh) sharing one helpers
-# scaffold; the existence pin accepts any part (the parts carry the
-# same regression coverage the single file did).
-PATROL_SUITE="$ROOT/scripts/__tests__/startup-failure-patrol.burst.test.sh"
+# scaffold. The existence pin matches the parts by their family glob
+# (the pr-target-burst shape, quoted so shellcheck keeps it a literal
+# pattern): any surviving part satisfies the pin, a deleted part is
+# still caught by the mode-registry drift suite's case-3 corpus
+# walk, and a suite wholly retired by a future split must repoint
+# this glob in the same PR.
 
 if [ ! -f "$RUNBOOK" ]; then
   echo "stuck-queued-wiring-doc-drift.test.sh: runbook not found at $RUNBOOK" >&2
@@ -194,10 +197,10 @@ else
   fail "the stuck-queued-count mode vanished from scripts/startup_failure_patrol.sh" \
     "item 12's backstop command invokes it by name; repoint the paragraph (and the canary step, if wired) in the same PR"
 fi
-if [ -f "$PATROL_SUITE" ]; then
+if ls "$ROOT"/scripts/__tests__/startup-failure-patrol.*.test.sh >/dev/null 2>&1; then
   pass "the patrol's regression suite exists beside its script"
 else
-  fail "scripts/__tests__/startup-failure-patrol.test.sh not found" \
+  fail "no scripts/__tests__/startup-failure-patrol.*.test.sh part found" \
     "the patrol script is CI-gated only through its test; a missing suite means the tested half is unguarded"
 fi
 

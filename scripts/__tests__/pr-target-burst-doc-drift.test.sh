@@ -423,12 +423,13 @@ if grep -qF 'issues/1405)' "$RUNBOOK" && ! grep -qF 'supersedes the collateral-c
 else
   pass "no live-tracker citation of the closed #1405 without a superseded-by qualifier"
 fi
-
 # Case 16: the tested half the runbook names is real on disk (a
 # removal rots the runbook's step-5 citation, exactly as #1405's
-# rotted). Post-#1796 split, PATROL_TEXT = entry + family modules.
+# rotted). Post-#1796 split, PATROL_TEXT = entry + the seven family
+# modules the entry sources, hard-listed NOT globbed - an unsourced
+# module must not satisfy these pins.
 PATROL_SCRIPT="$ROOT/scripts/startup_failure_patrol.sh"
-PATROL_TEXT="$(cat "$PATROL_SCRIPT" "$ROOT"/scripts/lib/startup-failure-patrol-modes/*.sh)"
+PATROL_TEXT="$(cat "$PATROL_SCRIPT" "$ROOT"/scripts/lib/startup-failure-patrol-modes/{patrol-common,modes,burst,canary,liveness,stuck,dedup}.sh)"
 if [ -f "$PATROL_SCRIPT" ]; then
   pass "scripts/startup_failure_patrol.sh exists, as the runbook's step 5 cites"
 else
@@ -438,10 +439,9 @@ fi
 if ls "$ROOT"/scripts/__tests__/startup-failure-patrol.*.test.sh >/dev/null 2>&1; then
   pass "the patrol's regression suite exists beside its script"
 else
-  fail "scripts/__tests__/startup-failure-patrol.test.sh not found" \
+  fail "no scripts/__tests__/startup-failure-patrol.*.test.sh part found" \
     "the patrol script is CI-gated only through its test; a missing suite means the tested half is unguarded"
 fi
-
 # Case 17: the 17:16 UTC re-verification stays recorded (kubestellar-mcp#1472,
 # second reopen). The first-firing section (case 10c) hands the count record
 # to the patrol's own dated comments in its tracker; this subsection is the

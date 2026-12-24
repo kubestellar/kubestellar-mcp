@@ -86,9 +86,12 @@ PATROL_TEXT="$(cat "$PATROL_SCRIPT" \
 )"
 # Since the #1796 patrol split the suite is nine family parts
 # (startup-failure-patrol.<part>.test.sh) sharing one helpers
-# scaffold; the existence pin accepts any part (the parts carry the
-# same regression coverage the single file did).
-PATROL_SUITE="$ROOT/scripts/__tests__/startup-failure-patrol.burst.test.sh"
+# scaffold. The existence pin matches the parts by their family glob
+# (the pr-target-burst shape, quoted so shellcheck keeps it a literal
+# pattern): any surviving part satisfies the pin, a deleted part is
+# still caught by the mode-registry drift suite's case-3 corpus
+# walk, and a suite wholly retired by a future split must repoint
+# this glob in the same PR.
 
 for f in "$RUNBOOK" "$CANARY" "$PATROL_SCRIPT"; do
   if [ ! -f "$f" ]; then
@@ -163,10 +166,10 @@ else
   fail "item 14's by-hand backstop no longer names the mode" \
     "the backstop command is what makes the gap actionable between canary runs; restore it in the same PR as this test's expectations"
 fi
-if [ -f "$PATROL_SUITE" ]; then
+if ls "$ROOT"/scripts/__tests__/startup-failure-patrol.*.test.sh >/dev/null 2>&1; then
   pass "the patrol's regression suite exists beside its script"
 else
-  fail "scripts/__tests__/startup-failure-patrol.test.sh not found" \
+  fail "no scripts/__tests__/startup-failure-patrol.*.test.sh part found" \
     "the patrol script is CI-gated only through its test; a missing suite means the tested half is unguarded"
 fi
 
