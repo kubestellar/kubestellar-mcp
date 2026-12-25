@@ -82,8 +82,13 @@ jobs:
       # direct push, so the fold can never publish by pushing main
       # (GH006). It publishes through a PR instead: push a dated fold
       # branch, open the PR, let the required checks run on it, and
-      # Tide (or a maintainer) merges. The fold script skips exact
-      # duplicate bullets, so stacking folds on one PR is safe.
+      # Tide (or a maintainer) merges. The fold script performs no
+      # duplicate-skip (kubestellar-mcp#1819): it moves every
+      # [Unreleased] bullet it finds unconditionally, so a fold cut
+      # from a stale base re-appends bullets main has already merged
+      # into the staged section. The reuse path is safe only while
+      # the reused branch's base is current; see the needs-rebase
+      # strand section in runbooks/release-rollback.md.
       - name: Mint KubeStellar MCP App token
         id: app-token
         continue-on-error: true # fall back to GITHUB_TOKEN if the App is not installed
@@ -115,8 +120,13 @@ jobs:
           # A fold PR still open from a previous day (waiting on review or
           # Tide) must not make this run fail with "a pull request for this
           # branch already exists": reuse it by pushing today's fold onto
-          # its branch instead of opening a second PR. The fold script skips
-          # exact duplicate bullets, so stacking folds on one PR is safe.
+          # its branch instead of opening a second PR. The fold script
+          # performs no duplicate-skip (kubestellar-mcp#1819), so this is
+          # safe only when the checkout below carries current main: the
+          # actions/checkout step at the top of this job checks out the
+          # workflow's own ref (the scheduled run's main), which is current
+          # at run time. A stale reused PR still needs a rebase before
+          # merge (the needs-rebase strand in runbooks/release-rollback.md).
           # The probe must filter fork PRs out (isCrossRepository): a fork
           # PR's head ref name is attacker-chosen, so matching on the ref
           # prefix alone lets anyone steer this workflow's write credential
