@@ -79,7 +79,7 @@ File an issue or comment here to influence what gets prioritized.
 ### A2A (Agent-to-Agent) protocol
 - Evaluate implementing A2A server protocol so kubestellar-mcp can participate in multi-agent orchestration pipelines
 - Target: LangChain, CrewAI, AutoGen as consumer frameworks
-- Related: kubestellar/kubestellar#3790 and the [kubestellar/a2a](https://github.com/kubestellar/a2a) repository (KubeStellar's A2A and MCP server component); coordinate before starting new A2A work here so the two efforts do not diverge
+- Related: [kubestellar/a2a](https://github.com/kubestellar/a2a) (KubeStellar's earlier A2A and MCP server component; **archived 2026-04-28**, last commit that day, last release `v1.0.0` 2025-12-03) and its promotion thread kubestellar/kubestellar#3790 (closed stale 2026-11-17, announcement landed in kubestellar/docs#5722) — there is no active sibling effort to coordinate with, so any A2A work here starts from this repository's own decision on direction (revive the component's approach, or proceed independently) rather than cross-repo coordination
 
 ### Observability
 - [x] Structured logging for all MCP tool calls (audit trail) — `pkg/mcp/rpcloop.InstrumentToolCall` emits a `klog.InfoS`/`klog.ErrorS` line per dispatched tool call (tool, cluster, duration, trace/span IDs), shared by both `kubestellar-ops` and `kubestellar-deploy`
@@ -114,4 +114,4 @@ File an issue or comment here to influence what gets prioritized.
 
 ---
 
-*Maintained by the KubeStellar MCP sub-project. Last updated: 2026-12-14.*
+*Maintained by the KubeStellar MCP sub-project. Last updated: 2026-12-25.*
