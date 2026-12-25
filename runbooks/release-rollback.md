@@ -100,6 +100,42 @@ reds between daily runs - or when the canary files the fold's
 never-runs tracker and the fold needs performing while the workflow is
 repaired.
 
+**When the fold PR itself is the strand (the needs-rebase state).**
+The fold workflow cuts its branch from whatever `main` the 04:12 UTC
+run checks out, and any `CHANGELOG.md` merge that lands after the
+branch is cut conflicts with it: both sides move the same
+`[Unreleased]` bullets. A fold PR that misses its day's maintainer
+touch therefore goes `needs-rebase` (tide fails "PR has a merge
+conflict"; its `pull_request` workflow runs sit at `action_required`
+with no required check reporting), and the gate it exists to drain
+stays armed on `main` - the very treadmill the fold landed to end,
+held open by the fold's own PR. The canary's fold-liveness leg cannot
+see this state: it counts runs (the workflow ran, so the leg is
+green), not merges (the fold's result never reached `main`). Diagnose
+with the gate, not the Actions tab:
+
+```sh
+scripts/fold-unreleased-changelog.sh --check
+# exit 1 + status":"pending"  => bullets still under [Unreleased] on
+# this main: the fold PR has not landed (stranded, or the day's fold
+# has not run yet - check the PR, not the run count)
+# exit 0                      => the fold reached main; nothing to do
+```
+
+The remedy is mechanical: rebase the open fold PR onto current `main`
+and re-run the fold script on the rebased tree (it folds the newer
+bullets alongside the older ones), or close the stranded PR and push a
+fresh `changelog/fold-*` branch cut from current `main`. Do NOT
+resolve the conflict by keeping both sides' versions of the same
+bullet, and do not trust the workflow's reuse path to converge for
+you: the fold script moves every `[Unreleased]` bullet it finds
+unconditionally - it performs no duplicate-skip, so a fold run on a
+stale base (what the reuse path's force-push produces) re-appends
+bullets that `main` already merged into the staged section. The
+strand's deadline is the next weekly stable window (Sunday 05:00 UTC):
+a `--check` exit 1 that survives to that window reds the release's
+`Changelog pre-flight` and costs the stable its slot.
+
 **Performing the promotion will not redden the containment suite.**
 `scripts/__tests__/changelog-tag-containment-drift.test.sh` (the #1457
 mislabel guard) skips a version section whose tag does not exist yet -
