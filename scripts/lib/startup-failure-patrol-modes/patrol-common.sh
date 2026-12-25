@@ -105,6 +105,24 @@ UNVALIDATED_ACTION_VOCABULARY="none|issue|comment|unknown"
 # branch's filings, `unknown` the unbound default - never `none`.
 EVENT_CALLER_ACTION_VOCABULARY="none|issue|comment|cancel_clean|unknown"
 
+# The patrol-summary mode's own action leg (mcp #1818, the #1595
+# shape applied to the PATROL_SUMMARY record): the workflow's
+# summary step binds PATROL_ACTION from the burst steps' outcomes -
+# commented/filed on burst arms, clean-window-all-clear/
+# clean-window-no-tracker on clean-window arms, skipped on a dead
+# query - and the unbound default is the literal unknown (never
+# none: an absent measurement is not a measured did-nothing, the
+# same absent-measurement polarity every action leg carries). The
+# kebab-case clean-window-* values are the workflow's actual
+# binding set, not the usage block's old snake_case guess (the
+# drift this constant closes). `comment` (snake_case, burst-only)
+# is the documented by-hand command's word: the runbook's manual
+# backstop predates the kebab-case set, so the mode accepts it on a
+# burst window rather than breaking the backstop; the workflow
+# binds the kebab-case `commented`. The case spelling in
+# patrol_run_patrol_summary mirrors the members exactly.
+PATROL_ACTION_VOCABULARY="unknown|skipped|commented|filed|comment|clean-window-all-clear|clean-window-no-tracker"
+
 # The watch table for the event-caller-failure-count mode (#1712,
 # the kb #4311 port, widened to the seven-member class by #1715):
 # the seven event-triggered workflows that delegate their entire

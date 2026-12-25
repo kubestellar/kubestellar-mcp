@@ -244,14 +244,78 @@ patrol_run_patrol_summary() {
     require REPOSITORY
     require PATROL_STATUS
     require RUN_COUNT
+    # The action leg's fail-fast vocabulary check (mcp #1818, the
+    # #1595 shape canary-summary carries for every one of its legs):
+    # the leg is the one grep-able word distinguishing a clean
+    # window, a filing and a dead query, and the workflow's binding
+    # is the only writer - a typo'd rebind (clean-window-notracker,
+    # file instead of filed) would otherwise emit a corrupted record
+    # on every run with nothing red, because nothing validated the
+    # leg and no suite pinned the vocabulary. Out-of-vocabulary
+    # values exit 1 BEFORE any emission: a partial record is worse
+    # than none (the exact contract the canary mode documents), so
+    # the refusal shape matches it. The closed set is the shared
+    # PATROL_ACTION_VOCABULARY constant (patrol-common.sh), the
+    # workflow's actual binding set plus the unbound default - not
+    # the usage block's old snake_case set, which named four values
+    # no wiring ever emitted.
+    patrol_action="${PATROL_ACTION:-unknown}"
+    case "$patrol_action" in
+      unknown|skipped|commented|filed|comment|clean-window-all-clear|clean-window-no-tracker) ;;
+      *)
+        echo "startup_failure_patrol.sh: patrol-summary: PATROL_ACTION must be one of ${PATROL_ACTION_VOCABULARY} (got '${patrol_action}')" >&2
+        exit 1
+        ;;
+    esac
+    # The status/action coherence cross-checks (the #1595/#1599 pair
+    # canary-summary carries): a measured status pins what its action
+    # leg may say, because the workflow writes the action on the exit
+    # path its measurement selected - a pass only reaches the
+    # clean-window arms, a burst only the filing arms, and a dead
+    # query cannot have done anything about a window it never read.
+    # An unknown action with a measured status is a dropped binding,
+    # not a did-nothing reading (the absent-measurement polarity).
+    # `comment` stays accepted on burst for a hand-run record (the
+    # pre-validation corpus's comment word) - the workflow binds
+    # commented, but the by-hand command in the runbook predates the
+    # kebab-case set and refusing it would break the documented
+    # manual backstop without a runbook flip this change does not
+    # carry.
+    if [ "$PATROL_STATUS" = "query_error" ]; then
+      case "$patrol_action" in
+        skipped|unknown) ;;
+        *)
+          echo "startup_failure_patrol.sh: patrol-summary: a query_error PATROL_STATUS requires PATROL_ACTION skipped or unknown (got '${patrol_action}')" >&2
+          exit 1
+          ;;
+      esac
+    fi
+    if [ "$PATROL_STATUS" = "pass" ]; then
+      case "$patrol_action" in
+        clean-window-all-clear|clean-window-no-tracker|unknown) ;;
+        *)
+          echo "startup_failure_patrol.sh: patrol-summary: a pass PATROL_STATUS requires a clean-window PATROL_ACTION (got '${patrol_action}')" >&2
+          exit 1
+          ;;
+      esac
+    fi
+    if [ "$PATROL_STATUS" = "burst" ]; then
+      case "$patrol_action" in
+        commented|filed|comment|unknown) ;;
+        *)
+          echo "startup_failure_patrol.sh: patrol-summary: a burst PATROL_STATUS requires a filing PATROL_ACTION (got '${patrol_action}')" >&2
+          exit 1
+          ;;
+      esac
+    fi
     printf 'PATROL_SUMMARY: {"status":"%s","run_count":"%s","lookback_hours":%s,"action":"%s"}\n' \
-      "$PATROL_STATUS" "$RUN_COUNT" "$lookback_hours" "${PATROL_ACTION:-unknown}"
+      "$PATROL_STATUS" "$RUN_COUNT" "$lookback_hours" "$patrol_action"
     if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
       printf '### Patrol summary\n\n' >> "$GITHUB_STEP_SUMMARY"
       printf '| status | run_count | lookback_hours | action |\n' >> "$GITHUB_STEP_SUMMARY"
       printf '|--------|-----------|----------------|--------|\n' >> "$GITHUB_STEP_SUMMARY"
       printf '| %s | %s | %s | %s |\n' \
-        "$PATROL_STATUS" "$RUN_COUNT" "$lookback_hours" "${PATROL_ACTION:-unknown}" \
+        "$PATROL_STATUS" "$RUN_COUNT" "$lookback_hours" "$patrol_action" \
         >> "$GITHUB_STEP_SUMMARY"
     fi
     if [ "$PATROL_STATUS" != "pass" ] && [ "$PATROL_STATUS" != "burst" ]; then

@@ -508,21 +508,33 @@ assert_contains "clean-window-body missing env message" "$output" \
   'missing required env var REPOSITORY'
 
 # --- 16. patrol-summary pass/burst emit the record and exit 0 ---
+# The action values are the workflow's real binding set (mcp #1818):
+# clean-window-* on the pass arms, commented/filed on the burst arms
+# - the kebab-case words the summary step's PATROL_ACTION expression
+# writes, not the pre-validation snake_case corpus values.
 output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
-  PATROL_STATUS=pass RUN_COUNT=0 LOOKBACK_HOURS=26 PATROL_ACTION=clean_window \
+  PATROL_STATUS=pass RUN_COUNT=0 LOOKBACK_HOURS=26 PATROL_ACTION=clean-window-no-tracker \
   "$SCRIPT" patrol-summary 2>&1)
 code=$?
 assert_exit_code "patrol-summary pass exit" 0 "$code"
 assert_contains "patrol-summary pass line" "$output" \
-  'PATROL_SUMMARY: {"status":"pass","run_count":"0","lookback_hours":26,"action":"clean_window"}'
+  'PATROL_SUMMARY: {"status":"pass","run_count":"0","lookback_hours":26,"action":"clean-window-no-tracker"}'
 
 output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
-  PATROL_STATUS=burst RUN_COUNT=83 LOOKBACK_HOURS=26 PATROL_ACTION=comment \
+  PATROL_STATUS=burst RUN_COUNT=83 LOOKBACK_HOURS=26 PATROL_ACTION=commented \
   "$SCRIPT" patrol-summary 2>&1)
 code=$?
 assert_exit_code "patrol-summary burst exit" 0 "$code"
 assert_contains "patrol-summary burst line" "$output" \
-  'PATROL_SUMMARY: {"status":"burst","run_count":"83","lookback_hours":26,"action":"comment"}'
+  'PATROL_SUMMARY: {"status":"burst","run_count":"83","lookback_hours":26,"action":"commented"}'
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_STATUS=burst RUN_COUNT=83 LOOKBACK_HOURS=26 PATROL_ACTION=filed \
+  "$SCRIPT" patrol-summary 2>&1)
+code=$?
+assert_exit_code "patrol-summary filed exit" 0 "$code"
+assert_contains "patrol-summary filed line" "$output" \
+  'PATROL_SUMMARY: {"status":"burst","run_count":"83","lookback_hours":26,"action":"filed"}'
 
 # --- 17. patrol-summary query_error emits unknown then exits 1 ---
 output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
@@ -547,20 +559,85 @@ assert_contains "patrol-summary bogus-status still emits" "$output" \
 # --- 19. patrol-summary appends the GITHUB_STEP_SUMMARY table when set ---
 summary_file="$(mktemp)"
 output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
-  PATROL_STATUS=burst RUN_COUNT=83 LOOKBACK_HOURS=26 PATROL_ACTION=comment \
+  PATROL_STATUS=burst RUN_COUNT=83 LOOKBACK_HOURS=26 PATROL_ACTION=commented \
   GITHUB_STEP_SUMMARY="$summary_file" \
   "$SCRIPT" patrol-summary 2>&1)
 code=$?
 assert_exit_code "patrol-summary summary-file exit" 0 "$code"
 assert_contains "patrol-summary stdout line" "$output" \
-  'PATROL_SUMMARY: {"status":"burst","run_count":"83","lookback_hours":26,"action":"comment"}'
+  'PATROL_SUMMARY: {"status":"burst","run_count":"83","lookback_hours":26,"action":"commented"}'
 assert_contains "patrol-summary step-summary heading" "$(cat "$summary_file")" \
   '### Patrol summary'
 assert_contains "patrol-summary step-summary table" "$(cat "$summary_file")" \
-  '| burst | 83 | 26 | comment |'
+  '| burst | 83 | 26 | commented |'
 assert_not_contains "patrol-summary step-summary not on stdout" "$output" \
   '### Patrol summary'
 rm -f "$summary_file"
+
+# --- 19b. patrol-summary refuses an out-of-vocabulary action before ---
+# --- any emission (mcp #1818: a partial record is worse than none) ---
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_STATUS=pass RUN_COUNT=0 LOOKBACK_HOURS=26 PATROL_ACTION=total-garbage \
+  "$SCRIPT" patrol-summary 2>&1)
+code=$?
+assert_exit_code "patrol-summary garbage-action exit" 1 "$code"
+assert_contains "patrol-summary garbage-action message" "$output" \
+  "PATROL_ACTION must be one of"
+assert_not_contains "patrol-summary garbage-action emits nothing" "$output" \
+  'PATROL_SUMMARY:'
+
+# The usage block's old snake_case value is exactly the drift the
+# validation closes: clean_window names no binding the workflow ever
+# wrote, so it must refuse like any other out-of-vocabulary word.
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_STATUS=pass RUN_COUNT=0 LOOKBACK_HOURS=26 PATROL_ACTION=clean_window \
+  "$SCRIPT" patrol-summary 2>&1)
+code=$?
+assert_exit_code "patrol-summary snake_case-action exit" 1 "$code"
+assert_contains "patrol-summary snake_case-action message" "$output" \
+  "PATROL_ACTION must be one of"
+assert_not_contains "patrol-summary snake_case-action emits nothing" "$output" \
+  'PATROL_SUMMARY:'
+
+# --- 19c. patrol-summary refuses an incoherent status/action pair ---
+# --- (the #1595 shape: a pass window cannot have filed anything) ---
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_STATUS=pass RUN_COUNT=0 LOOKBACK_HOURS=26 PATROL_ACTION=filed \
+  "$SCRIPT" patrol-summary 2>&1)
+code=$?
+assert_exit_code "patrol-summary pass-filed exit" 1 "$code"
+assert_contains "patrol-summary pass-filed message" "$output" \
+  'a pass PATROL_STATUS requires a clean-window PATROL_ACTION'
+assert_not_contains "patrol-summary pass-filed emits nothing" "$output" \
+  'PATROL_SUMMARY:'
+
+# A burst window cannot read as the clean-window no-op either.
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_STATUS=burst RUN_COUNT=83 LOOKBACK_HOURS=26 PATROL_ACTION=clean-window-all-clear \
+  "$SCRIPT" patrol-summary 2>&1)
+code=$?
+assert_exit_code "patrol-summary burst-cleanwindow exit" 1 "$code"
+assert_contains "patrol-summary burst-cleanwindow message" "$output" \
+  'a burst PATROL_STATUS requires a filing PATROL_ACTION'
+
+# A dead query cannot have done anything about a window it never read.
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_STATUS=query_error RUN_COUNT=unknown LOOKBACK_HOURS=26 PATROL_ACTION=filed \
+  "$SCRIPT" patrol-summary 2>&1)
+code=$?
+assert_exit_code "patrol-summary queryerror-filed exit" 1 "$code"
+assert_contains "patrol-summary queryerror-filed message" "$output" \
+  'a query_error PATROL_STATUS requires PATROL_ACTION skipped or unknown'
+
+# The by-hand command's comment word stays accepted on burst (the
+# documented manual backstop predates the kebab-case set).
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_STATUS=burst RUN_COUNT=83 LOOKBACK_HOURS=26 PATROL_ACTION=comment \
+  "$SCRIPT" patrol-summary 2>&1)
+code=$?
+assert_exit_code "patrol-summary handrun-comment exit" 0 "$code"
+assert_contains "patrol-summary handrun-comment line" "$output" \
+  'PATROL_SUMMARY: {"status":"burst","run_count":"83","lookback_hours":26,"action":"comment"}'
 
 # --- 20. patrol-summary missing env vars ---
 output=$(REPOSITORY="kubestellar/kubestellar-mcp" RUN_COUNT=0 \
