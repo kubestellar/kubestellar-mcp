@@ -237,7 +237,7 @@ while IFS= read -r match; do
   value="${value#*PATROL_ACTION=}"
   value="${value%% *}"
   context="$(sed -n "$((lineno > 16 ? lineno - 16 : 1)),${lineno}p" "$BURST_SUITE")"
-  if printf '%s' "$context" | grep -qE 'refuses an out-of-vocabulary|refuses an incoherent'; then
+  if grep -qE 'refuses an out-of-vocabulary|refuses an incoherent' <<< "$context"; then
     continue
   fi
   CORPUS_VALUES="$CORPUS_VALUES $value"
