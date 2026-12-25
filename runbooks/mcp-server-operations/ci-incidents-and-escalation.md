@@ -1241,7 +1241,15 @@ one duplicated comment, not the record.
    `patrol-summary` emits the single-line
    `PATROL_SUMMARY: {"status","run_count","lookback_hours","action"}`
    outcome record that keeps a clean window, a detected burst and a
-   dead query distinguishable in the job log. The workflow's dedup
+   dead query distinguishable in the job log. The record's `action`
+   leg is validated (issue #1818): the closed vocabulary is
+   `unknown|skipped|commented|filed|comment|clean-window-all-clear|
+   clean-window-no-tracker` (the workflow's actual binding set, plus
+   `comment` for the by-hand command), an out-of-vocabulary value
+   exits 1 before any emission, and the status/action pair is
+   cross-checked (a pass requires a clean-window action, a burst a
+   filing action, a dead query skipped/unknown) - the same
+   fail-fast contract `canary-summary` carries for its legs. The workflow's dedup
    check runs on a clean window too (`always() &&` the list step's
    success), so a clean window with an open tracker posts its
    all-clear comment, and a dead query still skips it and reds the job

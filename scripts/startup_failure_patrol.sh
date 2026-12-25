@@ -314,15 +314,24 @@
 #     Emits the single-line, machine-readable outcome record for the
 #     patrol run itself: `PATROL_SUMMARY:
 #     {"status":"pass|burst|query_error","run_count":"0|N|unknown",
-#     "lookback_hours":26,"action":"none|issue|comment|clean_window|
-#     skipped"}` plus the generic $GITHUB_STEP_SUMMARY table when that
-#     variable is set (the same convention check-g204-ledger.sh and
+#     "lookback_hours":26,"action":"unknown|skipped|commented|filed|
+#     clean-window-all-clear|clean-window-no-tracker"}` plus the
+#     generic $GITHUB_STEP_SUMMARY table when that variable is set
+#     (the same convention check-g204-ledger.sh and
 #     check-fuzz-matrix-completeness.sh already use in this repo). The
 #     patrol is the only detector for the burst class, so its own
 #     outcome record is the one place a silently skipped or failing
 #     patrol would otherwise leave nothing grep-able behind: without it
 #     a clean window, a detected burst and a dead query are
-#     indistinguishable in the job log.
+#     indistinguishable in the job log. The action leg is VALIDATED
+#     (mcp #1818): an out-of-vocabulary PATROL_ACTION exits 1 before
+#     any emission (a partial record is worse than none), and the
+#     status/action pair is cross-checked the same way canary-summary
+#     checks its legs - query_error requires skipped|unknown, pass a
+#     clean-window action, burst a filing action (commented|filed,
+#     comment kept for the documented by-hand command). The vocabulary
+#     is the workflow's actual binding set, pinned in both directions
+#     by the patrol-summary-wiring drift suite.
 #   startup_failure_patrol.sh canary-summary
 #     Emits the single-line, machine-readable outcome record for the
 #     ALERT CANARY run itself (#1572, the homebrew-tap #978 /
@@ -512,14 +521,19 @@
 #   PATROL_RUN_URL    - link to the patrol run itself, appended to the
 #                       body when set (used by the workflow)
 #   PATROL_ACTION     - patrol-summary only: what the workflow did
-#                       about the window ("none" for a clean window
-#                       with no open tracking issue, "issue" or
-#                       "comment" when a burst issue was filed or
-#                       commented on, "clean_window" when the
-#                       resolution comment was posted on a still-open
-#                       tracking issue, "skipped" when a later step was
-#                       skipped after a query error); defaults to
-#                       "unknown"
+#                       about the window ("clean-window-no-tracker"
+#                       for a clean window with no open tracking
+#                       issue, "commented" or "filed" when a burst
+#                       issue was commented on or filed,
+#                       "clean-window-all-clear" when the resolution
+#                       comment was posted on a still-open tracking
+#                       issue, "skipped" when a later step was skipped
+#                       after a query error; "comment" is also
+#                       accepted on a burst window for the documented
+#                       by-hand command). Validated against the closed
+#                       vocabulary above (mcp #1818): an
+#                       out-of-vocabulary value exits 1 before any
+#                       emission; defaults to "unknown"
 #   PATROL_LIVENESS   - canary-summary only: the canary's
 #                       patrol-liveness window (its own run count of
 #                       the patrol workflow over a 24h window,
