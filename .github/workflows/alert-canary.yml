@@ -394,6 +394,44 @@ jobs:
           fi
           exit 1
 
+      - name: Check the fold reached main (no armed pre-flight gate)
+        id: fold-outcome
+        # kubestellar-mcp#1819: the fold-liveness leg above counts runs,
+        # not merges - a fold PR that conflicts with a post-04:12Z
+        # CHANGELOG merge goes needs-rebase while the workflow reads
+        # healthy. This leg reads the state the Sunday pre-flight gate
+        # reds on: bullets still under [Unreleased] with a staged
+        # section present. The step needs the repository's tags (the
+        # fold script resolves the staged section by probing the local
+        # tag ref store, never a network call), so the checkout below
+        # fetches them.
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          git fetch --tags origin
+          if scripts/fold-unreleased-changelog.sh --check; then
+            echo "fold outcome: clean (no bullets under [Unreleased])"
+            exit 0
+          fi
+          echo "fold outcome: PENDING - bullets remain under [Unreleased]; the fold PR has not reached main"
+          TITLE="Workflow failure: changelog fold armed the release pre-flight gate"
+          export SEARCH_TITLE="$TITLE"
+          EXISTING="$(bash scripts/startup_failure_patrol.sh select-tracker)"
+          BODY="The daily changelog fold did not reach main: \`scripts/fold-unreleased-changelog.sh --check\` exits 1 (bullets under [Unreleased] with a staged section present), so the weekly stable's Changelog pre-flight gate is armed and the Sunday 05:00 UTC tag attempt will red on it. Check the open changelog/fold-* PR: a merge that touched CHANGELOG.md after the fold branch was cut conflicts with it (both sides move the same [Unreleased] bullets), and the PR needs a rebase-and-refold or a fresh fold branch - see runbooks/release-rollback.md, the needs-rebase strand section. Canary run: https://github.com/$REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --repo "$REPOSITORY" --body "$BODY"
+          else
+            gh label create "workflow-failure" --repo "$REPOSITORY" \
+              --description "Automated: a workflow-failure class the alert gates cannot see" \
+              --color "d93f0b" 2>/dev/null || true
+            gh issue create --repo "$REPOSITORY" --title "$TITLE" \
+              --label "workflow-failure,kind/bug,lifecycle/frozen" --body "$BODY"
+          fi
+          exit 1
+
       - name: Check for event-caller startup failures
         id: event-caller
         # id + outputs: the summary step's event-caller legs read
