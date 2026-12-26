@@ -117,11 +117,15 @@ fi
 
 # Case 2: both legs' vocabularies are validated fail-fast, and the
 # status vocabulary carries no query_error member (the fold
-# script's --check is offline and deterministic).
+# script's --check is offline and deterministic). The grep -A1
+# context read pipes into grep -q, which under pipefail is the
+# SC2337 race class the ced08f1 fix established the here-string
+# shape for: read the context through a command substitution into
+# a here-string instead.
 if grep -qF 'FOLD_OUTCOME_STATUS must be one of ${FOLD_OUTCOME_STATUS_VOCABULARY}' "$CANARY_MODE" \
   && grep -qF 'FOLD_OUTCOME_ACTION must be one of ${FOLD_OUTCOME_ACTION_VOCABULARY}' "$CANARY_MODE" \
   && grep -qF 'case "$canary_fold_outcome_status" in' "$CANARY_MODE" \
-  && grep -A1 'case "$canary_fold_outcome_status" in' "$CANARY_MODE" | grep -q 'unknown|clean|pending) ;;'; then
+  && grep -q 'unknown|clean|pending) ;;' <<< "$(grep -A1 'case "$canary_fold_outcome_status" in' "$CANARY_MODE")"; then
   pass "the mode validates both fold-outcome vocabularies, the status set without query_error"
 else
   fail "a fold-outcome vocabulary validation is missing or carries a query_error member" \
