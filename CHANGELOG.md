@@ -6,6 +6,7 @@
 ### Changed
 
 ### Added
+- Documented the Gatekeeper API-group permissions the six ownership-policy tools need (kubestellar-mcp#1832): the "Kubernetes RBAC" sections of `README.md` and `docs/index.md` now name `templates.gatekeeper.sh` (`constrainttemplates`) and `constraints.gatekeeper.sh` (`k8srequiredlabels`) with a copy-pasteable read-only ClusterRole, where previously only core/apps/batch/rbac groups were covered. Without these rules a Forbidden read is misreported by `get_ownership_policy_status`/`list_ownership_violations` as "policy not installed", so the RBAC gap looks like an absent policy; `commands/k8s-ownership.md` now points at the same section.
 
 ## [v0.9.29] - 2026-12-27
 

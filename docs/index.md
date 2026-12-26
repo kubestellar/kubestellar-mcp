@@ -222,6 +222,30 @@ rules:
 
 For write workflows, add `create`, `update`, `patch`, and `delete` to the resource rules you actually need.
 
+### OPA Gatekeeper ownership-policy tools
+
+The six ownership-policy tools (`check_gatekeeper`, `get_ownership_policy_status`, `list_ownership_violations`, `install_ownership_policy`, `set_ownership_policy_mode`, `uninstall_ownership_policy`) read and write two API groups the rules above do not cover: `templates.gatekeeper.sh` (resource `constrainttemplates`) and `constraints.gatekeeper.sh` (resource `k8srequiredlabels`).
+
+Read-only use (`get_ownership_policy_status`, `list_ownership_violations`) needs `get` on both resources:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubestellar-mcp-gatekeeper-readonly
+rules:
+  - apiGroups: ["templates.gatekeeper.sh"]
+    resources: ["constrainttemplates"]
+    verbs: ["get"]
+  - apiGroups: ["constraints.gatekeeper.sh"]
+    resources: ["k8srequiredlabels"]
+    verbs: ["get"]
+```
+
+Policy management (`install_ownership_policy`, `set_ownership_policy_mode`, `uninstall_ownership_policy`) additionally needs `create`, `update`, and `delete` on the same two resources.
+
+Gatekeeper itself must be installed on the cluster first (in its `gatekeeper-system` namespace); `check_gatekeeper` verifies that using only the core-group permissions the example role above already grants. Note that with the read permissions above missing, `get_ownership_policy_status` and `list_ownership_violations` report the policy as not installed rather than as a permission error, so a Forbidden read looks like an absent policy.
+
 ### Troubleshooting
 
 **Plugins not showing in Discover tab:**
