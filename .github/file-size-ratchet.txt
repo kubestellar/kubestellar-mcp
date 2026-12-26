@@ -34,7 +34,7 @@
 scripts/startup_failure_patrol.sh 801
 scripts/lib/startup-failure-patrol-modes/stuck.sh 585
 scripts/lib/startup-failure-patrol-modes/dedup.sh 438
-scripts/lib/startup-failure-patrol-modes/canary.sh 470
+scripts/lib/startup-failure-patrol-modes/canary.sh 479
 scripts/lib/startup-failure-patrol-modes/liveness.sh 305
 scripts/lib/startup-failure-patrol-modes/patrol-common.sh 315
 scripts/lib/startup-failure-patrol-modes/burst.sh 330

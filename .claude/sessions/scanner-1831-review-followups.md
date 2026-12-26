@@ -41,3 +41,35 @@
 
 Commit: 48e5f1d on `ops/fold-outcome-record-legs` (DCO signed).
 Changelog: one Fixed bullet under [Unreleased]. CI is the verdict.
+
+## Auto-fix attempt 1 (file-size ratchet, 2026-12-26)
+
+Review finding (correctness/high, delta review at head f703d47): the
+48e5f1d delta pushed both grown files past the file-size ratchet -
+canary.sh 479 vs its 470 manifest row, the canary suite 845 vs the
+800-line default ceiling with no row - so check-file-size-ratchet
+--strict reported 2 failures and reddened the build job.
+
+Fix, per the reviewer's two options and the repo's standing
+preference (the earlier head chose "803 -> 799"; a seed row for the
+suite needs maintainer ok):
+
+- .github/file-size-ratchet.txt: canary.sh 470 -> 479, the ced08f1
+  bump-for-grown-content shape (the growth is the review-followup
+  flatten logic, not a regrow).
+- startup-failure-patrol.canary.test.sh: 845 -> 799, comment
+  condensation only - zero assertion lines touched (0 assert_*
+  lines added or removed; the 183-check count is unchanged and the
+  suite passes 183/183). Three if/else pass/fail blocks compacted
+  to the `[ ... ] && pass || fail` one-liner shape
+  check-release-changelog.test.sh already uses; the two multi-line
+  printf checks folded to the same semantics with shorter
+  failure messages.
+
+Red-first on the trimmed suite: reverting canary.sh's delimiter-row
+fix reddens "canary-summary step-summary delimiter row cell count"
+(among the family), so the compaction lost no detection power.
+
+Verified: check-file-size-ratchet --strict OK (11 rows), full
+battery 69/69 files, contributing-count drift green, bash -n on
+both touched files.
