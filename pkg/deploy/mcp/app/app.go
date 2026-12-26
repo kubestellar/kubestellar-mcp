@@ -28,6 +28,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/klog/v2"
 
 	"github.com/kubestellar/kubestellar-mcp/pkg/multicluster"
 )
@@ -342,10 +343,23 @@ func GetAppLogs(ctx context.Context, executor Executor, args json.RawMessage) (i
 		return nil, err
 	}
 
-	// Aggregate logs
+	// Aggregate logs. Clusters whose fan-out leg failed (connectivity,
+	// RBAC, timeout, pod-list error) are recorded in uncheckedClusters
+	// instead of being silently dropped, the same contract
+	// GetAppInstances and GetAppStatus's UncheckedClusters carry: without
+	// it, a cluster hosting the only pods matching the app that happens
+	// to be unreachable reads as "the app has no logs" —
+	// indistinguishable from the app genuinely logging nothing. The
+	// Executor already records the Go-error outcome into
+	// mcpserver_multicluster_operation_total{status="error"}
+	// (kubestellar-mcp#1828), so the metrics surface fires while the
+	// tool response — the one surface a responder correlating that alert
+	// reads — stays silent; this key is the in-band half of the signal.
 	var allLogs []LogEntry
+	var uncheckedClusters []string
 	for _, result := range results {
 		if result.Error != "" {
+			uncheckedClusters = append(uncheckedClusters, result.Cluster)
 			continue
 		}
 		if logs, ok := result.Result.([]LogEntry); ok {
@@ -353,11 +367,16 @@ func GetAppLogs(ctx context.Context, executor Executor, args json.RawMessage) (i
 		}
 	}
 
-	return map[string]interface{}{
+	response := map[string]interface{}{
 		"app":      sanitize.SanitizeControlChars(params.App),
 		"logCount": len(allLogs),
 		"logs":     allLogs,
-	}, nil
+	}
+	if len(uncheckedClusters) > 0 {
+		response["uncheckedClusters"] = uncheckedClusters
+	}
+
+	return response, nil
 }
 
 // GetLogsFromCluster gets logs for an app from a single cluster
@@ -408,6 +427,17 @@ func GetLogsFromCluster(ctx context.Context, client *kubernetes.Clientset, clust
 				req := client.CoreV1().Pods(podNamespace).GetLogs(podName, opts)
 				stream, err := req.Stream(ctx)
 				if err != nil {
+					// Not silently dropped (kubestellar-mcp#1828): the
+					// pod's logs simply never join the response and the
+					// overall call still succeeds, and this goroutine's
+					// failure never reaches fn's error return, so even
+					// the per-cluster multicluster series records
+					// status="success" for this cluster while its logs
+					// are missing. Structured, bounded fields only
+					// (cluster/pod/container plus the error itself,
+					// never a label value).
+					klog.ErrorS(err, "app logs: failed to open pod log stream",
+						"cluster", clusterName, "pod", podName, "container", containerName)
 					return
 				}
 				defer func() {
@@ -417,6 +447,11 @@ func GetLogsFromCluster(ctx context.Context, client *kubernetes.Clientset, clust
 				buf := new(bytes.Buffer)
 				_, err = io.Copy(buf, stream)
 				if err != nil {
+					// Same class as the Stream error above: a
+					// mid-stream failure truncates this container's
+					// logs with no in-band trace.
+					klog.ErrorS(err, "app logs: failed to read pod log stream",
+						"cluster", clusterName, "pod", podName, "container", containerName)
 					return
 				}
 
