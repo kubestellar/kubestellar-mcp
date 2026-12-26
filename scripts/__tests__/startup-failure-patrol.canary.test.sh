@@ -670,6 +670,37 @@ assert_contains "canary-summary bad fold-outcome-action vocab message" "$output"
 assert_not_contains "canary-summary bad fold-outcome-action vocab emits nothing" "$output" \
   "CANARY_SUMMARY:"
 
+# --- 62j-2. a multi-line out-of-vocabulary value cannot forge
+# extra log lines on the exit-1 path (PR #1831's review
+# follow-up): the error arm echoes the flattened value, newline
+# and carriage return read as a single space, so the refusal is
+# exactly one line. ---
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  FOLD_OUTCOME_STATUS=$'forged\nsecond-line' \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary forged fold-outcome status exit" 1 "$code"
+assert_contains "canary-summary forged fold-outcome status message" "$output" \
+  "FOLD_OUTCOME_STATUS must be one of unknown|clean|pending (got 'forged second-line')"
+assert_not_contains "canary-summary forged fold-outcome status emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+line_count="$(printf '%s\n' "$output" | grep -c . || true)"
+if [ "$line_count" -eq 1 ]; then
+  pass "canary-summary forged fold-outcome status single line"
+else
+  fail "canary-summary forged fold-outcome status single line" "expected exactly one stderr line, got $line_count: $output"
+fi
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  FOLD_OUTCOME_ACTION=$'forged\rsecond-line' \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary forged fold-outcome action exit" 1 "$code"
+assert_contains "canary-summary forged fold-outcome action message" "$output" \
+  "FOLD_OUTCOME_ACTION must be one of none|issue|comment|cancel_clean|unknown (got 'forged second-line')"
+assert_not_contains "canary-summary forged fold-outcome action emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
 # --- 62k. the fold-outcome status/action cross-checks reject
 # broken pairs before emission (the same broken-hand-off class the
 # stuck and event-caller cross-checks reject): a clean gate only
@@ -732,6 +763,21 @@ assert_contains "canary-summary step-summary value row" "$(cat "$summary_file")"
   '| success | success | success | success | clean | 0 | pass | 7 | none | unknown | clean | 0 | none | clean | none | none |'
 assert_not_contains "canary-summary step-summary not on stdout" "$output" \
   '### Canary summary'
+# The delimiter row carries exactly as many cells as the header
+# and value rows (PR #1831's review follow-up): the 16-column
+# table's separator was short one cell, which GitHub's markdown
+# renderer reads as a malformed table. Every row of the rendered
+# table must count 17 pipes.
+table_pipe_counts="$(awk -F'|' '/^\|/ {print NF-1}' "$summary_file" | sort -u)"
+table_distinct_pipe_counts="$(printf '%s\n' "$table_pipe_counts" | grep -c . || true)"
+if [ "$table_distinct_pipe_counts" -eq 1 ] && [ "$table_pipe_counts" -eq 17 ]; then
+  pass "canary-summary step-summary delimiter row cell count"
+else
+  fail "canary-summary step-summary delimiter row cell count" "expected every table row to carry 17 pipes, saw: $table_pipe_counts
+-------------- summary file --------------
+$(cat "$summary_file")
+-------------------------------------------"
+fi
 rm -f "$summary_file"
 
 # An unset GITHUB_STEP_SUMMARY leaves no file behind and no table on

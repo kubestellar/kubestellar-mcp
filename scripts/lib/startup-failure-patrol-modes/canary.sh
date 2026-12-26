@@ -245,17 +245,26 @@ patrol_run_canary_summary() {
     # the shared constants plus the unknown default - never a
     # second silent default, the same fail-fast contract every leg
     # above carries.
+    # The two error arms below echo the raw env value into a
+    # single-quoted stderr line, so the value is flattened first
+    # (newline and carriage return to space, PR #1831's review
+    # follow-up): a multi-line binding must not forge additional
+    # log lines on the exit-1 path.
+    canary_fold_outcome_status_flat="${canary_fold_outcome_status//$'\n'/ }"
+    canary_fold_outcome_status_flat="${canary_fold_outcome_status_flat//$'\r'/ }"
+    canary_fold_outcome_action_flat="${canary_fold_outcome_action//$'\n'/ }"
+    canary_fold_outcome_action_flat="${canary_fold_outcome_action_flat//$'\r'/ }"
     case "$canary_fold_outcome_status" in
       unknown|clean|pending) ;;
       *)
-        echo "startup_failure_patrol.sh: canary-summary: FOLD_OUTCOME_STATUS must be one of ${FOLD_OUTCOME_STATUS_VOCABULARY} (got '${canary_fold_outcome_status}')" >&2
+        echo "startup_failure_patrol.sh: canary-summary: FOLD_OUTCOME_STATUS must be one of ${FOLD_OUTCOME_STATUS_VOCABULARY} (got '${canary_fold_outcome_status_flat}')" >&2
         exit 1
         ;;
     esac
     case "$canary_fold_outcome_action" in
       unknown|none|issue|comment|cancel_clean) ;;
       *)
-        echo "startup_failure_patrol.sh: canary-summary: FOLD_OUTCOME_ACTION must be one of ${FOLD_OUTCOME_ACTION_VOCABULARY} (got '${canary_fold_outcome_action}')" >&2
+        echo "startup_failure_patrol.sh: canary-summary: FOLD_OUTCOME_ACTION must be one of ${FOLD_OUTCOME_ACTION_VOCABULARY} (got '${canary_fold_outcome_action_flat}')" >&2
         exit 1
         ;;
     esac
@@ -449,7 +458,7 @@ patrol_run_canary_summary() {
     if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
       printf '### Canary summary\n\n' >> "$GITHUB_STEP_SUMMARY"
       printf '| patrol_liveness | audit_liveness | label_liveness | fold_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | stuck_action | unvalidated_action | event_caller_status | event_caller_run_count | event_caller_action | fold_outcome_status | fold_outcome_action | action |\n' >> "$GITHUB_STEP_SUMMARY"
-      printf '|-----------------|----------------|----------------|--------------|-----------------|---------------|------------------|--------------|--------------------|-------------------|---------------------|--------------------|-------------------|-------------------|--------|\n' >> "$GITHUB_STEP_SUMMARY"
+      printf '|-----------------|----------------|----------------|--------------|-----------------|---------------|------------------|--------------|--------------------|-------------------|---------------------|--------------------|-------------------|-------------------|-------|--------|\n' >> "$GITHUB_STEP_SUMMARY"
       printf '| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n' \
         "$canary_patrol_liveness" "$canary_audit_liveness" "$canary_label_liveness" "$canary_fold_liveness" "$canary_stuck_status" "$canary_stuck_run_count" \
         "$canary_notify_status" "$canary_notify_run_count" "$canary_stuck_action" "$canary_unvalidated_action" \
