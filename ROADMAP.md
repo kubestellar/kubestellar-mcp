@@ -29,7 +29,7 @@ File an issue or comment here to influence what gets prioritized.
 | Structured per-tool-call audit logging | ✅ Shipped - `pkg/mcp/rpcloop.InstrumentToolCall` with trace/span IDs |
 | GitOps SSRF protection | ✅ Shipped - `pkg/security/netguard` blocks disallowed outbound IPs, classified as `blocked_ip` in tool-error metrics |
 | Envtest GitOps integration coverage | ✅ Shipped - `pkg/deploy/mcp/gitops` tools exercised against a live apiserver |
-| Release cadence | ✅ Weekly stable (v0.9.25 Nov 23, v0.9.26 Dec 6, v0.9.27 Dec 13) plus nightlies |
+| Release cadence | ✅ Weekly stable (v0.9.26 Dec 6, v0.9.27 Dec 13, v0.9.28 Dec 20) plus nightlies |
 | Changelog pre-flight on the stable tag | ✅ Shipped - `Changelog pre-flight` in `release.yml` (#1613, issue #1596, the port of console#25389) runs `scripts/check-release-changelog.sh` before the tag push and fails the release when entry bullets still sit under `[Unreleased]`, the `## [vX.Y.Z]` section for the version being cut does not exist, or that section's heading is malformed (anything but `## [vX.Y.Z] - YYYY-MM-DD` with exactly one date - the doubled-date shape PR #1674 landed unseen before v0.9.28's tag, #1675) (nightly tags are exempt by tag shape) |
 | OpenSSF Scorecard CI | ✅ Fixed — stale worktree submodule removed (#170) |
 | Dependabot / automated dep updates | ✅ Configured — `.github/dependabot.yml` (#179) |
