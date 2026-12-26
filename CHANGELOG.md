@@ -1,7 +1,7 @@
 ## [Unreleased]
 
 ### Fixed
-
+- `get_app_logs` now reports the clusters it could not fetch logs from (`uncheckedClusters` response key) and logs per-container pod-log stream failures via `klog.ErrorS` instead of silently dropping them (kubestellar-mcp#1828): a cluster hosting the only pods matching the app previously read as "the app has no logs" - indistinguishable from an app genuinely logging nothing - while the Executor recorded the per-cluster failure into `mcpserver_multicluster_operation_total{status="error"}` and `MCPServerHighMulticlusterOperationFailureRate` fired; the per-container stream failure (a goroutine-local swallow that never reached the Executor's recording) was visible nowhere at all. The response key mirrors `get_app_instances`'/`get_app_status`'s existing `uncheckedClusters`/`UncheckedClusters` contract and is present only on the failure path, so healthy responses stay byte-identical.
 
 ### Changed
 
