@@ -110,6 +110,8 @@ patrol_run_canary_summary() {
     canary_event_caller_status="${EVENT_CALLER_STATUS:-unknown}"
     canary_event_caller_run_count="${EVENT_CALLER_RUN_COUNT:-unknown}"
     canary_event_caller_action="${EVENT_CALLER_ACTION:-unknown}"
+    canary_fold_outcome_status="${FOLD_OUTCOME_STATUS:-unknown}"
+    canary_fold_outcome_action="${FOLD_OUTCOME_ACTION:-unknown}"
     # Fail-fast vocabulary validation, before any emission: a
     # mis-bound value must not print a record that reads as a run
     # that happened. Each leg's vocabulary is the union of its
@@ -234,6 +236,60 @@ patrol_run_canary_summary() {
         exit 1
         ;;
     esac
+    # The fold-outcome window's legs (kubestellar-mcp#1830, the
+    # #1712 shape one window over; the record half of the
+    # fold-outcome step PR #1822 landed without): the status leg
+    # reads the fold script's own status vocabulary (clean gate vs
+    # the pending armed gate the alarm branch files on), and the
+    # action leg reads the shared arm vocabulary. The vocabulary is
+    # the shared constants plus the unknown default - never a
+    # second silent default, the same fail-fast contract every leg
+    # above carries.
+    case "$canary_fold_outcome_status" in
+      unknown|clean|pending) ;;
+      *)
+        echo "startup_failure_patrol.sh: canary-summary: FOLD_OUTCOME_STATUS must be one of ${FOLD_OUTCOME_STATUS_VOCABULARY} (got '${canary_fold_outcome_status}')" >&2
+        exit 1
+        ;;
+    esac
+    case "$canary_fold_outcome_action" in
+      unknown|none|issue|comment|cancel_clean) ;;
+      *)
+        echo "startup_failure_patrol.sh: canary-summary: FOLD_OUTCOME_ACTION must be one of ${FOLD_OUTCOME_ACTION_VOCABULARY} (got '${canary_fold_outcome_action}')" >&2
+        exit 1
+        ;;
+    esac
+    # The fold-outcome status/action pair coherence (the same
+    # broken-hand-off guard the event-caller and stuck pairs
+    # carry): a measured status pins what its arm's action leg may
+    # say. A clean gate only reaches the arm that filed nothing
+    # (none); a pending gate always reaches a filing arm (never
+    # none - a pending window with no action is the invisible-
+    # action shape this record exists to prevent, and the exact
+    # shape the 2026-12-26 run took when its fold-outcome step
+    # filed #1826 while the run-wide action read none, the finding
+    # kubestellar-mcp#1830 records). An unknown status keeps any
+    # action (the unbound-measurement case until the workflow half
+    # lands its FOLD_OUTCOME_* bindings), the same one-sided rule
+    # the sibling pairs carry.
+    if [ "$canary_fold_outcome_status" = "clean" ]; then
+      case "$canary_fold_outcome_action" in
+        unknown|none) ;;
+        *)
+          echo "startup_failure_patrol.sh: canary-summary: a clean FOLD_OUTCOME_STATUS requires FOLD_OUTCOME_ACTION none (got '${canary_fold_outcome_action}')" >&2
+          exit 1
+          ;;
+      esac
+    fi
+    if [ "$canary_fold_outcome_status" = "pending" ]; then
+      case "$canary_fold_outcome_action" in
+        unknown|issue|comment) ;;
+        *)
+          echo "startup_failure_patrol.sh: canary-summary: a pending FOLD_OUTCOME_STATUS requires a filing FOLD_OUTCOME_ACTION, not none (got '${canary_fold_outcome_action}')" >&2
+          exit 1
+          ;;
+      esac
+    fi
     # The status/action pair coherence (the same broken-hand-off
     # guard the stuck pair carries): a measured event_caller status
     # pins what its arm's action leg may say - a clean window only
@@ -385,18 +441,20 @@ patrol_run_canary_summary() {
     # after notify_run_count, before the run-wide action - the same
     # additive-not-rename shape every prior record extension took, so
     # an existing grep over the record's earlier keys cannot break.
-    printf 'CANARY_SUMMARY: {"patrol_liveness":"%s","audit_liveness":"%s","label_liveness":"%s","fold_liveness":"%s","stuck_status":"%s","stuck_run_count":"%s","notify_status":"%s","notify_run_count":"%s","stuck_action":"%s","unvalidated_action":"%s","event_caller_status":"%s","event_caller_run_count":"%s","event_caller_action":"%s","action":"%s"}\n' \
+    printf 'CANARY_SUMMARY: {"patrol_liveness":"%s","audit_liveness":"%s","label_liveness":"%s","fold_liveness":"%s","stuck_status":"%s","stuck_run_count":"%s","notify_status":"%s","notify_run_count":"%s","stuck_action":"%s","unvalidated_action":"%s","event_caller_status":"%s","event_caller_run_count":"%s","event_caller_action":"%s","fold_outcome_status":"%s","fold_outcome_action":"%s","action":"%s"}\n' \
       "$canary_patrol_liveness" "$canary_audit_liveness" "$canary_label_liveness" "$canary_fold_liveness" "$canary_stuck_status" "$canary_stuck_run_count" \
       "$canary_notify_status" "$canary_notify_run_count" "$canary_stuck_action" "$canary_unvalidated_action" \
-      "$canary_event_caller_status" "$canary_event_caller_run_count" "$canary_event_caller_action" "${CANARY_ACTION:-unknown}"
+      "$canary_event_caller_status" "$canary_event_caller_run_count" "$canary_event_caller_action" \
+      "$canary_fold_outcome_status" "$canary_fold_outcome_action" "${CANARY_ACTION:-unknown}"
     if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
       printf '### Canary summary\n\n' >> "$GITHUB_STEP_SUMMARY"
-      printf '| patrol_liveness | audit_liveness | label_liveness | fold_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | stuck_action | unvalidated_action | event_caller_status | event_caller_run_count | event_caller_action | action |\n' >> "$GITHUB_STEP_SUMMARY"
-      printf '|-----------------|----------------|----------------|--------------|-----------------|---------------|------------------|--------------|--------------------|-------------------|---------------------|--------------------|--------|\n' >> "$GITHUB_STEP_SUMMARY"
-      printf '| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n' \
+      printf '| patrol_liveness | audit_liveness | label_liveness | fold_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | stuck_action | unvalidated_action | event_caller_status | event_caller_run_count | event_caller_action | fold_outcome_status | fold_outcome_action | action |\n' >> "$GITHUB_STEP_SUMMARY"
+      printf '|-----------------|----------------|----------------|--------------|-----------------|---------------|------------------|--------------|--------------------|-------------------|---------------------|--------------------|-------------------|-------------------|--------|\n' >> "$GITHUB_STEP_SUMMARY"
+      printf '| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n' \
         "$canary_patrol_liveness" "$canary_audit_liveness" "$canary_label_liveness" "$canary_fold_liveness" "$canary_stuck_status" "$canary_stuck_run_count" \
         "$canary_notify_status" "$canary_notify_run_count" "$canary_stuck_action" "$canary_unvalidated_action" \
-        "$canary_event_caller_status" "$canary_event_caller_run_count" "$canary_event_caller_action" "${CANARY_ACTION:-unknown}" \
+        "$canary_event_caller_status" "$canary_event_caller_run_count" "$canary_event_caller_action" \
+        "$canary_fold_outcome_status" "$canary_fold_outcome_action" "${CANARY_ACTION:-unknown}" \
         >> "$GITHUB_STEP_SUMMARY"
     fi
     # A dead query on any leg must not read as a passing canary: the

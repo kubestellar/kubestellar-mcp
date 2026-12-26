@@ -701,15 +701,28 @@ down with no one aware, for an unbounded number of weeks.
    landing per issue #1689);
    `CANARY_ACTION` from
    every filing step's outcome - the patrol-liveness,
-   audit-liveness, label-liveness, fold-liveness, stuck and
+   audit-liveness, label-liveness, fold-liveness, stuck,
+   event-caller, fold-outcome and
    notify legs each file or comment on a tracker, so a run whose
-   stuck, audit, label or patrol-liveness alarm fired while the
+   stuck, audit, label, event-caller, fold-outcome or
+   patrol-liveness alarm fired while the
    notify
    window was clean still reads `issue`; extend it the same way
    the patrol
    workflow's `PATROL_ACTION` derivation reads its check/comment/
    issue steps if the alarm branches should distinguish `comment`
-   from `issue`).
+   from `issue`). The fold-outcome term is the one landing this
+   paragraph names ahead of its workflow half (kubestellar-mcp#1830):
+   the `Check the fold reached main (no armed pre-flight gate)`
+   step PR #1822 landed with files-or-comments-on-a-tracker
+   semantics but without its `steps.fold-outcome.outcome` term in
+   the derivation, so the 2026-12-26 08:03 UTC run filed #1826
+   while its record read `"action":"none"` - the invisible-action
+   shape this record exists to prevent, in live firing. Until the
+   workflows half lands that one-term addition, the
+   `fold-outcome-status-doc-drift` suite holds the gap named here
+   in the pushable surface, the same either-surface shape the
+   fold-pr-strand suite established).
    **The action legs (the console #25766 / docs #7932 sibling
    class, this repository's instance): the record also names what
    the stuck arm DID, not only what it measured** -
@@ -745,6 +758,41 @@ down with no one aware, for an unbounded number of weeks.
    `|| 'unknown'` defaults; a `query_error` on the leg re-reds the
    summary step after emitting (the same rule every window's dead
    query carries).
+   **The fold-outcome legs (kubestellar-mcp#1830, the stuck and
+   event-caller legs' shape for the fold-outcome window PR #1822
+   landed the step for): `FOLD_OUTCOME_STATUS` (vocabulary
+   `unknown|clean|pending`, mirroring the fold script's own
+   `UNRELEASED_FOLD_SUMMARY` status field - `clean` the gate is
+   not armed, `pending` bullets remain under `[Unreleased]` with
+   a staged section present, the state the weekly stable's
+   Changelog pre-flight reds on) and `FOLD_OUTCOME_ACTION`
+   (vocabulary `none|issue|comment|cancel_clean|unknown`, the
+   shared arm-leg vocabulary; no sweep exists for the armed-gate
+   class, `cancel_clean` is reserved) ride the record after
+   `event_caller_action`, before the run-wide `action`, with the
+   same absent-measurement `unknown` defaults (never `clean`,
+   never `none`), the same fail-fast vocabulary validation, and
+   the same status/action cross-checks the sibling pairs carry
+   (clean requires `none`; pending requires a filing action,
+   never `none` - a pending gate with no action is the
+   invisible-action shape this record exists to prevent, and the
+   exact shape the 2026-12-26 08:03 UTC run took run-wide when
+   its fold-outcome step filed #1826 while the record read
+   `"action":"none"`). The status leg has no `query_error`
+   member: the fold script's `--check` is offline and
+   deterministic (tag existence is probed from the local ref
+   store), so the step's only two exit paths are the measured
+   clean gate and the pending alarm branch. The mode half is
+   wired (this paragraph records it); the workflow half - the
+   step publishing `status`/`fold_outcome_action` outputs on
+   every non-error exit path and the `Write canary outcome
+   record` step binding `FOLD_OUTCOME_STATUS`/
+   `FOLD_OUTCOME_ACTION` from them with `|| 'unknown'`
+   defaults - waits on a workflows-capable lane, so until it
+   lands every real record reads the legs' `unknown` defaults
+   (an absent measurement, never an all-clear), and the
+   `fold-outcome-status-doc-drift` suite holds both surfaces to
+   that state in both directions).
    **The workflow half is wired: the canary's `Write canary
    outcome record` step binds the stuck arm's `STUCK_ACTION` from
    the stuck step's own `stuck_action` output**, with the

@@ -27,7 +27,7 @@ output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
 code=$?
 assert_exit_code "canary-summary clean exit" 0 "$code"
 assert_contains "canary-summary clean line" "$output" \
-  'CANARY_SUMMARY: {"patrol_liveness":"success","audit_liveness":"success","label_liveness":"success","fold_liveness":"success","stuck_status":"clean","stuck_run_count":"0","notify_status":"pass","notify_run_count":"7","stuck_action":"none","unvalidated_action":"unknown","event_caller_status":"clean","event_caller_run_count":"0","event_caller_action":"none","action":"none"}'
+  'CANARY_SUMMARY: {"patrol_liveness":"success","audit_liveness":"success","label_liveness":"success","fold_liveness":"success","stuck_status":"clean","stuck_run_count":"0","notify_status":"pass","notify_run_count":"7","stuck_action":"none","unvalidated_action":"unknown","event_caller_status":"clean","event_caller_run_count":"0","event_caller_action":"none","fold_outcome_status":"unknown","fold_outcome_action":"unknown","action":"none"}'
 line_count="$(printf '%s\n' "$output" | grep -c . || true)"
 if [ "$line_count" -eq 1 ]; then
   pass "canary-summary clean single line"
@@ -331,7 +331,7 @@ output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
 code=$?
 assert_exit_code "canary-summary stuck-action comment exit" 0 "$code"
 assert_contains "canary-summary stuck-action comment line" "$output" \
-  'CANARY_SUMMARY: {"patrol_liveness":"success","audit_liveness":"success","label_liveness":"success","fold_liveness":"unknown","stuck_status":"stuck","stuck_run_count":"1","notify_status":"pass","notify_run_count":"7","stuck_action":"comment","unvalidated_action":"none","event_caller_status":"unknown","event_caller_run_count":"unknown","event_caller_action":"unknown","action":"issue"}'
+  'CANARY_SUMMARY: {"patrol_liveness":"success","audit_liveness":"success","label_liveness":"success","fold_liveness":"unknown","stuck_status":"stuck","stuck_run_count":"1","notify_status":"pass","notify_run_count":"7","stuck_action":"comment","unvalidated_action":"none","event_caller_status":"unknown","event_caller_run_count":"unknown","event_caller_action":"unknown","fold_outcome_status":"unknown","fold_outcome_action":"unknown","action":"issue"}'
 
 # The self-heal sweep's cleared exit (the #1578 arm once it lands):
 # detected, swept, re-measured zero, exited green - a MEASURED
@@ -592,12 +592,133 @@ assert_exit_code "canary-summary event-caller queryerror-unknown exit" 1 "$code"
 assert_contains "canary-summary event-caller queryerror-unknown message" "$output" \
   "a query_error EVENT_CALLER_STATUS requires the EVENT_CALLER_RUN_COUNT literal unknown"
 
+# --- 62i. the fold-outcome window's legs (kubestellar-mcp#1830,
+# the #1712 shape one window over; the record half of the
+# fold-outcome step PR #1822 landed without): a measured pending
+# pair with its filing action rides the record at info level and
+# the mode exits 0 (the alarm belongs to the step that filed it).
+# This is the 2026-12-26 shape the workflow half's missing
+# CANARY_ACTION term produced invisibly: run 51919155833's
+# fold-outcome step filed #1826 while the run-wide action read
+# none. ---
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=success AUDIT_LIVENESS=success LABEL_LIVENESS=success FOLD_LIVENESS=success \
+  STUCK_STATUS=clean STUCK_RUN_COUNT=0 STUCK_ACTION=none \
+  EVENT_CALLER_STATUS=clean EVENT_CALLER_RUN_COUNT=0 EVENT_CALLER_ACTION=none \
+  FOLD_OUTCOME_STATUS=pending FOLD_OUTCOME_ACTION=issue \
+  NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=issue \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary fold-outcome pending exit" 0 "$code"
+assert_contains "canary-summary fold-outcome pending legs" "$output" \
+  '"event_caller_action":"none","fold_outcome_status":"pending","fold_outcome_action":"issue","action":"issue"'
+
+# The unbound polarity, both new legs: a dropped or not-yet-landed
+# binding surfaces as the literal unknown, never as clean or none
+# (a measured window) - the same rule every leg's
+# absent-measurement default carries. Until the workflow half
+# lands its FOLD_OUTCOME_* bindings every real record reads this
+# pair, which is the correct interim state, not an all-clear.
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary unbound fold-outcome exit" 0 "$code"
+assert_contains "canary-summary unbound fold-outcome status" "$output" \
+  '"fold_outcome_status":"unknown"'
+assert_contains "canary-summary unbound fold-outcome action" "$output" \
+  '"fold_outcome_action":"unknown"'
+assert_not_contains "canary-summary unbound fold-outcome status never clean" "$output" \
+  '"fold_outcome_status":"clean"'
+assert_not_contains "canary-summary unbound fold-outcome action never none" "$output" \
+  '"fold_outcome_action":"none"'
+
+# --- 62j. an out-of-vocabulary fold-outcome status or action
+# exits 1 BEFORE any emission (a partial record is worse than
+# none). The status vocabulary is the fold script's own
+# UNRELEASED_FOLD_SUMMARY status set (clean|pending), not a
+# step-outcome set: the fold-outcome step has no query path (the
+# fold script's --check is offline and deterministic), so no
+# query_error member exists and a derived-style binding must be
+# rejected rather than silently read. ---
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  FOLD_OUTCOME_STATUS=fresh \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary bad fold-outcome vocab exit" 1 "$code"
+assert_contains "canary-summary bad fold-outcome vocab message" "$output" \
+  "FOLD_OUTCOME_STATUS must be one of unknown|clean|pending"
+assert_not_contains "canary-summary bad fold-outcome vocab emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  FOLD_OUTCOME_STATUS=query_error \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary fold-outcome has no query_error exit" 1 "$code"
+assert_contains "canary-summary fold-outcome has no query_error message" "$output" \
+  "FOLD_OUTCOME_STATUS must be one of unknown|clean|pending"
+assert_not_contains "canary-summary fold-outcome has no query_error emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  FOLD_OUTCOME_ACTION=bogus \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary bad fold-outcome-action vocab exit" 1 "$code"
+assert_contains "canary-summary bad fold-outcome-action vocab message" "$output" \
+  "FOLD_OUTCOME_ACTION must be one of none|issue|comment|cancel_clean|unknown"
+assert_not_contains "canary-summary bad fold-outcome-action vocab emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+# --- 62k. the fold-outcome status/action cross-checks reject
+# broken pairs before emission (the same broken-hand-off class the
+# stuck and event-caller cross-checks reject): a clean gate only
+# reaches the arm that filed nothing, a pending gate always
+# reaches a filing arm - the pending-with-none pair is the exact
+# invisible-action shape the 2026-12-26 run's record took
+# run-wide, the finding kubestellar-mcp#1830 records. ---
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  FOLD_OUTCOME_STATUS=pending FOLD_OUTCOME_ACTION=none \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary fold-outcome pending-with-none exit" 1 "$code"
+assert_contains "canary-summary fold-outcome pending-with-none message" "$output" \
+  "a pending FOLD_OUTCOME_STATUS requires a filing FOLD_OUTCOME_ACTION, not none"
+assert_not_contains "canary-summary fold-outcome pending-with-none emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  FOLD_OUTCOME_STATUS=clean FOLD_OUTCOME_ACTION=comment \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary fold-outcome clean-with-comment exit" 1 "$code"
+assert_contains "canary-summary fold-outcome clean-with-comment message" "$output" \
+  "a clean FOLD_OUTCOME_STATUS requires FOLD_OUTCOME_ACTION none (got 'comment')"
+assert_not_contains "canary-summary fold-outcome clean-with-comment emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+# The coherent pairs stay green, and an unknown status keeps any
+# action (the unbound measurement until the workflow half lands -
+# the `|| 'unknown'` fallback shape the sibling legs deliver).
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=success AUDIT_LIVENESS=success LABEL_LIVENESS=success FOLD_LIVENESS=success \
+  STUCK_STATUS=clean STUCK_RUN_COUNT=0 STUCK_ACTION=none \
+  EVENT_CALLER_STATUS=clean EVENT_CALLER_RUN_COUNT=0 EVENT_CALLER_ACTION=none \
+  FOLD_OUTCOME_STATUS=unknown FOLD_OUTCOME_ACTION=comment \
+  NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=issue \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary fold-outcome unknown-keeps-action exit" 0 "$code"
+assert_contains "canary-summary fold-outcome unknown-keeps-action carried" "$output" \
+  '"fold_outcome_status":"unknown","fold_outcome_action":"comment"'
+
 # --- 63. the GITHUB_STEP_SUMMARY table appends when set ---
 summary_file="$(mktemp)"
 output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
   PATROL_LIVENESS=success AUDIT_LIVENESS=success LABEL_LIVENESS=success FOLD_LIVENESS=success \
   STUCK_STATUS=clean STUCK_RUN_COUNT=0 STUCK_ACTION=none \
   EVENT_CALLER_STATUS=clean EVENT_CALLER_RUN_COUNT=0 EVENT_CALLER_ACTION=none \
+  FOLD_OUTCOME_STATUS=clean FOLD_OUTCOME_ACTION=none \
   NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
   GITHUB_STEP_SUMMARY="$summary_file" \
   "$SCRIPT" canary-summary 2>&1)
@@ -606,9 +727,9 @@ assert_exit_code "canary-summary summary-file exit" 0 "$code"
 assert_contains "canary-summary step-summary heading" "$(cat "$summary_file")" \
   '### Canary summary'
 assert_contains "canary-summary step-summary header row" "$(cat "$summary_file")" \
-  '| patrol_liveness | audit_liveness | label_liveness | fold_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | stuck_action | unvalidated_action | event_caller_status | event_caller_run_count | event_caller_action | action |'
+  '| patrol_liveness | audit_liveness | label_liveness | fold_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | stuck_action | unvalidated_action | event_caller_status | event_caller_run_count | event_caller_action | fold_outcome_status | fold_outcome_action | action |'
 assert_contains "canary-summary step-summary value row" "$(cat "$summary_file")" \
-  '| success | success | success | success | clean | 0 | pass | 7 | none | unknown | clean | 0 | none | none |'
+  '| success | success | success | success | clean | 0 | pass | 7 | none | unknown | clean | 0 | none | clean | none | none |'
 assert_not_contains "canary-summary step-summary not on stdout" "$output" \
   '### Canary summary'
 rm -f "$summary_file"
