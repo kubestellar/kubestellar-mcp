@@ -162,10 +162,10 @@ fi
 # Case 4: the runbook carries the alarm-window paragraph with its
 # load-bearing facts.
 paragraph_present=1
-printf '%s' "$RUNBOOK_JOINED" | grep -qF 'fold-outcome alarm fires after the deadline it guards' || paragraph_present=0
-printf '%s' "$RUNBOOK_JOINED" | grep -qF 'three hours AFTER the 05:00 UTC release cluster' || paragraph_present=0
-printf '%s' "$RUNBOOK_JOINED" | grep -qF 'recovery folds #1824, #1827, #1839' || paragraph_present=0
-printf '%s' "$RUNBOOK_JOINED" | grep -qF 'kubestellar-mcp#1840' || paragraph_present=0
+grep -qF 'fold-outcome alarm fires after the deadline it guards' <<< "$RUNBOOK_JOINED" || paragraph_present=0
+grep -qF 'three hours AFTER the 05:00 UTC release cluster' <<< "$RUNBOOK_JOINED" || paragraph_present=0
+grep -qF 'recovery folds #1824, #1827, #1839' <<< "$RUNBOOK_JOINED" || paragraph_present=0
+grep -qF 'kubestellar-mcp#1840' <<< "$RUNBOOK_JOINED" || paragraph_present=0
 if [ "$paragraph_present" -eq 1 ]; then
   pass "release-rollback.md carries the fold-outcome alarm-window paragraph (the disjoint, the tracker, the remedy)"
 else
@@ -176,13 +176,13 @@ fi
 # Case 5: the paragraph's named clocks match the workflows' actual
 # cron lines (the stale-claim guard).
 clocks_match=1
-printf '%s' "$RUNBOOK_JOINED" | grep -qF "cron fires daily at 08:00 UTC" || clocks_match=0
+grep -qF "cron fires daily at 08:00 UTC" <<< "$RUNBOOK_JOINED" || clocks_match=0
 [ "$CANARY_HOUR" = "8" ] || clocks_match=0
 [ "$CANARY_MINUTE" = "0" ] || clocks_match=0
-printf '%s' "$RUNBOOK_JOINED" | grep -qF 'fold daily at 04:12 UTC' || clocks_match=0
+grep -qF 'fold daily at 04:12 UTC' <<< "$RUNBOOK_JOINED" || clocks_match=0
 [ "$FOLD_HOUR" = "4" ] || clocks_match=0
 [ "$FOLD_MINUTE" = "12" ] || clocks_match=0
-printf '%s' "$RUNBOOK_JOINED" | grep -qF 'the 05:00 UTC release cluster' || clocks_match=0
+grep -qF 'the 05:00 UTC release cluster' <<< "$RUNBOOK_JOINED" || clocks_match=0
 [ "$RELEASE_HOUR" = "5" ] || clocks_match=0
 if [ "$clocks_match" -eq 1 ]; then
   pass "the paragraph's named clocks (canary 08:00, fold 04:12, release 05:00) match the workflows' cron lines"
