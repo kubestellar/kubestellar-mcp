@@ -13,7 +13,9 @@ import (
 func TestToolsReturnsDeployToolDefsInOrder(t *testing.T) {
 	fd := newFakeDeps()
 	fd.clusterCaps = func(ctx context.Context) ([]multicluster.ClusterCapabilities, error) { return nil, nil }
-	fd.findClusters = func(ctx context.Context, req multicluster.WorkloadRequirements) ([]string, error) { return nil, nil }
+	fd.findClusters = func(ctx context.Context, req multicluster.WorkloadRequirements) (*multicluster.WorkloadPlacement, error) {
+		return nil, nil
+	}
 	fd.executeSel = func(ctx context.Context, clusterNames []string, fn multicluster.ExecuteFunc) ([]multicluster.ClusterResult, error) {
 		results := make([]multicluster.ClusterResult, 0, len(clusterNames))
 		for _, name := range clusterNames {

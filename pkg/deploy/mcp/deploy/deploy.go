@@ -86,8 +86,28 @@ func HandleListClusterCapabilities(ctx context.Context, d Deps, args json.RawMes
 		return nil, fmt.Errorf("failed to get capabilities for cluster %s", params.Cluster)
 	}
 
-	// All clusters
-	return d.GetClusterCapabilities(ctx)
+	// All clusters. Clusters whose fan-out leg failed come back as
+	// Unchecked-marked stub entries whose zero-value fields are a
+	// placeholder, not a measurement; name them in uncheckedClusters so a
+	// responder can tell "this cluster has no nodes" from "this cluster
+	// could not be queried" (issue #1837, the get_app_logs convention).
+	caps, err := d.GetClusterCapabilities(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var uncheckedClusters []string
+	for _, cap := range caps {
+		if cap.Unchecked {
+			uncheckedClusters = append(uncheckedClusters, cap.Cluster)
+		}
+	}
+	if len(uncheckedClusters) > 0 {
+		return map[string]interface{}{
+			"clusters":          caps,
+			"uncheckedClusters": uncheckedClusters,
+		}, nil
+	}
+	return caps, nil
 }
 
 // HandleFindClustersForWorkload finds clusters matching requirements
@@ -111,16 +131,33 @@ func HandleFindClustersForWorkload(ctx context.Context, d Deps, args json.RawMes
 		NodeLabels: params.Labels,
 	}
 
-	clusters, err := d.FindClustersForWorkload(ctx, req)
+	placement, err := d.FindClustersForWorkload(ctx, req)
 	if err != nil {
 		return nil, err
 	}
+	// A Deps wiring whose FindClustersForWorkload returns a nil placement
+	// with no error (every fake in the tree does) must read as "no matches",
+	// never a panic.
+	if placement == nil {
+		placement = &multicluster.WorkloadPlacement{}
+	}
 
-	return map[string]interface{}{
+	clusters := placement.MatchingClusters
+	// Clusters whose fan-out leg failed are excluded from matchingClusters
+	// (their zero-value capabilities are a placeholder, not a measurement)
+	// and named in uncheckedClusters on the failure path only, the same
+	// get_app_logs convention: without this, a broken cluster read as a
+	// placement recommendation whenever no requirements were passed
+	// (issue #1837).
+	response := map[string]interface{}{
 		"matchingClusters": clusters,
 		"count":            len(clusters),
 		"requirements":     req,
-	}, nil
+	}
+	if len(placement.UncheckedClusters) > 0 {
+		response["uncheckedClusters"] = placement.UncheckedClusters
+	}
+	return response, nil
 }
 
 // HandleDeployApp deploys an app to clusters
@@ -144,15 +181,20 @@ func HandleDeployApp(ctx context.Context, d Deps, args json.RawMessage) (interfa
 	targetClusters := params.Clusters
 	if len(targetClusters) == 0 {
 		if params.GPUType != "" || params.MinGPU > 0 {
-			// Find clusters matching GPU requirements
+			// Find clusters matching GPU requirements. An unchecked cluster
+			// (a failed fan-out leg) is never a match here: its zero-value
+			// capabilities are a placeholder, not a measurement, so it must
+			// not silently become a deploy target (issue #1837).
 			req := multicluster.WorkloadRequirements{
 				GPUType: params.GPUType,
 				MinGPU:  params.MinGPU,
 			}
-			var err error
-			targetClusters, err = d.FindClustersForWorkload(ctx, req)
+			placement, err := d.FindClustersForWorkload(ctx, req)
 			if err != nil {
 				return nil, fmt.Errorf("failed to find matching clusters: %w", err)
+			}
+			if placement != nil {
+				targetClusters = placement.MatchingClusters
 			}
 		} else {
 			// All clusters, via the shared fan-out prologue

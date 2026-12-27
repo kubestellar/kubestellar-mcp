@@ -36,7 +36,7 @@ type Deps struct {
 	GetConfig                 func(clusterName string) (*rest.Config, error)
 	GetCapabilitiesForCluster func(ctx context.Context, client *kubernetes.Clientset, clusterName string) (*multicluster.ClusterCapabilities, error)
 	GetClusterCapabilities    func(ctx context.Context) ([]multicluster.ClusterCapabilities, error)
-	FindClustersForWorkload   func(ctx context.Context, req multicluster.WorkloadRequirements) ([]string, error)
+	FindClustersForWorkload   func(ctx context.Context, req multicluster.WorkloadRequirements) (*multicluster.WorkloadPlacement, error)
 	GetManifestReader         func() ManifestReader
 	GetManifestSyncer         func(config *rest.Config) (ManifestSyncer, error)
 	ValidateManifestDocs      func(manifest string) error

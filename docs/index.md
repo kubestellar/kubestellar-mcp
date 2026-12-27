@@ -475,8 +475,8 @@ App-centric multi-cluster deployment and operations.
 #### Cluster Resources
 | Tool | Description |
 |------|-------------|
-| `list_cluster_capabilities` | GPU, CPU, memory per cluster |
-| `find_clusters_for_workload` | Find clusters that can run a workload |
+| `list_cluster_capabilities` | GPU, CPU, memory per cluster; unqueryable clusters named in `uncheckedClusters` |
+| `find_clusters_for_workload` | Find clusters that can run a workload; unqueryable clusters named in `uncheckedClusters` |
 
 #### GitOps
 | Tool | Description |

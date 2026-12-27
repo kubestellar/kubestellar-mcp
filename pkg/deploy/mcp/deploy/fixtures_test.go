@@ -145,7 +145,7 @@ type fakeDeps struct {
 	configErrs     map[string]error
 	capsForCluster func(ctx context.Context, client *kubernetes.Clientset, clusterName string) (*multicluster.ClusterCapabilities, error)
 	clusterCaps    func(ctx context.Context) ([]multicluster.ClusterCapabilities, error)
-	findClusters   func(ctx context.Context, req multicluster.WorkloadRequirements) ([]string, error)
+	findClusters   func(ctx context.Context, req multicluster.WorkloadRequirements) (*multicluster.WorkloadPlacement, error)
 	execute        func(ctx context.Context, clusterName string, fn multicluster.ExecuteFunc) ([]multicluster.ClusterResult, error)
 	executeSel     func(ctx context.Context, clusterNames []string, fn multicluster.ExecuteFunc) ([]multicluster.ClusterResult, error)
 	manifestReader ManifestReader

@@ -244,8 +244,79 @@ func TestGetClusterCapabilities_ErrorResultProducesEmptyEntry(t *testing.T) {
 	if goodCap == nil || goodCap.NodeCount != 1 {
 		t.Fatalf("good entry unexpected: %+v", goodCap)
 	}
+	// The bad entry stays a stub (entry count is stable, consumers indexing
+	// by cluster name do not break) but is now MARKED: its zero-value fields
+	// are a placeholder for a cluster that could not be queried, not a
+	// measurement of an empty cluster (issue #1837).
 	if badCap == nil || badCap.NodeCount != 0 || len(badCap.GPUs) != 0 {
 		t.Fatalf("bad entry should be empty stub: %+v", badCap)
+	}
+	if !badCap.Unchecked {
+		t.Fatalf("bad entry should carry Unchecked: %+v", badCap)
+	}
+	if goodCap.Unchecked {
+		t.Fatalf("good entry must not carry Unchecked: %+v", goodCap)
+	}
+}
+
+// TestFindClustersForWorkload_ExcludesUnchecked (issue #1837): a cluster
+// whose fan-out leg failed must never be a placement recommendation, not
+// even under the vacuous no-requirements case where every check is skipped:
+// before the fix the broken cluster's zero-value ClusterCapabilities read
+// as an empty-but-real cluster and WorkloadRequirements{} returned it as a
+// deploy target. It is named in uncheckedClusters instead - the lists stay
+// disjoint because clusterMeetsRequirements is the single decision point.
+func TestFindClustersForWorkload_ExcludesUnchecked(t *testing.T) {
+	goodSrv := httptest.NewServer(nodesHandler(t, []corev1.Node{mkNode("g1", true, "2", "4Gi", nil, nil)}))
+	defer goodSrv.Close()
+	badSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	defer badSrv.Close()
+
+	mgr := &ClientManager{
+		clients: map[string]*kubernetes.Clientset{
+			"good": newClientForServer(t, goodSrv),
+			"bad":  newClientForServer(t, badSrv),
+		},
+		rawConfig: clientcmdapi.Config{
+			CurrentContext: "good",
+			Contexts: map[string]*clientcmdapi.Context{
+				"good": {Cluster: "good"}, "bad": {Cluster: "bad"},
+			},
+			Clusters: map[string]*clientcmdapi.Cluster{
+				"good": {Server: goodSrv.URL}, "bad": {Server: badSrv.URL},
+			},
+		},
+		currentContext: "good",
+	}
+
+	sel := NewSelector(NewExecutor(mgr))
+
+	// No requirements: every check is vacuous, so the broken cluster was
+	// recommended before the fix.
+	placement, err := sel.FindClustersForWorkload(context.Background(), WorkloadRequirements{})
+	if err != nil {
+		t.Fatalf("FindClustersForWorkload: %v", err)
+	}
+	if len(placement.MatchingClusters) != 1 || placement.MatchingClusters[0] != "good" {
+		t.Fatalf("matching clusters = %v, want [good] (broken cluster must not be recommended)", placement.MatchingClusters)
+	}
+	if len(placement.UncheckedClusters) != 1 || placement.UncheckedClusters[0] != "bad" {
+		t.Fatalf("unchecked clusters = %v, want [bad]", placement.UncheckedClusters)
+	}
+
+	// A memory requirement excludes the broken cluster by luck (0 < required)
+	// but must still name it unchecked, never silently.
+	placement, err = sel.FindClustersForWorkload(context.Background(), WorkloadRequirements{MinMemory: "1Gi"})
+	if err != nil {
+		t.Fatalf("FindClustersForWorkload (memory): %v", err)
+	}
+	if len(placement.MatchingClusters) != 1 || placement.MatchingClusters[0] != "good" {
+		t.Fatalf("matching clusters (memory) = %v, want [good]", placement.MatchingClusters)
+	}
+	if len(placement.UncheckedClusters) != 1 || placement.UncheckedClusters[0] != "bad" {
+		t.Fatalf("unchecked clusters (memory) = %v, want [bad]", placement.UncheckedClusters)
 	}
 }
 
@@ -270,8 +341,11 @@ func TestFindClustersForWorkload_FiltersByRequirements(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FindClustersForWorkload: %v", err)
 	}
-	if len(got) != 1 || got[0] != "big" {
-		t.Fatalf("matching clusters = %v, want [big]", got)
+	if len(got.MatchingClusters) != 1 || got.MatchingClusters[0] != "big" {
+		t.Fatalf("matching clusters = %v, want [big]", got.MatchingClusters)
+	}
+	if len(got.UncheckedClusters) != 0 {
+		t.Fatalf("healthy fan-out must not report unchecked clusters: %v", got.UncheckedClusters)
 	}
 }
 
@@ -287,8 +361,8 @@ func TestFindClustersForWorkload_NoRequirementsReturnsAll(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FindClustersForWorkload: %v", err)
 	}
-	sort.Strings(got)
-	if len(got) != 2 || got[0] != "alpha" || got[1] != "beta" {
-		t.Fatalf("matching clusters = %v, want [alpha beta]", got)
+	sort.Strings(got.MatchingClusters)
+	if len(got.MatchingClusters) != 2 || got.MatchingClusters[0] != "alpha" || got.MatchingClusters[1] != "beta" {
+		t.Fatalf("matching clusters = %v, want [alpha beta]", got.MatchingClusters)
 	}
 }

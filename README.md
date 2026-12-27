@@ -426,7 +426,7 @@ App-centric multi-cluster deployment and operations.
 |----------|-------|
 | **App Discovery** | `get_app_instances`, `get_app_status`, `get_app_logs` |
 | **Deployment** | `deploy_app`, `scale_app`, `patch_app` |
-| **Placement** | `list_cluster_capabilities`, `find_clusters_for_workload` |
+| **Placement** | `list_cluster_capabilities`, `find_clusters_for_workload` (clusters that could not be queried are named in `uncheckedClusters`, never recommended) |
 | **GitOps** | `sync_from_git`, `detect_drift`, `reconcile`, `preview_changes` |
 | **Helm** | `helm_install`, `helm_uninstall`, `helm_list`, `helm_rollback` |
 | **Kustomize** | `kustomize_build`, `kustomize_apply`, `kustomize_delete` |
