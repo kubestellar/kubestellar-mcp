@@ -61,11 +61,123 @@ func TestHandleFindClustersForWorkload_InvalidArgs(t *testing.T) {
 	assert.Contains(t, err.Error(), "invalid arguments")
 }
 
+// TestHandleFindClustersForWorkload_UncheckedClustersKeyOnFailurePath (issue
+// #1837): the response carries the unchecked cluster names in
+// uncheckedClusters on the failure path only, the same key get_app_logs
+// landed with (#1828/#1829), so a responder can tell "no cluster matches"
+// from "a cluster could not be queried".
+func TestHandleFindClustersForWorkload_UncheckedClustersKeyOnFailurePath(t *testing.T) {
+	fd := newFakeDeps()
+	fd.findClusters = func(ctx context.Context, req multicluster.WorkloadRequirements) (*multicluster.WorkloadPlacement, error) {
+		return &multicluster.WorkloadPlacement{
+			MatchingClusters:  []string{"good"},
+			UncheckedClusters: []string{"broken"},
+		}, nil
+	}
+	got, err := HandleFindClustersForWorkload(context.Background(), fd.deps(), mustMarshalJSON(t, map[string]interface{}{
+		"min_memory": "1Gi",
+	}))
+	require.NoError(t, err)
+	result := got.(map[string]interface{})
+	assert.Equal(t, 1, result["count"])
+	assert.Equal(t, []string{"good"}, result["matchingClusters"])
+	assert.Equal(t, []string{"broken"}, result["uncheckedClusters"])
+}
+
+// TestHandleFindClustersForWorkload_HealthyResponseOmitsUncheckedKey (issue
+// #1837): the key is present only on the failure path, so a healthy
+// response stays byte-identical to the pre-#1837 shape.
+func TestHandleFindClustersForWorkload_HealthyResponseOmitsUncheckedKey(t *testing.T) {
+	fd := newFakeDeps()
+	fd.findClusters = func(ctx context.Context, req multicluster.WorkloadRequirements) (*multicluster.WorkloadPlacement, error) {
+		return &multicluster.WorkloadPlacement{MatchingClusters: []string{"good"}}, nil
+	}
+	got, err := HandleFindClustersForWorkload(context.Background(), fd.deps(), mustMarshalJSON(t, map[string]interface{}{
+		"min_memory": "1Gi",
+	}))
+	require.NoError(t, err)
+	result := got.(map[string]interface{})
+	assert.Equal(t, 1, result["count"])
+	assert.Equal(t, []string{"good"}, result["matchingClusters"])
+	assert.NotContains(t, result, "uncheckedClusters")
+}
+
+// TestHandleListClusterCapabilities_UncheckedNamedOnFailurePath (issue
+// #1837): the all-clusters arm names the clusters it could not query in a
+// top-level uncheckedClusters key (the get_app_logs convention) while the
+// per-entry Unchecked field marks the stub entries themselves; the
+// single-cluster arm already surfaced its failure as an error.
+func TestHandleListClusterCapabilities_UncheckedNamedOnFailurePath(t *testing.T) {
+	fd := newFakeDeps()
+	fd.clusterCaps = func(ctx context.Context) ([]multicluster.ClusterCapabilities, error) {
+		return []multicluster.ClusterCapabilities{
+			{Cluster: "good", NodeCount: 1},
+			{Cluster: "broken", Unchecked: true},
+		}, nil
+	}
+	got, err := HandleListClusterCapabilities(context.Background(), fd.deps(), nil)
+	require.NoError(t, err)
+	result, ok := got.(map[string]interface{})
+	require.True(t, ok, "expected map[string]interface{}, got %T", got)
+	caps, ok := result["clusters"].([]multicluster.ClusterCapabilities)
+	require.True(t, ok, "expected []multicluster.ClusterCapabilities in clusters, got %T", result["clusters"])
+	require.Len(t, caps, 2)
+	assert.Equal(t, "good", caps[0].Cluster)
+	assert.True(t, caps[1].Unchecked, "broken entry must carry Unchecked: %+v", caps[1])
+	assert.Equal(t, []string{"broken"}, result["uncheckedClusters"])
+}
+
+// TestHandleListClusterCapabilities_HealthyAllClustersStaysArray (issue
+// #1837): when every leg succeeds the response stays the bare
+// []ClusterCapabilities the pre-fix tool returned, so healthy responses are
+// byte-identical and consumers type-switching on the array keep working.
+func TestHandleListClusterCapabilities_HealthyAllClustersStaysArray(t *testing.T) {
+	fd := newFakeDeps()
+	fd.clusterCaps = func(ctx context.Context) ([]multicluster.ClusterCapabilities, error) {
+		return []multicluster.ClusterCapabilities{{Cluster: "alpha", NodeCount: 1}}, nil
+	}
+	got, err := HandleListClusterCapabilities(context.Background(), fd.deps(), nil)
+	require.NoError(t, err)
+	caps, ok := got.([]multicluster.ClusterCapabilities)
+	require.True(t, ok, "expected []multicluster.ClusterCapabilities, got %T", got)
+	assert.Len(t, caps, 1)
+	assert.False(t, caps[0].Unchecked)
+}
+
+// TestHandleDeployApp_UncheckedClusterIsNotATarget (issue #1837): a cluster
+// whose fan-out leg failed must not silently become a deploy target when
+// deploy_app resolves targets by GPU requirements; before the fix the
+// zero-value capabilities matched the vacuous requirement set.
+func TestHandleDeployApp_UncheckedClusterIsNotATarget(t *testing.T) {
+	fd := newFakeDeps()
+	fd.findClusters = func(ctx context.Context, req multicluster.WorkloadRequirements) (*multicluster.WorkloadPlacement, error) {
+		return &multicluster.WorkloadPlacement{
+			MatchingClusters:  []string{"good"},
+			UncheckedClusters: []string{"broken"},
+		}, nil
+	}
+	fd.executeSel = func(ctx context.Context, clusterNames []string, fn multicluster.ExecuteFunc) ([]multicluster.ClusterResult, error) {
+		results := make([]multicluster.ClusterResult, 0, len(clusterNames))
+		for _, name := range clusterNames {
+			results = append(results, multicluster.ClusterResult{Cluster: name, Result: []DeployResult{{Cluster: name, Resource: "demo-config", Status: "would-apply"}}})
+		}
+		return results, nil
+	}
+	got, err := HandleDeployApp(context.Background(), fd.deps(), mustMarshalJSON(t, map[string]interface{}{
+		"manifest": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: demo\n",
+		"gpu_type": "nvidia.com/gpu",
+		"dry_run":  true,
+	}))
+	require.NoError(t, err)
+	result := got.(map[string]interface{})
+	assert.Equal(t, []string{"good"}, result["targetClusters"])
+}
+
 func TestHandleFindClustersForWorkload_Success(t *testing.T) {
 	fd := newFakeDeps()
-	fd.findClusters = func(ctx context.Context, req multicluster.WorkloadRequirements) ([]string, error) {
+	fd.findClusters = func(ctx context.Context, req multicluster.WorkloadRequirements) (*multicluster.WorkloadPlacement, error) {
 		assert.Equal(t, "nvidia.com/gpu", req.GPUType)
-		return []string{"gpu-cluster"}, nil
+		return &multicluster.WorkloadPlacement{MatchingClusters: []string{"gpu-cluster"}}, nil
 	}
 	got, err := HandleFindClustersForWorkload(context.Background(), fd.deps(), mustMarshalJSON(t, map[string]interface{}{
 		"gpu_type": "nvidia.com/gpu",
@@ -96,7 +208,7 @@ func TestHandleDeployApp_ValidateManifestDocsError(t *testing.T) {
 
 func TestHandleDeployApp_FindClustersForWorkloadError(t *testing.T) {
 	fd := newFakeDeps()
-	fd.findClusters = func(ctx context.Context, req multicluster.WorkloadRequirements) ([]string, error) {
+	fd.findClusters = func(ctx context.Context, req multicluster.WorkloadRequirements) (*multicluster.WorkloadPlacement, error) {
 		return nil, errors.New("selector boom")
 	}
 	_, err := HandleDeployApp(context.Background(), fd.deps(), mustMarshalJSON(t, map[string]interface{}{
@@ -109,8 +221,8 @@ func TestHandleDeployApp_FindClustersForWorkloadError(t *testing.T) {
 
 func TestHandleDeployApp_NoMatchingClusters(t *testing.T) {
 	fd := newFakeDeps()
-	fd.findClusters = func(ctx context.Context, req multicluster.WorkloadRequirements) ([]string, error) {
-		return nil, nil
+	fd.findClusters = func(ctx context.Context, req multicluster.WorkloadRequirements) (*multicluster.WorkloadPlacement, error) {
+		return &multicluster.WorkloadPlacement{}, nil
 	}
 	_, err := HandleDeployApp(context.Background(), fd.deps(), mustMarshalJSON(t, map[string]interface{}{
 		"manifest": "kind: Pod",
