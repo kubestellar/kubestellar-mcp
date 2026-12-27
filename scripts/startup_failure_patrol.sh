@@ -338,17 +338,30 @@
 #     console-kb #4183 class, this repository's instance):
 #     `CANARY_SUMMARY:
 #     {"patrol_liveness":"unknown|success|failure|cancelled|skipped|
-#     query_error","stuck_status":"unknown|clean|stuck|query_error",
-#     "stuck_run_count":"unknown|0|N","notify_status":"unknown|pass|
-#     failed|stale|query_error","notify_run_count":"unknown|N",
-#     "action":"<what the run did>"}` plus the generic
+#     query_error","audit_liveness":"unknown|success|failure|
+#     cancelled|skipped","label_liveness":"unknown|success|failure|
+#     cancelled|skipped","fold_liveness":"unknown|success|failure|
+#     cancelled|skipped","stuck_status":"unknown|clean|stuck|
+#     query_error","stuck_run_count":"unknown|0|N","notify_status":
+#     "unknown|pass|failed|stale|query_error","notify_run_count":
+#     "unknown|N","stuck_action":"none|issue|comment|cancel_clean|
+#     unknown","unvalidated_action":"none|issue|comment|unknown",
+#     "event_caller_status":"unknown|clean|detected|query_error",
+#     "event_caller_run_count":"unknown|0|N","event_caller_action":
+#     "none|issue|comment|cancel_clean|unknown","fold_outcome_status":
+#     "unknown|clean|pending","fold_outcome_action":"none|issue|
+#     comment|cancel_clean|unknown","action":"<what the run did>"}
+#     ` plus the generic
 #     $GITHUB_STEP_SUMMARY table when that variable is set (the same
 #     convention patrol-summary and check-g204-ledger.sh use here).
-#     One canary run measures three detector windows (the
-#     patrol-liveness step #1536, the stuck-queued step #1551/#1557
-#     and the seven-workflow notify-job health step with its
-#     staleness leg), and without this record their outcomes are
-#     distinguishable only by reading the whole job log: the alarm
+#     One canary run measures eight detector windows (the
+#     patrol-liveness step #1536, the audit-liveness step #1575, the
+#     label-liveness step #1624, the fold-liveness step #1689, the
+#     stuck-queued step #1551/#1557, the event-caller step #1712, the
+#     fold-outcome step #1822 and the seven-workflow notify-job
+#     health step with its staleness leg), and without this record
+#     their outcomes are distinguishable only by reading the whole
+#     job log: the alarm
 #     branches file issues and exit 1, but a red job with no record
 #     still leaves nothing grep-able for a log query or a close
 #     audit to consume, and a green run leaves nothing at all. Each
@@ -359,8 +372,10 @@
 #     to the literal "unknown" - never "success"/"clean"/"pass"/"0" -
 #     so an absent measurement cannot read as a measured-clean
 #     window (the tap #978 / kb #4183 absent-measurement polarity).
-#     A detected window (a failed patrol-liveness step, a stuck run,
-#     a failing or overdue notify job) is the canary DETECTING its
+#     A detected window (a failed patrol-liveness, audit-liveness,
+#     label-liveness or fold-liveness step, a stuck run, a detected
+#     event-caller window, an armed fold-outcome gate, or a failing
+#     or overdue notify job) is the canary DETECTING its
 #     class, not a record error: the record carries it and the mode
 #     exits 0, because the alarm belongs to the step that filed it -
 #     the same polarity patrol-summary's "burst" status carries. A
@@ -582,6 +597,22 @@
 #                       absent measurement cannot read as a
 #                       measured-clean window. An out-of-vocabulary
 #                       value exits 1 before any emission.
+#   FOLD_LIVENESS     - canary-summary only: the canary's
+#                       changelog-unreleased-fold liveness window (its
+#                       run count of the fold workflow over a 24h
+#                       window, #1689's wiring - the fold-liveness step
+#                       binds LIVENESS_WORKFLOW to the fold workflow's
+#                       file through the same patrol-liveness-count
+#                       mode), read from the step's outcome verbatim
+#                       (success a measured live window, failure a
+#                       detected dead fold - the step's zero-run alarm
+#                       branch - or a failed query, cancelled/skipped
+#                       their step outcomes); vocabulary
+#                       unknown|success|failure|cancelled|skipped,
+#                       default "unknown" - never "success", so an
+#                       absent measurement cannot read as a
+#                       measured-clean window. An out-of-vocabulary
+#                       value exits 1 before any emission.
 #   STUCK_STATUS      - canary-summary only: the canary's stuck-queued
 #                       step's verdict; vocabulary
 #                       unknown|clean|stuck|query_error, default
@@ -632,6 +663,29 @@
 #                       cannot start now, so no "cancel_clean");
 #                       vocabulary none|issue|comment|unknown,
 #                       default "unknown" - never "none".
+#   FOLD_OUTCOME_STATUS - canary-summary only: the fold-outcome
+#                       step's verdict over the armed pre-flight gate
+#                       (kubestellar-mcp#1830, PR #1822's step):
+#                       "clean" the gate is not armed (no bullets
+#                       remain under [Unreleased] with a staged
+#                       section present), "pending" the armed state
+#                       the weekly stable's Changelog pre-flight
+#                       reds on; vocabulary unknown|clean|pending,
+#                       default "unknown" - never "clean".
+#                       Cross-checked against FOLD_OUTCOME_ACTION
+#                       (clean requires none, pending requires a
+#                       filing action - never none), the same pair
+#                       rule the sibling legs carry.
+#   FOLD_OUTCOME_ACTION - canary-summary only: what the fold-outcome
+#                       arm did about its window ("none"/"issue"/
+#                       "comment" as above; the armed-gate class has
+#                       no sweep - the remedy is a fold PR, not a
+#                       cancel, so "cancel_clean" is reserved in the
+#                       vocabulary the sibling arm legs share);
+#                       vocabulary none|issue|comment|cancel_clean|
+#                       unknown, default "unknown" - never "none".
+#                       Cross-checked against FOLD_OUTCOME_STATUS the
+#                       same way STUCK_ACTION is against STUCK_STATUS.
 #
 # list-runs exit status: 0 on a successful query whether or not any runs
 # were found (an empty window is a clean window, not a failure), 1 on a
@@ -643,8 +697,10 @@
 # first so the failure is still grep-able, then the exit status carries
 # it to the job conclusion for an if: always() step).
 # canary-summary exit status: 0 when every bound leg carries a measured
-# or detected outcome (the detected states - a failed patrol-liveness
-# step, a stuck run, a failing or overdue notify job - are the canary
+# or detected outcome (the detected states - a failed patrol-liveness,
+# audit-liveness, label-liveness or fold-liveness step, a stuck run, a
+# detected event-caller window, an armed fold-outcome gate, or a
+# failing or overdue notify job - are the canary
 # detecting its class, not record errors; the alarm belongs to the step
 # that filed it), 1 on any leg's "query_error" (the record is emitted
 # first so the failure is still grep-able, then the exit status carries
