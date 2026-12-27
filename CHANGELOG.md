@@ -3,6 +3,7 @@
 ### Fixed
 
 ### Changed
+- Refreshed `ROADMAP.md`'s release-cadence row to the v0.9.29 cycle (kubestellar-mcp#1843, the daily build-test run's red the #1815 drift suite fired on its first post-release morning): the row now cites the last three stables as v0.9.27 Dec 13, v0.9.28 Dec 20, v0.9.29 Dec 27 (v0.9.29 was tagged and published 2026-12-27 05:09-05:12 UTC, and the scheduled 06:00 UTC build-test run's `roadmap-cadence-drift.test.sh` real-tree check failed naming the missing tag, exactly the hand-maintained-row staleness the suite exists to catch). The row's claim shape is unchanged; only the tail moved, with all three versions and dates re-derived from `git for-each-ref refs/tags` in the same fetch-depth-0 checkout the checker reads.
 
 ### Added
 
