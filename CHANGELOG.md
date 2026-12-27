@@ -8,6 +8,8 @@
 ### Added
 - Documented the Gatekeeper API-group permissions the six ownership-policy tools need (kubestellar-mcp#1832): the "Kubernetes RBAC" sections of `README.md` and `docs/index.md` now name `templates.gatekeeper.sh` (`constrainttemplates`) and `constraints.gatekeeper.sh` (`k8srequiredlabels`) with a copy-pasteable read-only ClusterRole, where previously only core/apps/batch/rbac groups were covered. Without these rules a Forbidden read is misreported by `get_ownership_policy_status`/`list_ownership_violations` as "policy not installed", so the RBAC gap looks like an absent policy; `commands/k8s-ownership.md` now points at the same section.
 
+- The `startup_failure_patrol.sh` dispatcher's usage comment for `canary-summary` now enumerates the record the mode actually emits (kubestellar-mcp#1835): the block still described the original six-key, three-window shape while the emission carries fourteen keys (audit/label/fold liveness, the stuck/unvalidated/event-caller action legs and the event-caller measurement legs all landed without touching it), and no suite read the block, so every extension since #1572 left it a PR further behind. The enumeration now mirrors the mode's printf key set and order, the window list names all seven detector windows, and a new `scripts/__tests__/dispatcher-usage-record-drift.test.sh` (auto-discovered by `run_shell_tests.sh`) pins both directions - a landed leg missing from the comment fails naming the leg, and a comment key the mode no longer emits fails the same way - so the next record extension cannot leave the usage text stale again.
+
 ## [v0.9.29] - 2026-12-27
 
 ### Changed

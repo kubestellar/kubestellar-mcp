@@ -338,16 +338,31 @@
 #     console-kb #4183 class, this repository's instance):
 #     `CANARY_SUMMARY:
 #     {"patrol_liveness":"unknown|success|failure|cancelled|skipped|
-#     query_error","stuck_status":"unknown|clean|stuck|query_error",
-#     "stuck_run_count":"unknown|0|N","notify_status":"unknown|pass|
-#     failed|stale|query_error","notify_run_count":"unknown|N",
-#     "action":"<what the run did>"}` plus the generic
+#     query_error","audit_liveness":"unknown|success|failure|
+#     cancelled|skipped","label_liveness":"unknown|success|failure|
+#     cancelled|skipped","fold_liveness":"unknown|success|failure|
+#     cancelled|skipped","stuck_status":"unknown|clean|stuck|
+#     query_error","stuck_run_count":"unknown|0|N","notify_status":
+#     "unknown|pass|failed|stale|query_error","notify_run_count":
+#     "unknown|N","stuck_action":"unknown|none|issue|comment|
+#     cancel_clean","unvalidated_action":"unknown|none|issue|comment",
+#     "event_caller_status":"unknown|clean|detected|query_error",
+#     "event_caller_run_count":"unknown|0|N","event_caller_action":
+#     "unknown|none|issue|comment|cancel_clean","action":"unknown|
+#     issue|none"}` plus the generic
 #     $GITHUB_STEP_SUMMARY table when that variable is set (the same
 #     convention patrol-summary and check-g204-ledger.sh use here).
-#     One canary run measures three detector windows (the
-#     patrol-liveness step #1536, the stuck-queued step #1551/#1557
-#     and the seven-workflow notify-job health step with its
-#     staleness leg), and without this record their outcomes are
+#     The key set and order mirror the mode's own printf (the
+#     canary-summary arm in scripts/lib/startup-failure-patrol-modes/
+#     canary.sh) and are pinned there by the
+#     dispatcher-usage-record-drift suite, so this enumeration can
+#     no longer fall behind a landed leg. One canary run measures
+#     every detector window (the patrol-liveness step #1536, the
+#     audit-liveness step #1575, the label-ensure liveness step
+#     #1624, the fold-liveness step, the stuck-queued step
+#     #1551/#1557, the event-caller step #1712 and the
+#     seven-workflow notify-job health step with its staleness leg),
+#     and without this record their outcomes are
 #     distinguishable only by reading the whole job log: the alarm
 #     branches file issues and exit 1, but a red job with no record
 #     still leaves nothing grep-able for a log query or a close

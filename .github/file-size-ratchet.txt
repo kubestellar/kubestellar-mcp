@@ -31,7 +31,7 @@
 # 800-line default ceiling, including files under scripts/lib). When
 # a split retires a file, repoint or remove its row in the same PR
 # and seed the successor files.
-scripts/startup_failure_patrol.sh 801
+scripts/startup_failure_patrol.sh 816
 scripts/lib/startup-failure-patrol-modes/stuck.sh 585
 scripts/lib/startup-failure-patrol-modes/dedup.sh 438
 scripts/lib/startup-failure-patrol-modes/canary.sh 412
