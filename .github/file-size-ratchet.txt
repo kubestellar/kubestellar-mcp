@@ -34,11 +34,11 @@
 scripts/startup_failure_patrol.sh 801
 scripts/lib/startup-failure-patrol-modes/stuck.sh 585
 scripts/lib/startup-failure-patrol-modes/dedup.sh 438
-scripts/lib/startup-failure-patrol-modes/canary.sh 412
+scripts/lib/startup-failure-patrol-modes/canary.sh 479
 scripts/lib/startup-failure-patrol-modes/liveness.sh 305
-scripts/lib/startup-failure-patrol-modes/patrol-common.sh 293
+scripts/lib/startup-failure-patrol-modes/patrol-common.sh 315
 scripts/lib/startup-failure-patrol-modes/burst.sh 330
 scripts/lib/startup-failure-patrol-modes/modes.sh 56
 scripts/__tests__/startup-failure-patrol.stuck.test.sh 974
-runbooks/mcp-server-operations/ci-incidents-and-escalation.md 1319
+runbooks/mcp-server-operations/ci-incidents-and-escalation.md 1367
 scripts/__tests__/check-workflow-inline-drift.test.py 826

@@ -104,6 +104,28 @@ UNVALIDATED_ACTION_VOCABULARY="none|issue|comment|unknown"
 # ran, found zero, filed nothing), `issue`/`comment` the alarm
 # branch's filings, `unknown` the unbound default - never `none`.
 EVENT_CALLER_ACTION_VOCABULARY="none|issue|comment|cancel_clean|unknown"
+# The fold-outcome window's legs (kubestellar-mcp#1830, the #1595
+# shape two windows over; the record half of the fold-outcome step
+# PR #1822 landed without): the status vocabulary mirrors the fold
+# script's own UNRELEASED_FOLD_SUMMARY status field, which the
+# canary's `Check the fold reached main (no armed pre-flight gate)`
+# step prints as its two exit paths ("fold outcome: clean" on exit
+# 0, "fold outcome: PENDING" on the exit-1 alarm branch that files
+# the armed-gate tracker). `pending` is the armed-gate reading -
+# bullets remain under [Unreleased] with a staged section present,
+# the state the weekly stable's Changelog pre-flight reds on. The
+# action vocabulary is the shared arm-leg set: `none` a measured
+# clean gate, `issue`/`comment` the alarm branch's filings (the
+# step dedups through select-tracker, so both paths exist), and
+# `unknown` the unbound default - never `none`. `cancel_clean` is
+# reserved (no sweep exists for the armed-gate class - the remedy
+# is a fold PR, not a cancel), the same reservation the
+# event-caller vocabulary carries. The polarity rule every leg
+# carries applies: until the workflow half lands its
+# FOLD_OUTCOME_* bindings, the legs read `unknown` on every record
+# (an absent measurement, never an all-clear).
+FOLD_OUTCOME_STATUS_VOCABULARY="unknown|clean|pending"
+FOLD_OUTCOME_ACTION_VOCABULARY="none|issue|comment|cancel_clean|unknown"
 
 # The patrol-summary mode's own action leg (mcp #1818, the #1595
 # shape applied to the PATROL_SUMMARY record): the workflow's
