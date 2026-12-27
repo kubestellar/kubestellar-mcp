@@ -112,7 +112,15 @@ if [ -z "$COMMENT_START" ]; then
 else
   # The enumeration ends at the first line after the marker that
   # closes the record literal (the key list's closing backtick).
-  COMMENT_END="$(awk -v s="$COMMENT_START" 'NR >= s && /}\`/{print NR; exit}' "$PATROL_SCRIPT")"
+  # grep -nF with a fixed-string match, not an awk regex: the closing
+  # marker contains a backtick, and awk escape handling of a backtick
+  # inside a /.../ regex is implementation-dependent (a runner whose
+  # awk treats the escape differently finds no end line, falls through
+  # to the wc -l fallback, and reads the whole env contract as the
+  # enumeration - the phantom-key failure the first CI run of this
+  # suite showed). The awk here only filters grep line numbers, so it
+  # carries no regex at all.
+  COMMENT_END="$(grep -nF '}`' "$PATROL_SCRIPT" | awk -F: -v s="$COMMENT_START" '$1 >= s {print $1; exit}')"
   if [ -z "$COMMENT_END" ]; then
     COMMENT_END="$(wc -l < "$PATROL_SCRIPT")"
   fi
