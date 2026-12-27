@@ -111,25 +111,33 @@ if [ -z "$COMMENT_START" ]; then
   COMMENT_BLOCK=""
 else
   # The enumeration ends at the first line after the marker that
-  # closes the record literal and reopens prose (the backtick plus
-  # ` plus the generic` tail the block carries).
-  COMMENT_END="$(awk -v s="$COMMENT_START" 'NR > s && /` plus the generic/{print NR; exit}' "$PATROL_SCRIPT")"
+  # closes the record literal (the key list's closing backtick).
+  COMMENT_END="$(awk -v s="$COMMENT_START" 'NR >= s && /}\`/{print NR; exit}' "$PATROL_SCRIPT")"
   if [ -z "$COMMENT_END" ]; then
     COMMENT_END="$(wc -l < "$PATROL_SCRIPT")"
   fi
   COMMENT_BLOCK="$(sed -n "${COMMENT_START},${COMMENT_END}p" "$PATROL_SCRIPT")"
 fi
-COMMENT_JOINED="$(printf '%s' "$COMMENT_BLOCK" | tr '\n' ' ' | tr -s ' ')"
+# Strip each line's leading `#` comment marker before joining so a
+# key list wrapped across comment lines reads as one list (a token
+# like `#     label_liveness` is not a bare key).
+COMMENT_JOINED="$(printf '%s' "$COMMENT_BLOCK" | sed 's/^[[:space:]]*#//' | tr '\n' ' ' | tr -s ' ')"
 
-# The comment's enumerated key set: every `<key>":"` fragment in the
-# joined block (the enumeration writes each key as `"key":"vocab"`).
-COMMENT_KEYS="$(printf '%s' "$COMMENT_JOINED" | grep -oE '"[a-z_]+":"?' | tr -d '":' | sort -u)"
+# The comment's enumerated key set: every bare snake_case token in
+# the joined block (the enumeration is a comma-separated key list;
+# parenthetical asides and prose words contain spaces or parens and
+# are excluded by the bare-token shape).
+# The first comma part still carries the record-name prefix (the
+# list opens mid-part after `{`) and the last carries the closing
+# `}`, so each part is trimmed to its leading/trailing bare token
+# before the bare-key shape test.
+COMMENT_KEYS="$(printf '%s' "$COMMENT_JOINED" | tr ',' '\n' | sed 's/^[^{]*{//;s/}.*$//;s/^[[:space:]]*//;s/[[:space:]]*$//' | grep -xE '[a-z_]+' | sort -u)"
 
 # Case 1: every key the mode emits is enumerated in the usage
 # comment. A missing key is the #1835 shape the issue filed (the
 # comment predating five record extensions).
 for key in $EMITTED_KEYS; do
-  if printf '%s' "$COMMENT_KEYS" | grep -qx "$key"; then
+  if grep -qx "$key" <<< "$COMMENT_KEYS"; then
     pass "the usage comment enumerates the $key key"
   else
     fail "the usage comment's CANARY_SUMMARY enumeration lost the $key key" \
@@ -142,7 +150,7 @@ done
 # carries is the dead hand-off shape (documented shape the code no
 # longer produces) - the tap #978 polarity.
 for key in $COMMENT_KEYS; do
-  if printf '%s' "$EMITTED_KEYS" | grep -qx "$key"; then
+  if grep -qx "$key" <<< "$EMITTED_KEYS"; then
     pass "the usage comment's $key enumeration matches a live emission key"
   else
     fail "the usage comment enumerates $key but the mode emits no such key" \
@@ -222,7 +230,7 @@ for leg in $WINDOW_LEGS; do
   esac
   if [ -z "$marker" ]; then
     pass "the $leg window leg needs no step-name pin (unmapped leg: extend the marker map in the same PR that adds the leg)"
-  elif printf '%s' "$WINDOW_LIST" | grep -qF "$marker"; then
+  elif grep -qF "$marker" <<< "$WINDOW_LIST"; then
     pass "the window list names the $leg window's step ($marker)"
   else
     fail "the window list does not name the $leg window's step" \
@@ -274,7 +282,7 @@ for leg in $MODE_LEGS; do
   else
     entry="$leg"
   fi
-  if printf '%s' "$ENV_CONTRACT" | grep -qE "^#   ${entry} " || printf '%s' "$ENV_CONTRACT" | grep -qF "$entry"; then
+  if grep -qE "^#   ${entry} " <<< "$ENV_CONTRACT" || grep -qF "$entry" <<< "$ENV_CONTRACT"; then
     pass "the env contract documents the $leg leg"
   else
     fail "the env contract lost the $leg leg" \

@@ -329,29 +329,19 @@
 #     status/action pair is cross-checked the same way canary-summary
 #     checks its legs - query_error requires skipped|unknown, pass a
 #     clean-window action, burst a filing action (commented|filed,
-#     comment kept for the documented by-hand command). The vocabulary
-#     is the workflow's actual binding set, pinned in both directions
-#     by the patrol-summary-wiring drift suite.
+#     comment kept for the documented by-hand command), pinned in both
+#     directions by the patrol-summary-wiring drift suite.
 #   startup_failure_patrol.sh canary-summary
 #     Emits the single-line, machine-readable outcome record for the
 #     ALERT CANARY run itself (#1572, the homebrew-tap #978 /
 #     console-kb #4183 class, this repository's instance):
-#     `CANARY_SUMMARY:
-#     {"patrol_liveness":"unknown|success|failure|cancelled|skipped|
-#     query_error","audit_liveness":"unknown|success|failure|
-#     cancelled|skipped","label_liveness":"unknown|success|failure|
-#     cancelled|skipped","fold_liveness":"unknown|success|failure|
-#     cancelled|skipped","stuck_status":"unknown|clean|stuck|
-#     query_error","stuck_run_count":"unknown|0|N","notify_status":
-#     "unknown|pass|failed|stale|query_error","notify_run_count":
-#     "unknown|N","stuck_action":"none|issue|comment|cancel_clean|
-#     unknown","unvalidated_action":"none|issue|comment|unknown",
-#     "event_caller_status":"unknown|clean|detected|query_error",
-#     "event_caller_run_count":"unknown|0|N","event_caller_action":
-#     "none|issue|comment|cancel_clean|unknown","fold_outcome_status":
-#     "unknown|clean|pending","fold_outcome_action":"none|issue|
-#     comment|cancel_clean|unknown","action":"<what the run did>"}
-#     ` plus the generic
+#     `CANARY_SUMMARY: {patrol_liveness, audit_liveness,
+#     label_liveness, fold_liveness, stuck_status, stuck_run_count,
+#     notify_status, notify_run_count, stuck_action,
+#     unvalidated_action, event_caller_status, event_caller_run_count,
+#     event_caller_action, fold_outcome_status, fold_outcome_action,
+#     action}` in the emission's own key order (vocabularies in the
+#     env entries below), plus the generic
 #     $GITHUB_STEP_SUMMARY table when that variable is set (the same
 #     convention patrol-summary and check-g204-ledger.sh use here).
 #     One canary run measures eight detector windows (the
@@ -359,29 +349,23 @@
 #     label-liveness step #1624, the fold-liveness step #1689, the
 #     stuck-queued step #1551/#1557, the event-caller step #1712, the
 #     fold-outcome step #1822 and the seven-workflow notify-job
-#     health step with its staleness leg), and without this record
-#     their outcomes are distinguishable only by reading the whole
-#     job log: the alarm
-#     branches file issues and exit 1, but a red job with no record
-#     still leaves nothing grep-able for a log query or a close
-#     audit to consume, and a green run leaves nothing at all. Each
+#     health step with its staleness leg); without this record their
+#     outcomes are distinguishable only by reading the whole job log
+#     (the alarm branches file issues and exit 1, but a red job with
+#     no record leaves nothing grep-able, and a green run leaves
+#     nothing at all). Each
 #     leg is an optional env var bound by the workflow half (the
-#     `Write canary outcome record` step in alert-canary.yml, which
-#     binds every leg from its detector step's outcome or outputs
-#     with the `|| 'unknown'` absent-measurement default), defaulting
+#     `Write canary outcome record` step in alert-canary.yml), defaulting
 #     to the literal "unknown" - never "success"/"clean"/"pass"/"0" -
 #     so an absent measurement cannot read as a measured-clean
 #     window (the tap #978 / kb #4183 absent-measurement polarity).
-#     A detected window (a failed patrol-liveness, audit-liveness,
-#     label-liveness or fold-liveness step, a stuck run, a detected
-#     event-caller window, an armed fold-outcome gate, or a failing
-#     or overdue notify job) is the canary DETECTING its
-#     class, not a record error: the record carries it and the mode
-#     exits 0, because the alarm belongs to the step that filed it -
-#     the same polarity patrol-summary's "burst" status carries. A
-#     dead query on any leg (the literal "query_error") exits 1
-#     after emitting, because the workflow's summary step runs if:
-#     always() and is the step that can wash a red out. An
+#     A detected window (any of the eight above) is the canary
+#     DETECTING its class, not a record error: the record carries it
+#     and the mode exits 0, because the alarm belongs to the step
+#     that filed it - the same polarity patrol-summary's "burst"
+#     status carries. A dead query on any leg (the literal
+#     "query_error") exits 1 after emitting (the summary step runs
+#     if: always() and must not wash that red out). An
 #     out-of-vocabulary bound value exits 1 BEFORE any emission (a
 #     partial record is worse than none).
 #   startup_failure_patrol.sh audit-tracker-closes
@@ -393,27 +377,26 @@
 #     compliant only when its comment timeline carries the
 #     clean-window all-clear the clean-window-body mode renders.
 #     Whatever closed the tracker - a PR-body closing keyword, the
-#     PR-claim metadata sweep over a merged PR, a Development-side
-#     connection, or the silent close with no comment at all (the
-#     shape that closed #1472 at 20:21:02Z Dec 7 and #1502 at 11:55:20Z
-#     Dec 8, invisible to any comments-list read) - the audit prints
-#     one verdict line per close event, `burst-tracker close
-#     audit: #<n> closed <at>: OK|VIOLATION - <reason>`, plus the
-#     BURST_TRACKER_CLOSE_AUDIT_SUMMARY record. The audit judges every
-#     close a tracker's history carries, not only the finally-closed
-#     state (#1533, the console-kb #4131 contract): a
+#     PR-claim metadata sweep, a Development-side connection, or the
+#     silent close with no comment at all (the shape that closed
+#     #1472 and #1502, invisible to any comments-list read) - the
+#     audit prints one verdict line per close event, `burst-tracker
+#     close audit: #<n> closed <at>: OK|VIOLATION - <reason>`, plus
+#     the BURST_TRACKER_CLOSE_AUDIT_SUMMARY record. The audit judges
+#     every close a tracker's history carries, not only the
+#     finally-closed state (#1533, the console-kb #4131 contract): a
 #     collateral-closed tracker that a lane reopens returns to
 #     state=open and vanishes from the closed-only listing, so an
 #     open-state listing is walked beside the closed one (deduped by
 #     number) and each tracker's close-event history
 #     (repos/{repo}/issues/{n}/events) supplies the close list; a
 #     state=closed tracker whose history returns no close events
-#     falls back to the listing's closed_at. Both listing walks and
-#     the events walk page to their ends with loud page caps (the
-#     #1515 polarity rule: a truncated read must never read as a
-#     clean audit). Historical violations are reported and exit 0 (recorded
-#     facts, not gate regressions); only a failed query exits 1, so a
-#     dead query can never read as a clean audit.
+#     falls back to the listing's closed_at. Both walks page to
+#     their ends with loud page caps (the #1515 polarity rule: a
+#     truncated read must never read as a clean audit). Historical
+#     violations are reported and exit 0 (recorded facts, not gate
+#     regressions); only a failed query exits 1, so a dead query can
+#     never read as a clean audit.
 #
 # Required env vars:
 #   REPOSITORY        - e.g. "kubestellar/kubestellar-mcp" (list-runs,
@@ -436,41 +419,35 @@
 #                       the body / lookback_hours field in the summary
 #                       (default 26)
 #   LIVENESS_WINDOW_HOURS - patrol-liveness-count only: the liveness
-#                       window in hours (default 24; the patrol is
-#                       daily, so 24h is one full slot plus
-#                       schedule-jitter slack). A non-numeric value
-#                       fails loudly exactly like LOOKBACK_HOURS, for
-#                       the same false-all-clear reason: a broken
-#                       window computation must not read as a clean
-#                       window.
+#                       window in hours (default 24, one daily slot
+#                       plus schedule-jitter slack). A non-numeric
+#                       value fails loudly exactly like LOOKBACK_HOURS:
+#                       a broken window computation must not read as a
+#                       clean window.
 #   LIVENESS_WORKFLOW   - patrol-liveness-count only: the workflow
 #                       file whose runs the mode counts (default
 #                       startup-failure-patrol.yml, the #1536 shape;
-#                       #1575 generalized it so the dependency-audit
-#                       gate can take the same never-runs watch
-#                       without a second mode). The value must be a
-#                       bare `.yml` file name (a path or a non-.yml
+#                       #1575 generalized it so other never-runs
+#                       watches reuse the mode). The value must be a
+#                       bare `.yml` file name (a path or non-.yml
 #                       name is refused loudly, so a typo'd override
 #                       cannot silently count some other workflow).
 #   LIVENESS_GAP_MAX_HOURS - liveness-migration-gap only: how far
 #                       the newest scheduled run may predate the
 #                       workflow file's last change and still read
-#                       as the migration gap (default 48; the
-#                       migration window is one day wide by
-#                       construction, so 48h covers the whole class
-#                       with the next slot's jitter). A predating
-#                       run older than the bound reads stop - the
-#                       never-runs class, issue #1791's bound: the
-#                       ordering alone would read gap forever on a
-#                       workflow whose schedule died at its last
-#                       file edit. A non-numeric value fails loudly
-#                       exactly like LIVENESS_WINDOW_HOURS, for the
-#                       same false-all-clear reason.
+#                       as the migration gap (default 48, covering
+#                       the one-day-wide migration window plus the
+#                       next slot's jitter). A predating run older
+#                       than the bound reads stop - the never-runs
+#                       class, issue #1791's bound: the ordering
+#                       alone would read gap forever on a workflow
+#                       whose schedule died at its last file edit. A
+#                       non-numeric value fails loudly exactly like
+#                       LIVENESS_WINDOW_HOURS.
 #   STUCK_THRESHOLD_HOURS - stuck-queued-count and stuck-queued-cancel:
 #                       how old a run still in `queued` must be before
-#                       it counts as stuck (default 6; this
-#                       repository's queue latency is ~0s, so 6h is
-#                       far above any legitimate delay while still
+#                       it counts as stuck (default 6, far above this
+#                       repository's ~0s queue latency while still
 #                       catching a same-day zombie). A non-numeric
 #                       value fails loudly exactly like LOOKBACK_HOURS,
 #                       for the same false-all-clear reason.
@@ -497,30 +474,28 @@
 #                       page-walk bound (default 10 pages at
 #                       per_page=100). A non-numeric value fails
 #                       loudly exactly like LOOKBACK_HOURS.
-#   EVENT_CALLER_STATUS - canary-summary only: the canary's
-#                       event-caller step's verdict (the
-#                       event-caller-failure-count mode's status line
-#                       read by the step, or the literal query_error
-#                       when the step's query died before any output);
-#                       vocabulary unknown|clean|detected|query_error,
-#                       default "unknown" - never "clean" (an absent
-#                       measurement must not read as a measured-clean
-#                       window). Cross-checked against
-#                       EVENT_CALLER_RUN_COUNT (clean requires 0,
-#                       detected requires a positive integer,
-#                       query_error requires the literal "unknown"),
-#                       the same pair rule STUCK_STATUS carries.
+#   EVENT_CALLER_STATUS - canary-summary only: the event-caller
+#                       step's verdict (the mode's status line, or
+#                       query_error when the query died before any
+#                       output); vocabulary
+#                       unknown|clean|detected|query_error, default
+#                       "unknown" - never "clean" (an absent
+#                       measurement must not read as measured-clean).
+#                       Cross-checked against EVENT_CALLER_RUN_COUNT
+#                       (clean 0, detected a positive integer,
+#                       query_error the literal "unknown"), the same
+#                       pair rule STUCK_STATUS carries.
 #   EVENT_CALLER_RUN_COUNT - canary-summary only: the event-caller
 #                       step's run count; default "unknown".
 #   EVENT_CALLER_ACTION - canary-summary only: what the event-caller
 #                       arm did about its window ("none" a measured
 #                       clean window that filed nothing, "issue"/
 #                       "comment" the alarm branch's filings; no
-#                       cancel_clean arm exists - the class has no
-#                       sweep, but the word stays in the vocabulary
-#                       so the shared arm-leg shape is identical);
-#                       vocabulary none|issue|comment|cancel_clean|
-#                       unknown, default "unknown" - never "none".
+#                       sweep exists but "cancel_clean" stays in the
+#                       vocabulary so the shared arm-leg shape is
+#                       identical); vocabulary
+#                       none|issue|comment|cancel_clean|unknown,
+#                       default "unknown" - never "none".
 #                       Cross-checked against EVENT_CALLER_STATUS the
 #                       same way STUCK_ACTION is against STUCK_STATUS.
 #   POLICY_CUTOFF     - list-runs only: ISO-8601 instant used as the
@@ -549,79 +524,48 @@
 #                       vocabulary above (mcp #1818): an
 #                       out-of-vocabulary value exits 1 before any
 #                       emission; defaults to "unknown"
-#   PATROL_LIVENESS   - canary-summary only: the canary's
-#                       patrol-liveness window (its own run count of
-#                       the patrol workflow over a 24h window,
-#                       #1536), derived by the workflow half from the
-#                       step's outcome plus its status output
-#                       (success a measured live window, failure a
-#                       detected dead patrol, query_error a failed
-#                       query - the derivation the patrol workflow's
-#                       own summary step uses); vocabulary
+#   PATROL_LIVENESS   - canary-summary only: the patrol workflow's
+#                       own 24h liveness window (#1536), derived by
+#                       the workflow half from the step's outcome
+#                       plus its status output (success a measured
+#                       live window, failure a detected dead patrol,
+#                       query_error a failed query); vocabulary
 #                       unknown|success|failure|cancelled|skipped|
 #                       query_error, default "unknown" -
 #                       never "success", so an absent measurement
 #                       cannot read as a measured-clean window. An
 #                       out-of-vocabulary value exits 1 before any
 #                       emission.
-#   AUDIT_LIVENESS    - canary-summary only: the canary's
-#                       dependency-audit liveness window (its run
-#                       count of the dependency-audit workflow over a
-#                       24h window, #1575's wiring - the audit-liveness
-#                       step binds LIVENESS_WORKFLOW to the audit's
-#                       file through the same patrol-liveness-count
-#                       mode), read from the step's outcome verbatim
-#                       (success a measured live window, failure a
-#                       detected dead audit - the step's zero-run
-#                       alarm branch - or a failed query, cancelled/
-#                       skipped their step outcomes); vocabulary
+#   AUDIT_LIVENESS    - canary-summary only: the dependency-audit
+#                       workflow's 24h liveness window (#1575, the
+#                       PATROL_LIVENESS shape); vocabulary
 #                       unknown|success|failure|cancelled|skipped,
-#                       default "unknown" - never "success", so an
-#                       absent measurement cannot read as a
-#                       measured-clean window. An out-of-vocabulary
-#                       value exits 1 before any emission.
-#   LABEL_LIVENESS    - canary-summary only: the canary's
-#                       incident-label-ensure liveness window (its run
-#                       count of the incident-label-ensure workflow
-#                       over a 24h window, #1624's wiring - the
-#                       label-liveness step binds LIVENESS_WORKFLOW to
-#                       the label-ensure workflow's file through the
-#                       same patrol-liveness-count mode), read from the
-#                       step's outcome verbatim (success a measured
-#                       live window, failure a detected dead
-#                       label-ensure - the step's zero-run alarm
-#                       branch - or a failed query, cancelled/skipped
-#                       their step outcomes); vocabulary
+#                       default "unknown" - never "success". An
+#                       out-of-vocabulary value exits 1 before any
+#                       emission.
+#   LABEL_LIVENESS    - canary-summary only: the
+#                       incident-label-ensure workflow's 24h liveness
+#                       window (#1624, the PATROL_LIVENESS shape);
+#                       vocabulary
 #                       unknown|success|failure|cancelled|skipped,
-#                       default "unknown" - never "success", so an
-#                       absent measurement cannot read as a
-#                       measured-clean window. An out-of-vocabulary
-#                       value exits 1 before any emission.
-#   FOLD_LIVENESS     - canary-summary only: the canary's
-#                       changelog-unreleased-fold liveness window (its
-#                       run count of the fold workflow over a 24h
-#                       window, #1689's wiring - the fold-liveness step
-#                       binds LIVENESS_WORKFLOW to the fold workflow's
-#                       file through the same patrol-liveness-count
-#                       mode), read from the step's outcome verbatim
-#                       (success a measured live window, failure a
-#                       detected dead fold - the step's zero-run alarm
-#                       branch - or a failed query, cancelled/skipped
-#                       their step outcomes); vocabulary
+#                       default "unknown" - never "success". An
+#                       out-of-vocabulary value exits 1 before any
+#                       emission.
+#   FOLD_LIVENESS     - canary-summary only: the fold workflow's 24h
+#                       liveness window (#1689, the LABEL_LIVENESS
+#                       shape); vocabulary
 #                       unknown|success|failure|cancelled|skipped,
-#                       default "unknown" - never "success", so an
-#                       absent measurement cannot read as a
-#                       measured-clean window. An out-of-vocabulary
-#                       value exits 1 before any emission.
+#                       default "unknown" - never "success". An
+#                       out-of-vocabulary value exits 1 before any
+#                       emission.
 #   STUCK_STATUS      - canary-summary only: the canary's stuck-queued
 #                       step's verdict; vocabulary
 #                       unknown|clean|stuck|query_error, default
 #                       "unknown" - never "clean"/"0".
 #   STUCK_RUN_COUNT   - canary-summary only: the stuck step's run
 #                       count; cross-checked against STUCK_STATUS
-#                       (clean requires 0, stuck requires a positive
-#                       integer, query_error requires the literal
-#                       "unknown"), default "unknown".
+#                       (clean 0, stuck a positive integer, query_error
+#                       the literal "unknown"), default "unknown".
 #   NOTIFY_STATUS     - canary-summary only: the canary's notify-job
 #                       health step's derived verdict over the seven
 #                       watched workflows (including the staleness
@@ -663,29 +607,20 @@
 #                       cannot start now, so no "cancel_clean");
 #                       vocabulary none|issue|comment|unknown,
 #                       default "unknown" - never "none".
-#   FOLD_OUTCOME_STATUS - canary-summary only: the fold-outcome
-#                       step's verdict over the armed pre-flight gate
-#                       (kubestellar-mcp#1830, PR #1822's step):
-#                       "clean" the gate is not armed (no bullets
-#                       remain under [Unreleased] with a staged
-#                       section present), "pending" the armed state
-#                       the weekly stable's Changelog pre-flight
-#                       reds on; vocabulary unknown|clean|pending,
-#                       default "unknown" - never "clean".
-#                       Cross-checked against FOLD_OUTCOME_ACTION
-#                       (clean requires none, pending requires a
-#                       filing action - never none), the same pair
-#                       rule the sibling legs carry.
+#   FOLD_OUTCOME_STATUS - canary-summary only: the armed pre-flight
+#                       gate's verdict (kubestellar-mcp#1830): "clean"
+#                       not armed, "pending" bullets remain under
+#                       [Unreleased]; vocabulary unknown|clean|pending,
+#                       default "unknown" - never "clean". Cross-checked
+#                       against FOLD_OUTCOME_ACTION (clean requires
+#                       none, pending a filing action - never none).
 #   FOLD_OUTCOME_ACTION - canary-summary only: what the fold-outcome
-#                       arm did about its window ("none"/"issue"/
-#                       "comment" as above; the armed-gate class has
-#                       no sweep - the remedy is a fold PR, not a
-#                       cancel, so "cancel_clean" is reserved in the
-#                       vocabulary the sibling arm legs share);
-#                       vocabulary none|issue|comment|cancel_clean|
-#                       unknown, default "unknown" - never "none".
-#                       Cross-checked against FOLD_OUTCOME_STATUS the
-#                       same way STUCK_ACTION is against STUCK_STATUS.
+#                       arm did ("none"/"issue"/"comment" as above; no
+#                       sweep - the remedy is a fold PR, so
+#                       "cancel_clean" is reserved); vocabulary
+#                       none|issue|comment|cancel_clean|unknown,
+#                       default "unknown" - never "none", cross-checked
+#                       against FOLD_OUTCOME_STATUS like STUCK_ACTION.
 #
 # list-runs exit status: 0 on a successful query whether or not any runs
 # were found (an empty window is a clean window, not a failure), 1 on a
@@ -697,12 +632,10 @@
 # first so the failure is still grep-able, then the exit status carries
 # it to the job conclusion for an if: always() step).
 # canary-summary exit status: 0 when every bound leg carries a measured
-# or detected outcome (the detected states - a failed patrol-liveness,
-# audit-liveness, label-liveness or fold-liveness step, a stuck run, a
-# detected event-caller window, an armed fold-outcome gate, or a
-# failing or overdue notify job - are the canary
-# detecting its class, not record errors; the alarm belongs to the step
-# that filed it), 1 on any leg's "query_error" (the record is emitted
+# or detected outcome (any detected state among the eight windows is
+# the canary detecting its class, not a record error; the alarm
+# belongs to the step that filed it), 1 on any leg's "query_error"
+# (the record is emitted
 # first so the failure is still grep-able, then the exit status carries
 # it to the job conclusion for an if: always() step, which is the step
 # that can wash a red out), and 1 on any out-of-vocabulary or
