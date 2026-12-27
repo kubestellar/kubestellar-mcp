@@ -90,6 +90,24 @@ rule file's severity labels drift apart.
 - `MCPServerHighAIQueryErrorRate` — AI provider query error rate
   (`mcpserver_ai_query_errors_total` over `mcpserver_ai_query_total`)
   versus the SLO 5 error budget.
+- `MCPServerAIQueryRateLimited` — at least one AI provider query was
+  rejected with HTTP 429 in the last 15m
+  (`increase(mcpserver_ai_query_error_status_total{status_class="rate_limited"}[15m]) > 0`).
+  Count-based, not a ratio: the failure mode is "the provider is throttling
+  this client at all", and it is the one rejection class whose remediation
+  (back off, reduce request volume) is the client's own to apply — so a
+  burst of 429s on a low-volume target pages here well before it clears
+  the 5% error-rate budget above. `mcpserver_ai_query_error_status_total`
+  subdivides the error-rate alert's `error_kind="ai_api"` population by a
+  closed `status_class` enum mapped from the HTTP status code
+  (`rate_limited` for 429, `auth` for 401/403, `client_error` for other
+  4xx, `server_error` for 5xx, `other` for anything unmapped; recorded by
+  `pkg/ai/claude/client.go`'s non-2xx arm via
+  `metrics.RecordAIQueryErrorStatus`), so read the other classes on the
+  same counter when triaging: an `auth` concentration needs a credential
+  fix, a `server_error` concentration points at the provider, while
+  `rate_limited` is this alert's class. Transport and decode failures have
+  no HTTP response and stay classified by `error_kind` alone.
 - `MCPServerHighAIQueryLatencyP95` — p95 AI provider query latency
   (`mcpserver_ai_query_duration_seconds`) versus a general operational
   threshold (2s); a companion signal for SLO 5 in

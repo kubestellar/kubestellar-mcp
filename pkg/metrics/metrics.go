@@ -243,6 +243,26 @@ var (
 		Help: "Total number of AI provider query errors, by provider and error kind.",
 	}, []string{"provider", "error_kind"})
 
+	// AIQueryErrorStatusTotal subdivides the ai_api slice of
+	// AIQueryErrorsTotal by why the provider rejected the request
+	// (kubestellar-mcp#1848): a
+	// closed status_class enum derived from the HTTP status code, never
+	// the raw code, body, or error text. Every class maps to a distinct
+	// triage action (see RecordAIQueryErrorStatus below for the enum and
+	// the action each routes to), which error_kind="ai_api" alone cannot
+	// express: a 429 rate limit and a 401 auth failure both classify as
+	// ai_api, but one is waited out or retried while the other needs a
+	// credential fix, and a 5xx is a provider outage to read against the
+	// provider's status page - the three branches the AI-provider triage
+	// section names with no series to branch on. Recorded only on the
+	// non-2xx arm of the provider clients (the population that carries
+	// error_kind="ai_api"): transport and decode failures have no status
+	// code and stay classified by error_kind alone.
+	AIQueryErrorStatusTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "mcpserver_ai_query_error_status_total",
+		Help: "Total number of AI provider query errors rejected with an HTTP response, by provider and status class.",
+	}, []string{"provider", "status_class"})
+
 	// GitOpsSyncTotal counts GitOps sync resource outcomes by cluster and
 	// action. action is a short, closed enum (created/updated/unchanged/
 	// failed/skipped) - never a raw message.
@@ -495,6 +515,7 @@ func init() {
 		AIQueryTotal,
 		AIQueryDurationSeconds,
 		AIQueryErrorsTotal,
+		AIQueryErrorStatusTotal,
 		GitOpsSyncTotal,
 		GitOpsSyncDurationSeconds,
 		GitOpsDriftTotal,
@@ -740,6 +761,85 @@ func RecordAIQuery(provider string, duration time.Duration, err error, errKind E
 
 	AIQueryTotal.WithLabelValues(provider, status).Inc()
 	AIQueryDurationSeconds.WithLabelValues(provider).Observe(duration.Seconds())
+}
+
+// AIStatusClass is a closed enum classifying why an AI provider rejected a
+// request, derived from the HTTP status code (never the raw code, body, or
+// error text, so the label stays bounded). It exists so call sites (and
+// tests) can reference the exact label value the metric exposes, mirroring
+// ProtocolErrorKind and ExecFanoutDomain.
+type AIStatusClass string
+
+// Recognized AI provider status classes. Keep this list short and closed -
+// never derive a class from a response body or error string. Each value
+// maps to one triage action, the branches the AI-provider runbook section
+// already names:
+const (
+	// AIStatusRateLimited classifies HTTP 429: the provider is throttling
+	// this client. Triage: back off / retry, check the client's request
+	// volume and the provider's rate limits. Not an outage on either
+	// side.
+	AIStatusRateLimited AIStatusClass = "rate_limited"
+	// AIStatusAuth classifies HTTP 401/403: the provider rejected the
+	// credential. Triage: fix the API key (rotation, env var, account
+	// standing) - retrying cannot succeed until the credential changes.
+	AIStatusAuth AIStatusClass = "auth"
+	// AIStatusClientError classifies every other 4xx (e.g. 400/404/422):
+	// the provider understood the request and refused it. Triage: the
+	// request itself is defective - schema, model name, or payload - so
+	// check the client's request construction, not the provider's health.
+	AIStatusClientError AIStatusClass = "client_error"
+	// AIStatusServerError classifies HTTP 5xx: the provider failed on its
+	// own side. Triage: check the provider's status page; a sustained
+	// concentration here is a provider outage, not a client defect.
+	AIStatusServerError AIStatusClass = "server_error"
+	// AIStatusOther classifies any other non-2xx status (1xx, 3xx, or an
+	// unmapped code): the closed enum's fallback, the same role
+	// ErrorKindUnknown plays for error_kind. A non-empty concentration
+	// here means a new status shape landed worth its own class - a
+	// classification gap to file, not a mystery.
+	AIStatusOther AIStatusClass = "other"
+)
+
+// ClassifyAIStatus maps an HTTP status code to the closed AIStatusClass
+// enum. It takes the numeric status the provider client already holds
+// (resp.StatusCode at the non-2xx arm), never a string, so no raw response
+// text can reach a label. 0 (no response - the transport-error arm) maps
+// to the empty class, which RecordAIQueryErrorStatus rejects: this counter
+// subdivides the ai_api population only, and a failure with no HTTP
+// response is already classified by error_kind (timeout/marshal/unknown)
+// with no status to subdivide by.
+func ClassifyAIStatus(statusCode int) AIStatusClass {
+	switch {
+	case statusCode == 0:
+		return ""
+	case statusCode == http.StatusTooManyRequests:
+		return AIStatusRateLimited
+	case statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden:
+		return AIStatusAuth
+	case statusCode >= 400 && statusCode < 500:
+		return AIStatusClientError
+	case statusCode >= 500 && statusCode < 600:
+		return AIStatusServerError
+	default:
+		return AIStatusOther
+	}
+}
+
+// RecordAIQueryErrorStatus records one AI provider query rejection that
+// carried an HTTP response, subdividing the error_kind="ai_api"
+// population of mcpserver_ai_query_errors_total by why the provider
+// rejected the request. Called by the provider clients' non-2xx arms with
+// the response's status code; provider must be the same bounded, closed
+// identifier RecordAIQuery takes. A status classifying to "" (no response)
+// is rejected rather than widening the label space, mirroring
+// RecordProtocolError.
+func RecordAIQueryErrorStatus(provider string, statusCode int) {
+	class := ClassifyAIStatus(statusCode)
+	if class == "" {
+		return
+	}
+	AIQueryErrorStatusTotal.WithLabelValues(provider, string(class)).Inc()
 }
 
 // RecordGitOpsSync records the per-action outcome counts and total duration

@@ -128,6 +128,7 @@ in `docs/alerts/README.md` for a copy-pasteable `scrape_configs` snippet.
 - `mcpserver_active_clusters` — reachable cluster count from the most recent discovery; a sudden drop indicates connectivity loss (see [Multi-Cluster Connectivity Loss](README.md#multi-cluster-connectivity-loss)). Published by both binaries' discovery operations (kubestellar-mcp#1721): `kubestellar-deploy`'s `multicluster.Executor` entry points (`pkg/multicluster/executor.go`) — the all-clusters fan-out (`executeAll`), the explicit-cluster fan-out (`ExecuteOnSelected`), and the single-cluster leg (`executeSingle`) all publish the discovered count, so explicit-cluster-only sessions keep it current (issue #1422) — and `kubestellar-ops`'s `pkg/cluster.Discoverer.DiscoverClusters`, which runs at server startup and on every cluster-labeled tool call, `list_clusters`, and `get_cluster_health` (until #1721 that binary never published the gauge, and this row scoped it away as deploy-only — the #1090 stopgap #1721 retired). A discovery that finds nothing publishes 0 on both binaries; a failed discovery publishes nothing to the gauge, leaving the last value in place — the failure itself is counted by `mcpserver_discovery_failures_total` (kubestellar-mcp#1736). Watch alongside `MCPServerActiveClustersDroppedToZero` in [`docs/alerts/mcpserver-rules.yaml`](../../docs/alerts/mcpserver-rules.yaml) — see [`docs/slo.md`](../../docs/slo.md) for the scope note.
 - `mcpserver_ai_query_total{provider,status}` / `mcpserver_ai_query_duration_seconds{provider}` — AI provider query volume, outcome, and latency (see `pkg/ai/claude/client.go`); watch alongside `MCPServerHighAIQueryErrorRate` in [`docs/alerts/mcpserver-rules.yaml`](../../docs/alerts/mcpserver-rules.yaml).
 - `mcpserver_ai_query_errors_total{provider,error_kind}` — AI provider query error volume, classified by the same closed `error_kind` enum as `mcpserver_tool_errors_total`, plus an AI-specific `ai_api` kind for non-2xx provider responses (`metrics.ErrAIAPIResponse`, classified by `metrics.ClassifyError` itself since kubestellar-mcp#1786; the sentinel is aliased as `pkg/ai/claude`'s `ErrAPIResponse`); use to tell a local/timeout failure apart from a provider-side rejection before escalating.
+- `mcpserver_ai_query_error_status_total{provider,status_class}` — subdivides the `ai_api` population above by why the provider rejected the request (kubestellar-mcp#1848): a closed `status_class` enum (`rate_limited` for HTTP 429, `auth` for 401/403, `client_error` for other 4xx, `server_error` for 5xx, `other` for anything unmapped) derived from the status code by `metrics.ClassifyAIStatus` at `pkg/ai/claude`'s non-2xx arm (`metrics.RecordAIQueryErrorStatus`) — never the raw code, body, or error text, so the label stays bounded. Recorded only on rejections that carry an HTTP response; transport/decode failures have no status and stay classified by `error_kind` alone. Watch alongside `MCPServerAIQueryRateLimited` (which fires on any non-zero `rate_limited` count in 15m) — see [Diagnosing High AI Provider Query Error Rate or Latency](#diagnosing-high-ai-provider-query-error-rate-or-latency) step 3 for the per-class triage branches.
 - `mcpserver_gitops_sync_total{cluster,action}` / `mcpserver_gitops_sync_duration_seconds{cluster}` — GitOps sync resource outcomes (`created`/`updated`/`unchanged`/`failed`/`skipped`) and latency per cluster (see `pkg/gitops/sync.go`, and since kubestellar-mcp#1548 also the whole-cluster failure arms in `pkg/deploy/mcp/gitops` — the `GetConfig`/`NewManifestSyncer`/`Syncer.Sync`-error paths of the fan-out, which never reach the `Syncer` and so record their own `action="failed"` observation); watch alongside `MCPServerHighGitOpsSyncFailureRate` and `MCPServerHighGitOpsSyncLatencyP95` in [`docs/alerts/mcpserver-rules.yaml`](../../docs/alerts/mcpserver-rules.yaml) — see [Diagnosing High GitOps Sync or Drift-Detection Latency](#diagnosing-high-gitops-sync-or-drift-detection-latency) if the latter fires.
 - `mcpserver_multicluster_operation_total{cluster,status}` / `mcpserver_multicluster_operation_duration_seconds{cluster}` — per-cluster outcomes and latency of multi-cluster fan-out operations (`pkg/multicluster.Executor`'s `executeAcrossClusters` and, since kubestellar-mcp#1467, `executeSingle` — the single-cluster leg records the same per-cluster series, so an explicitly-named cluster contributes to the SLO 7 SLI too; and since kubestellar-mcp#1577 also the in-band failure entries of the Executor-backed mutation tools — `kubectl_apply`/`delete_resource` (`pkg/deploy/mcp/kubectl`), `add_labels`/`remove_labels` (`pkg/deploy/mcp/labels`), and `deploy_app` (`pkg/deploy/mcp/deploy`), whose handlers report a per-cluster `"failed"` result entry with a nil error through `multicluster.RecordInBandMutationFailure`, so a fully-failing fan-out of these tools no longer reads as `status="success"` on every cluster); `kubestellar-deploy`-only (only it constructs an Executor), and a fan-out call's overall `mcpserver_tool_calls_total` entry records `cluster="none"`, so this is the only place per-cluster success/failure is observable for those calls. A slow cluster can still record `status="success"`, so the duration histogram surfaces what the outcome counter cannot. Watch alongside `MCPServerHighMulticlusterOperationFailureRate` and `MCPServerHighMulticlusterOperationLatencyP95` in [`docs/alerts/mcpserver-rules.yaml`](../../docs/alerts/mcpserver-rules.yaml) — see [Diagnosing High GitOps Sync Failure Rate or Multi-Cluster Fan-Out Failures/Latency](#diagnosing-high-gitops-sync-failure-rate-or-multi-cluster-fan-out-failureslatency) when either fires.
 - `mcpserver_deprecated_tool_calls_total{tool}` — tool calls dispatched through a deprecated tool-name alias rather than the tool's current name (the v1.0 deprecation cycle, kubestellar-mcp#1469; recorded by both servers' dispatch legs when a `tools/call` name resolves through a registered alias). Informational: the call succeeds through the alias until its removal version, so watch alongside `MCPServerDeprecatedToolCalls` in [`docs/alerts/mcpserver-rules.yaml`](../../docs/alerts/mcpserver-rules.yaml) — the tool label is the old name, which is what a migration effort needs to count, and each dispatch also emits a `deprecated tool alias called` structured log line carrying the replacement and removal version.
@@ -392,10 +393,10 @@ has fired (see [SLO 1/2](../../docs/slo.md)).
 
 ## Diagnosing High AI Provider Query Error Rate or Latency
 
-**Symptom:** The `MCPServerHighAIQueryErrorRate` or
-`MCPServerHighAIQueryLatencyP95` alert in
+**Symptom:** The `MCPServerHighAIQueryErrorRate`,
+`MCPServerAIQueryRateLimited`, or `MCPServerHighAIQueryLatencyP95` alert in
 [`docs/alerts/mcpserver-rules.yaml`](../../docs/alerts/mcpserver-rules.yaml)
-has fired (see [SLO 5](../../docs/slo.md)). Note that these two alerts are
+has fired (see [SLO 5](../../docs/slo.md)). Note that these alerts are
 independent signals: a degraded AI provider endpoint can return slow
 *successful* responses (latency alert only, no error-rate signal) or fail
 outright (error-rate alert), so check both.
@@ -408,7 +409,7 @@ outright (error-rate alert), so check both.
 
 2. Isolate the affected provider:
    ```bash
-   curl -s http://127.0.0.1:9090/metrics | grep 'mcpserver_ai_query_total\|mcpserver_ai_query_duration_seconds\|mcpserver_ai_query_errors_total'
+   curl -s http://127.0.0.1:9090/metrics | grep 'mcpserver_ai_query_total\|mcpserver_ai_query_duration_seconds\|mcpserver_ai_query_errors_total\|mcpserver_ai_query_error_status_total'
    ```
    Compare `mcpserver_ai_query_total{provider,status}` and
    `mcpserver_ai_query_duration_seconds{provider}` across providers — a
@@ -419,11 +420,42 @@ outright (error-rate alert), so check both.
    auth failure) apart from a local `timeout` or `marshal` failure before
    escalating to the provider's status page.
 
-3. If latency is elevated but errors are not (latency alert only): treat
+3. If `error_kind="ai_api"` is the concentration, subdivide it by why the
+   provider rejected the request — `mcpserver_ai_query_error_status_total{provider,status_class}`
+   is recorded only on the non-2xx arm (the population `ai_api` covers),
+   with a closed `status_class` enum mapped from the HTTP status code by
+   `metrics.ClassifyAIStatus` at the provider client's non-2xx arm
+   (`pkg/ai/claude/client.go`; never the raw code or body):
+   ```bash
+   curl -s http://127.0.0.1:9090/metrics | grep 'mcpserver_ai_query_error_status_total'
+   ```
+   - `status_class="rate_limited"` (HTTP 429): the provider is throttling
+     this client. The remediation is the client's own — back off, reduce
+     request volume, check the provider's rate limits. The
+     `MCPServerAIQueryRateLimited` alert fires on any non-zero count of
+     this class in 15m, so it can page well before the 5% error-rate
+     budget burns on a low-volume target.
+   - `status_class="auth"` (HTTP 401/403): the provider rejected the
+     credential. Retrying cannot succeed until the credential changes —
+     rotate the API key (check `ANTHROPIC_API_KEY` and the account's
+     standing) before anything else.
+   - `status_class="client_error"` (other 4xx): the provider understood
+     the request and refused it — the request itself is defective (schema,
+     model name, payload), so check the client's request construction,
+     not the provider's health.
+   - `status_class="server_error"` (HTTP 5xx): the provider failed on its
+     own side. Check the provider's status page (step 4) — a sustained
+     concentration here is a provider outage, not a client defect.
+   - `status_class="other"` (1xx/3xx or an unmapped code): the enum's
+     fallback. A non-empty concentration here is a classification gap
+     worth its own class — file it, do not chase it as an environment
+     problem (the same reading `error_kind="unknown"` carries).
+
+4. If latency is elevated but errors are not (latency alert only): treat
    this as a possible upstream AI provider degradation. Check the
    provider's own status page/dashboard before assuming a local issue.
 
-4. If errors are elevated: check `pkg/ai/claude/client.go` request
+5. If errors are elevated: check `pkg/ai/claude/client.go` request
    handling and recent provider API changes (auth, rate limiting, schema);
    since kubestellar-mcp#1786 the `ai_api` kind is classified by
    `metrics.ClassifyError` itself from the `metrics.ErrAIAPIResponse`
@@ -433,7 +465,7 @@ outright (error-rate alert), so check both.
    Cross-reference with [Diagnosing Silent Failures](#diagnosing-silent-failures)
    for panic/log inspection if errors span all providers.
 
-5. Per [SLO 5 exclusions](../../docs/slo.md#slo-5--ai-provider-query-availability),
+6. Per [SLO 5 exclusions](../../docs/slo.md#slo-5--ai-provider-query-availability),
    failures attributable to the underlying cluster/API server rather than
    the AI provider integration itself are excluded from this SLO, but still
    merit follow-up via [Multi-Cluster Connectivity Loss](README.md#multi-cluster-connectivity-loss)

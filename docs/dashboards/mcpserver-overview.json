@@ -241,6 +241,22 @@
       ]
     },
     {
+      "id": 23,
+      "title": "AI provider rejections by status class (rate)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 36 },
+      "targets": [
+        {
+          "expr": "sum by (provider, status_class, job) (rate(mcpserver_ai_query_error_status_total{job=~\"$job\"}[5m]))",
+          "legendFormat": "{{job}} - {{provider}} - {{status_class}}"
+        }
+      ]
+    },
+    {
       "id": 11,
       "title": "Multicluster operation outcomes (by cluster, status)",
       "type": "timeseries",

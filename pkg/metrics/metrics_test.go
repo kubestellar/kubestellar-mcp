@@ -278,6 +278,103 @@ func TestRecordAIQueryErrorRecordsGivenKind(t *testing.T) {
 	}
 }
 
+// TestClassifyAIStatus pins the closed status-class enum's code-to-class
+// mapping: each class routes a distinct triage action, so a code landing
+// on the wrong class silently misroutes the responder who branches on it.
+// The boundary cases (429 vs other 4xx, 499 vs 500, the 0 no-response
+// arm) are the seams a future status shape would slip through.
+func TestClassifyAIStatus(t *testing.T) {
+	tests := []struct {
+		name string
+		code int
+		want AIStatusClass
+	}{
+		{name: "no response", code: 0, want: ""},
+		{name: "rate limited 429", code: 429, want: AIStatusRateLimited},
+		{name: "unauthorized 401", code: 401, want: AIStatusAuth},
+		{name: "forbidden 403", code: 403, want: AIStatusAuth},
+		{name: "bad request 400", code: 400, want: AIStatusClientError},
+		{name: "not found 404", code: 404, want: AIStatusClientError},
+		{name: "unprocessable 422", code: 422, want: AIStatusClientError},
+		{name: "just below 5xx 499", code: 499, want: AIStatusClientError},
+		{name: "internal 500", code: 500, want: AIStatusServerError},
+		{name: "bad gateway 502", code: 502, want: AIStatusServerError},
+		{name: "service unavailable 503", code: 503, want: AIStatusServerError},
+		{name: "top of 5xx 599", code: 599, want: AIStatusServerError},
+		{name: "informational 100", code: 100, want: AIStatusOther},
+		{name: "redirect 302", code: 302, want: AIStatusOther},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ClassifyAIStatus(tc.code); got != tc.want {
+				t.Errorf("ClassifyAIStatus(%d) = %q, want %q", tc.code, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestRecordAIQueryErrorStatus pins the recording boundary: a real status
+// records its closed class on the counter, and a 0 (no HTTP response -
+// the transport-error arm) records nothing at all rather than minting a
+// series for a failure the error_kind enum already classifies.
+func TestRecordAIQueryErrorStatus(t *testing.T) {
+	RecordAIQueryErrorStatus("claude", 429)
+	RecordAIQueryErrorStatus("claude", 500)
+
+	families := gather(t)
+	family, ok := families["mcpserver_ai_query_error_status_total"]
+	if !ok {
+		t.Fatal("mcpserver_ai_query_error_status_total family missing after two recorded rejections; the ai_api population must be subdividable by why the provider rejected the request")
+	}
+
+	want := map[string]bool{
+		"rate_limited": false,
+		"server_error": false,
+	}
+	for _, m := range family.GetMetric() {
+		if labelValue(m, "provider") != "claude" {
+			continue
+		}
+		class := labelValue(m, "status_class")
+		if _, isWant := want[class]; isWant {
+			want[class] = true
+			if m.GetCounter().GetValue() < 1 {
+				t.Errorf("status_class=%s counter = %v, want >= 1", class, m.GetCounter().GetValue())
+			}
+		} else {
+			t.Errorf("unexpected status_class=%s on provider=claude; the enum is closed and only rate_limited and server_error were recorded", class)
+		}
+	}
+	for class, seen := range want {
+		if !seen {
+			t.Errorf("no mcpserver_ai_query_error_status_total series with provider=claude,status_class=%s", class)
+		}
+	}
+}
+
+// TestRecordAIQueryErrorStatusRejectsNoResponse pins the boundary's reject
+// arm: a 0 status (no HTTP response) must record nothing, mirroring
+// RecordProtocolError's empty-kind rejection - a transport failure is
+// classified by error_kind (timeout/marshal/unknown) and has no status to
+// subdivide by, so recording it here would widen the label space with a
+// meaningless class. The provider is a name no other test in this package
+// records, because the registry is process-global: an assertion that the
+// claude series set stayed empty would race every other AI-query test's
+// recordings rather than test this arm.
+func TestRecordAIQueryErrorStatusRejectsNoResponse(t *testing.T) {
+	RecordAIQueryErrorStatus("no-response-provider", 0)
+
+	families := gather(t)
+	if family, ok := families["mcpserver_ai_query_error_status_total"]; ok {
+		for _, m := range family.GetMetric() {
+			if labelValue(m, "provider") == "no-response-provider" {
+				t.Fatalf("a 0 status recorded a series (status_class=%s); failures with no HTTP response must stay classified by error_kind alone", labelValue(m, "status_class"))
+			}
+		}
+	}
+}
+
 func TestClassifyError(t *testing.T) {
 	tests := []struct {
 		name string
