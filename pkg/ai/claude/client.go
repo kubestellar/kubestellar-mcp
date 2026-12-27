@@ -215,6 +215,18 @@ func (c *Client) sendRequest(ctx context.Context, req Request) (result string, e
 	}
 
 	if resp.StatusCode != http.StatusOK {
+		// Subdivide the ai_api population by why the provider rejected
+		// the request (metrics.RecordAIQueryErrorStatus,
+		// kubestellar-mcp#1848): the status code
+		// is in hand here and nowhere else on the error path - the
+		// sentinel the defer classifies on carries no code, so without
+		// this call every non-2xx rejection lands on
+		// error_kind="ai_api" with no series telling a 429 (back off and
+		// retry) from a 401 (fix the credential) from a 5xx (provider
+		// outage, read the status page). ClassifyAIStatus maps the code
+		// to a closed enum before it reaches a label, never the raw
+		// code or body.
+		metrics.RecordAIQueryErrorStatus(providerName, resp.StatusCode)
 		var errResp ErrorResponse
 		if err := json.Unmarshal(respBody, &errResp); err != nil {
 			return "", fmt.Errorf("API error (status %d): %s: %w", resp.StatusCode, string(respBody), ErrAPIResponse)

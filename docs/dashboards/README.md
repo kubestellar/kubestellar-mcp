@@ -18,6 +18,7 @@ Overview of MCP tool-dispatch traffic for the metrics defined in
 - `mcpserver_ai_query_total` — AI provider query rate by provider and status
 - `mcpserver_ai_query_duration_seconds` — AI provider query p50/p95/p99 latency
 - `mcpserver_ai_query_errors_total` — AI provider error rate and breakdown by `error_kind`
+- `mcpserver_ai_query_error_status_total` — AI provider rejections by closed `status_class` (`rate_limited`/`auth`/`client_error`/`server_error`/`other`, mapped from the HTTP status code by `metrics.ClassifyAIStatus` at `pkg/ai/claude`'s non-2xx arm); subdivides the `error_kind="ai_api"` population by why the provider rejected the request, so the panel beside it (errors by kind) tells you the rejection was provider-side while this one tells you which triage branch it routes to. Recorded only on rejections that carry an HTTP response; transport failures stay classified by `error_kind` alone
 - `mcpserver_gitops_sync_total` — GitOps sync resource outcomes by cluster and action
 - `mcpserver_gitops_sync_duration_seconds` — GitOps sync p50/p95/p99 latency
 - `mcpserver_gitops_drift_total` — GitOps drift detections by cluster and drift type (`missing`/`modified` are drift; `error` is a check that could not be completed — unknown state, not drift — recorded distinctly since kubestellar-mcp#1490 and covered by the `MCPServerGitOpsDriftCheckErrors` alert)

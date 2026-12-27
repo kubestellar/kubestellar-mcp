@@ -129,6 +129,38 @@ spec:
               to inspect mcpserver_ai_query_errors_total{provider,error_kind}
               and isolate the affected provider/error kind.
 
+        # AI-provider rate-limit detector: subdivides the error-rate
+        # alert's ai_api population by why the provider is rejecting
+        # requests. mcpserver_ai_query_error_status_total is recorded
+        # only on the non-2xx arm of pkg/ai/claude's sendRequest
+        # (metrics.RecordAIQueryErrorStatus), with a closed
+        # status_class enum derived from the HTTP status code (429 ->
+        # rate_limited, 401/403 -> auth, other 4xx -> client_error,
+        # 5xx -> server_error). Count-based, like
+        # MCPServerProtocolErrors/MCPServerDiscoveryFailures, rather
+        # than a ratio: the failure mode is "the provider is throttling
+        # this client at all", not "N% of volume" - a burst of 429s on
+        # a low-volume target reads as a page-worthy throttling event
+        # long before it clears 5% of query volume, and it is the one
+        # class whose remediation (back off, reduce request volume) is
+        # the client's own to apply.
+        - alert: MCPServerAIQueryRateLimited
+          expr: increase(mcpserver_ai_query_error_status_total{status_class="rate_limited"}[15m]) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "kubestellar-mcp AI provider queries are being rate-limited"
+            description: >-
+              At least one AI provider query was rejected with HTTP 429 in
+              the last 15m (mcpserver_ai_query_error_status_total with
+              status_class="rate_limited"). Read it against the other
+              status classes on the same counter: an auth concentration
+              needs a credential fix, a server_error concentration points
+              at the provider, while rate_limited is the class whose
+              remediation is the client's own (back off, reduce request
+              volume, check the provider's rate limits). See
+              runbooks/mcp-server-operations/container-health-metrics-and-telemetry.md#diagnosing-high-ai-provider-query-error-rate-or-latency.
+
         # SLO 5 latency companion — mirrors MCPServerHighToolLatencyP95,
         # backed by AIQueryDurationSeconds (pkg/metrics/metrics.go),
         # recorded by pkg/ai/claude/client.go via metrics.RecordAIQuery.
