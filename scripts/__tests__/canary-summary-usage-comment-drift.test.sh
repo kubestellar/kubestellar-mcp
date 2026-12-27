@@ -298,6 +298,74 @@ for leg in $MODE_LEGS; do
   fi
 done
 
+# Case 6: the mode module's own header comment carries the same
+# derived window count. The mode's internal prose (the
+# `patrol_run_canary_summary` opening comment in canary.sh) opens
+# with `the canary measures N detector windows a run` and names
+# each window's step - the same sentence shape the dispatcher's
+# usage block carries, one file over. It was the review follow-up
+# on PR #1838: the dispatcher's block was synced while the mode's
+# own comment still said five, the same drift class the issue
+# filed, so this pin holds the mode's prose to the derived window
+# set exactly as case 3/4 hold the dispatcher's. The mode's prose
+# column-wraps mid-sentence (the count word sits on the line after
+# `the canary measures`), so the sentence is matched on the
+# comment-joined text, the same wrap-proof join case 4 uses.
+MODE_PROSE_JOINED="$(sed -n "${CANARY_ARM_START:-1},${CANARY_ARM_END:-120}p" "$CANARY_MODE" | sed 's/^[[:space:]]*#//' | tr '\n' ' ' | tr -s ' ')"
+MODE_COUNT_SENTENCE="$(grep -oE 'the canary measures [a-z]+ detector windows a run' <<< "$MODE_PROSE_JOINED" | head -1)"
+MODE_COUNT_WORD="$(printf '%s' "$MODE_COUNT_SENTENCE" | sed -n 's/the canary measures \([a-z]*\) detector windows a run/\1/p')"
+case "$MODE_COUNT_WORD" in
+  one) MODE_COUNT_N=1 ;;
+  two) MODE_COUNT_N=2 ;;
+  three) MODE_COUNT_N=3 ;;
+  four) MODE_COUNT_N=4 ;;
+  five) MODE_COUNT_N=5 ;;
+  six) MODE_COUNT_N=6 ;;
+  seven) MODE_COUNT_N=7 ;;
+  eight) MODE_COUNT_N=8 ;;
+  nine) MODE_COUNT_N=9 ;;
+  ten) MODE_COUNT_N=10 ;;
+  *) MODE_COUNT_N=0 ;;
+esac
+if [ -z "$MODE_COUNT_SENTENCE" ]; then
+  fail "the mode module's comment lost the detector-window count sentence" \
+    "the mode's opening prose must keep stating how many detector windows one canary run measures; restore the sentence in the same PR as this expectation"
+elif [ "$MODE_COUNT_N" -eq "$WINDOW_COUNT" ]; then
+  pass "the mode module's window count sentence matches the mode's window set (${WINDOW_COUNT})"
+else
+  fail "the mode module's comment says ${MODE_COUNT_WORD} detector windows but the mode measures ${WINDOW_COUNT}" \
+    "the mode's own prose is the drift surface one file over from the dispatcher's usage block (PR #1838's review follow-up); update the count sentence (and the window list it names) in the same PR that adds or removes a window"
+fi
+
+# Case 6b: the mode's count sentence names every window leg's step.
+# The mode's prose parenthetically names each detector window (the
+# `<name> window (its `...` step, #N wiring)` shape, wrapped across
+# comment lines); the marker word of every derived window leg must
+# appear in the joined prose (the same step-name pin case 4 holds
+# for the dispatcher's sentence, over the wrap-proof join above).
+MODE_WINDOW_LIST="$MODE_PROSE_JOINED"
+for leg in $WINDOW_LEGS; do
+  case "$leg" in
+    patrol_liveness) mode_marker="patrol-liveness window" ;;
+    audit_liveness) mode_marker="audit-liveness window" ;;
+    label_liveness) mode_marker="label-liveness window" ;;
+    fold_liveness) mode_marker="fold-liveness window" ;;
+    stuck_status) mode_marker="stuck-queued window" ;;
+    event_caller_status) mode_marker="event-caller window" ;;
+    fold_outcome_status) mode_marker="fold-outcome window" ;;
+    notify_status) mode_marker="notify-job window" ;;
+    *) mode_marker="" ;;
+  esac
+  if [ -z "$mode_marker" ]; then
+    pass "the $leg window leg needs no mode-prose pin (unmapped leg: extend the mode marker map in the same PR that adds the leg)"
+  elif grep -qF "$mode_marker" <<< "$MODE_WINDOW_LIST"; then
+    pass "the mode module's prose names the $leg window ($mode_marker)"
+  else
+    fail "the mode module's prose does not name the $leg window" \
+      "the mode's count sentence must keep naming every detector window ($mode_marker); add it in the same PR that adds the leg"
+  fi
+done
+
 echo ""
 if [ "$TESTS_FAILED" -ne 0 ]; then
   echo "✗ $TESTS_FAILED of $TESTS_RUN drift checks failed"

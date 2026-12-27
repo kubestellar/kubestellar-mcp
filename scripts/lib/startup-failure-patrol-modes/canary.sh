@@ -14,19 +14,25 @@ patrol_run_canary_summary() {
     # The single-line, machine-readable outcome record for the ALERT
     # CANARY run itself (#1572, the homebrew-tap #978 / console-kb
     # #4183 class, this repository's instance): the canary measures
-    # five detector windows a run - the patrol-liveness window (its
+    # eight detector windows a run - the patrol-liveness window (its
     # `Check startup-failure patrol ran in last 24h` step, #1536), the
     # audit-liveness window (its `Check dependency-audit ran in last
     # 24h` step, #1575's wiring), the label-liveness window (its
     # `Check incident-label-ensure ran in last 24h` step, #1624's
-    # wiring), the stuck-queued window (its
-    # `Check for stuck queued runs` step, #1551/#1557's wiring) and
-    # the notify-job window (its
+    # wiring), the fold-liveness window (its
+    # `Check changelog-unreleased-fold ran in last 24h` step,
+    # #1689's wiring), the stuck-queued window (its
+    # `Check for stuck queued runs` step, #1551/#1557's wiring), the
+    # event-caller window (its
+    # `Check for event-caller startup failures` step, #1712's
+    # wiring), the fold-outcome window (its
+    # `Check the fold reached main (no armed pre-flight gate)`
+    # step, #1822's wiring) and the notify-job window (its
     # `Check notify job health on recent scheduled runs` step, the
     # seven-workflow watch with the staleness leg) - but a run leaves
     # only its per-step echo lines behind, so a green window, a
-    # detected dead patrol / dead audit / dead label-ensure / stuck
-    # run / failing notify
+    # detected dead patrol / dead audit / dead label-ensure / dead
+    # fold / stuck run / failing event-caller sweep / failing notify
     # job (the alarm branches file issues and exit 1) and a dead
     # query are distinguishable only by reading the whole job log.
     # This mode is the script half of the canary's matching record,
@@ -53,15 +59,19 @@ patrol_run_canary_summary() {
     #   - a DETECTED window is not a canary-record error: a dead
     #     patrol (patrol_liveness "failure"), a dead audit
     #     (audit_liveness "failure"), a dead label-ensure
-    #     (label_liveness "failure"), a stuck run
-    #     (stuck_status "stuck") or a failing/overdue notify job
-    #     (notify_status "failed" or "stale") is the canary DETECTING
+    #     (label_liveness "failure"), a dead fold workflow
+    #     (fold_liveness "failure"), a stuck run
+    #     (stuck_status "stuck"), a detected event-caller failure
+    #     (event_caller_status "detected"), an armed fold gate
+    #     (fold_outcome_status "pending") or a failing/overdue notify
+    #     job (notify_status "failed" or "stale") is the canary
+    #     DETECTING
     #     its class (that step files its own tracker and exits 1
     #     itself); the record carries it at info level and this mode
     #     exits 0 - the alarm belongs to the step that filed it, the
     #     same polarity patrol-summary's own "burst" status carries;
-    #   - a DEAD QUERY on any leg (patrol_liveness/stuck_status/
-    #     notify_status "query_error") is the one recorded error: the
+    #   - a DEAD QUERY on any leg (any <leg>_status/
+    #     <leg>_liveness "query_error") is the one recorded error: the
     #     record is emitted first (so the failure is still
     #     grep-able), then the exit status carries it to the job
     #     conclusion for an if: always() step - a step that runs
@@ -71,8 +81,8 @@ patrol_run_canary_summary() {
     #     that happened), the same fail-fast contract the required-env
     #     guard carries.
     #
-    # The five leg vocabularies are the step-outcome sets their
-    # workflow steps produce: patrol_liveness reads a DERIVATION over
+    # The leg vocabularies are the step-outcome sets their workflow
+    # steps produce: patrol_liveness reads a DERIVATION over
     # steps.<patrol-liveness>.outcome and its status output
     # (success|failure|cancelled|skipped are GitHub Actions step
     # outcomes, and the workflow half derives query_error the same
@@ -86,9 +96,13 @@ patrol_run_canary_summary() {
     # reads its step's outcome verbatim too (the same shape, #1624's
     # wiring - the label-liveness step has no status output to derive
     # from, and its zero-run alarm branch is the only failure path
-    # after a successful query); stuck_status
+    # after a successful query); fold_liveness reads its step's
+    # outcome verbatim (the same shape, #1689's wiring); stuck_status
     # reads the stuck step's own status output
-    # (clean|stuck|query_error);
+    # (clean|stuck|query_error); event_caller_status reads the
+    # event-caller step's derived verdict (clean|detected|
+    # query_error); fold_outcome_status reads the fold-outcome
+    # step's derived verdict (clean|pending|query_error);
     # notify_status reads the notify-job step's derived verdict
     # (pass|failed|stale|query_error). The key order is the stable
     # grep marker. Mirrors the landed sibling implementations
