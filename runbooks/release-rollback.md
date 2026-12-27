@@ -100,6 +100,30 @@ reds between daily runs - or when the canary files the fold's
 never-runs tracker and the fold needs performing while the workflow is
 repaired.
 
+**The fold-outcome alarm fires after the deadline it guards
+(kubestellar-mcp#1840).** The canary's fold-outcome leg (`Check
+the fold reached main (no armed pre-flight gate)`, PR #1822) is
+the only automated detector for the armed-gate state this
+section's deadline names, and the canary cron fires daily at
+08:00 UTC - three hours AFTER the 05:00 UTC release cluster. A
+gate that re-arms after the day's 04:12 UTC fold (the #1825
+shape: a `CHANGELOG.md` merge carrying pre-fold bullets) sits
+armed until the next fold slot while the only detector next
+fires at 08:00 UTC, three hours after the Sunday 05:00 UTC tag
+attempt reddens on it - the 2026-12-26 firing is the live shape
+(gate re-armed 06:29Z Saturday, leg reddened 08:03 UTC and filed
+#1826, post-hoc for a release window had one fired at 05:00).
+The 48 minutes between the fold's 04:12 slot and the 05:00
+release cluster hold no detector, which is why the by-hand fold
+above stays the standing remedy for a gate armed inside that
+window (recovery folds #1824, #1827, #1839). The structural fix
+- a fold-outcome read anchored between the fold slot and the
+release cluster, either a post-fold verification step in
+`changelog-unreleased-fold.yml` or a second canary slot before
+05:00 UTC - is workflow work tracked on #1840;
+`fold-outcome-alarm-window-drift.test.sh` pins this paragraph so
+the disjoint stays documented while that half waits.
+
 **When the fold PR itself is the strand (the needs-rebase state).**
 The fold workflow cuts its branch from whatever `main` the 04:12 UTC
 run checks out, and any `CHANGELOG.md` merge that lands after the
