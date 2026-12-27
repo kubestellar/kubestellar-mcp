@@ -173,6 +173,39 @@ func TestHandleDeployApp_UncheckedClusterIsNotATarget(t *testing.T) {
 	assert.Equal(t, []string{"good"}, result["targetClusters"])
 }
 
+// TestHandleListClusterCapabilities_GetClusterCapabilitiesError (issue
+// #1837): the all-clusters arm now surfaces GetClusterCapabilities' error
+// instead of returning the fan-out's partial slice (the single-cluster arm
+// already returned its error).
+func TestHandleListClusterCapabilities_GetClusterCapabilitiesError(t *testing.T) {
+	fd := newFakeDeps()
+	fd.clusterCaps = func(ctx context.Context) ([]multicluster.ClusterCapabilities, error) {
+		return nil, errors.New("selector boom")
+	}
+	_, err := HandleListClusterCapabilities(context.Background(), fd.deps(), nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "selector boom")
+}
+
+// TestHandleFindClustersForWorkload_NilPlacementIsNoMatches (issue #1837):
+// a Deps wiring whose FindClustersForWorkload returns a nil placement with
+// no error (the fakes did before #1837, and out-of-tree wirings still can)
+// must read as "no matches", never a panic.
+func TestHandleFindClustersForWorkload_NilPlacementIsNoMatches(t *testing.T) {
+	fd := newFakeDeps()
+	fd.findClusters = func(ctx context.Context, req multicluster.WorkloadRequirements) (*multicluster.WorkloadPlacement, error) {
+		return nil, nil
+	}
+	got, err := HandleFindClustersForWorkload(context.Background(), fd.deps(), mustMarshalJSON(t, map[string]interface{}{
+		"min_memory": "1Gi",
+	}))
+	require.NoError(t, err)
+	result := got.(map[string]interface{})
+	assert.Equal(t, 0, result["count"])
+	assert.Empty(t, result["matchingClusters"])
+	assert.NotContains(t, result, "uncheckedClusters")
+}
+
 func TestHandleFindClustersForWorkload_Success(t *testing.T) {
 	fd := newFakeDeps()
 	fd.findClusters = func(ctx context.Context, req multicluster.WorkloadRequirements) (*multicluster.WorkloadPlacement, error) {
