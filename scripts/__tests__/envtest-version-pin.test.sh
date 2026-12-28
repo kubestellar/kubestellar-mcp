@@ -115,7 +115,7 @@ fi
 # with the misleading "etcd not found" signature (run 52120501288).
 CAPTURE_ANCHOR='ASSETS="$(setup-envtest'
 MASKED_FORM="$(grep -nE '^[^#]*echo "KUBEBUILDER_ASSETS=\$\(setup-envtest' "$WORKFLOW" 2>/dev/null || true)"
-if echo "$MASKED_FORM" | grep -q .; then
+if [ -n "$MASKED_FORM" ]; then
   fail "the install step fails when setup-envtest fails" \
     "masked form still present at ${MASKED_FORM} - a failing or silent setup-envtest must red the Install envtest assets step itself, not export an empty KUBEBUILDER_ASSETS and surface as an 'etcd not found' failure at Run integration tests (run 52120501288)"
 elif grep -qF "$CAPTURE_ANCHOR" "$WORKFLOW"; then
