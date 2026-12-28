@@ -376,10 +376,10 @@ safeguards); this file carries the detector family:
    step binding the three `STUCK_INPROGRESS_*` legs from them
    with `|| 'unknown'` defaults, plus its
    `steps.stuck-inprogress.outcome` term in the `CANARY_ACTION`
-   derivation - waits on a workflows-capable lane (the exact
-   replacement text is on
-   [#1865](https://github.com/kubestellar/kubestellar-mcp/issues/1865)),
-   so until it lands every real record reads the legs' `unknown`
+   derivation - is wired (landed from
+   [#1865](https://github.com/kubestellar/kubestellar-mcp/issues/1865)
+   by a workflows-capable lane), so every real record reads a
+   measured triple on this window, never the `unknown`
    defaults (an absent measurement, never an all-clear).
    **The workflow half is wired: the canary's `Write canary
    outcome record` step binds the stuck arm's `STUCK_ACTION` from
@@ -529,7 +529,7 @@ safeguards); this file carries the detector family:
    caller's `uses:` line.
 4. **A run whose jobs completed while the run-level record never
    closed (`status=in_progress`, `conclusion=null`, forever) is
-   invisible to every detector above** (kubestellar-mcp#1853, the
+   invisible to every detector above** (kubestellar-mcp#1865, the
    finished-jobs residue class - the sibling of item 1's
    run-that-never-starts class one status value over, and the
    org-proven instance of it): the canary reads the newest
@@ -565,7 +565,7 @@ safeguards); this file carries the detector family:
    landing (verified 2026-12-28 against the same server-side
    query), so the coverage is preventive, the same reasoning item
    12's detector and the liveness job used. The detector mode
-   (kubestellar-mcp#1853's script half, landed): the
+   (kubestellar-mcp#1865's script half, landed): the
    `stuck-inprogress-count` mode of
    `scripts/startup_failure_patrol.sh` counts runs still
    `in_progress` older than `STUCK_INPROGRESS_THRESHOLD_HOURS`
@@ -592,22 +592,19 @@ safeguards); this file carries the detector family:
    `gh api -X POST repos/kubestellar/kubestellar-mcp/actions/runs/RUN-ID/cancel`,
    the one remediation the queued zombie's 409-refused cohort
    cannot reach, because a stuck `in_progress` run's cancel
-   endpoint has never been observed to refuse). No workflow
-   invokes the detector mode yet: the workflow half - a
-   `Check for stuck in_progress runs` step in `alert-canary.yml`
-   between the stuck-queued step and the notify-job health step,
-   `if: always()` per the #1590 independence guard, invoking the
-   mode on every canary run, deduping its alarm onto the stable
-   tracker title `Workflow failure: run stuck in_progress after
-   its jobs completed` through the tested `select-tracker` mode,
-   and exiting 1 on a detected window - is specced on
-   kubestellar-mcp#1865 (the refile of #1853's workflow half
-   after PR #1854's closing keyword closed the issue carrying
-   it; the record's `STUCK_INPROGRESS_*` legs, item 13 above,
-   landed with the refile so the workflow half binds into a
-   tested reader) and needs a lane whose token can push
-   `.github/workflows/**`; until then this paragraph and the mode
-   are the coverage, and
+   endpoint has never been observed to refuse). The canary wires
+   the detector mode: the `Check for stuck in_progress runs`
+   step in `alert-canary.yml`, between the stuck-queued step and
+   the notify-job health step, `if: always()` per the #1590
+   independence guard, invokes the mode on every canary run,
+   dedups its alarm onto the stable tracker title `Workflow
+   failure: run stuck in_progress after its jobs completed`
+   through the tested `select-tracker` mode, publishes the
+   record's `count`/`status`/`stuck_inprogress_action` outputs
+   before any alarm branch, and exits 1 on a detected window
+   (the record's `STUCK_INPROGRESS_*` legs, item 13 above, read
+   the outputs; PR #1854's closing keyword had orphaned #1853's
+   spec, and #1865 refiled and landed the whole wiring), and
    `stuck-inprogress-wiring-doc-drift.test.sh` holds this
    paragraph's caveat to the workflow's actual wiring state in
    both directions (a flipped caveat without the step, or a

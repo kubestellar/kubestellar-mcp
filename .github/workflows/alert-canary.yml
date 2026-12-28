@@ -731,6 +731,80 @@ jobs:
           fi
           exit 1
 
+      - name: Check for stuck in_progress runs
+        id: stuck-inprogress
+        # The finished-jobs residue leg (#1853's workflow half, refiled
+        # on #1865): the sibling of the stuck-queued step above, one
+        # status value over - a run stuck in_progress with its jobs
+        # completed never concludes, so every conclusion-based detector
+        # is blind to it, and the liveness legs read the newest run's
+        # created_at, which a stuck run updates, so a workflow whose
+        # runs stick reads as alive. The count comes from the
+        # regression-tested stuck-inprogress-count mode: the
+        # server-side created=*.. window
+        # (STUCK_INPROGRESS_THRESHOLD_HOURS, default 6) excludes young
+        # runs legitimately still executing, and the exit contract
+        # mirrors the stuck-queued step - 0 on a successful query
+        # whether the count is zero or non-zero (the alarm branch
+        # belongs to this step), 1 on a failed or unparsable query,
+        # which under set -euo pipefail reds the canary job instead of
+        # reading as a clean window.
+        # Guard (issue #1590): this step's detected-window alarm exits
+        # 1 by design; if: always() keeps the notify measurement below
+        # independent of this step's verdict, the same independence
+        # property every detector step above carries.
+        # No self-heal sweep here, unlike the stuck-queued step: a run
+        # whose jobs still run is a runner-capacity wait and must NOT be
+        # cancelled, and distinguishing the two shapes needs the jobs
+        # endpoint per run - a responder's read, not an automation's.
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          STUCK_INPROGRESS_OUT="$(scripts/startup_failure_patrol.sh stuck-inprogress-count)"
+          echo "$STUCK_INPROGRESS_OUT"
+          # The anchored line read, never a prefix strip (the #1618 lesson):
+          # the mode prints run_count then a status line, and the residue
+          # mode's own history shows a whole-stdout capture plus prefix
+          # strip dying on multi-line output.
+          COUNT="$(printf '%s\n' "$STUCK_INPROGRESS_OUT" | sed -n 's/^run_count=//p')"
+          STATUS="$(printf '%s\n' "$STUCK_INPROGRESS_OUT" | sed -n 's/^status=//p')"
+          echo "Runs stuck in_progress older than the threshold: $COUNT"
+          # The record legs, written before any alarm branch (#1572 shape):
+          # the status/count pair survives this step's exit 1 on a detected
+          # window; a dead query exits 1 inside the mode before any output,
+          # leaving both legs at their 'unknown' default in the record.
+          {
+            echo "count=$COUNT"
+            echo "status=$STATUS"
+          } >> "$GITHUB_OUTPUT"
+          if [ "$COUNT" -eq 0 ]; then
+            # A MEASURED clean window that filed nothing (#1595 shape).
+            echo "stuck_inprogress_action=none" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Dedup onto one stable title so a multi-day zombie comments one
+          # issue instead of filing one per day, through the same
+          # select-tracker mode every filing step uses.
+          TITLE="Workflow failure: run stuck in_progress after its jobs completed"
+          export SEARCH_TITLE="$TITLE"
+          EXISTING="$(bash scripts/startup_failure_patrol.sh select-tracker)"
+          BODY="A workflow run has been \`in_progress\` longer than the stuck threshold with its run-level record never closed (${COUNT} run(s) matched). Unlike the queued zombie this run has a job history - read \`gh api repos/$REPOSITORY/actions/runs/RUN-ID/jobs\` for each found run before doing anything: jobs completed is this class (a maintainer can cancel with \`gh api -X POST repos/$REPOSITORY/actions/runs/RUN-ID/cancel\`); jobs still running is a runner-capacity wait and must NOT be cancelled. A run that never concludes has no failure for any alert gate to see; on a PR-gating workflow this silently blocks the merge. See runbooks/mcp-server-operations/stuck-run-detectors.md manual safeguard item 4. Canary run: https://github.com/$REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+          if [ -n "$EXISTING" ]; then
+            echo "stuck_inprogress_action=comment" >> "$GITHUB_OUTPUT"
+            gh issue comment "$EXISTING" --repo "$REPOSITORY" --body "$BODY"
+          else
+            echo "stuck_inprogress_action=issue" >> "$GITHUB_OUTPUT"
+            gh label create "workflow-failure" --repo "$REPOSITORY" \
+              --description "Automated: a workflow-failure class the alert gates cannot see" \
+              --color "d93f0b" 2>/dev/null || true
+            gh issue create --repo "$REPOSITORY" --title "$TITLE" \
+              --label "workflow-failure,kind/bug,lifecycle/frozen" --body "$BODY"
+          fi
+          exit 1
+
       - name: Check notify job health on recent scheduled runs
         id: notify
         # id + outputs: the summary step's notify legs read this
@@ -921,8 +995,10 @@ jobs:
         # above - the patrol-liveness leg's dead-patrol branch, the
         # audit-liveness leg's dead-audit branch, the
         # label-liveness leg's dead-label-ensure branch, the
-        # stuck-queued leg's stuck branch, the event-caller leg's
-        # detected branch (#1712) and the notify leg's failed
+        # stuck-queued leg's stuck branch, the stuck-inprogress
+        # leg's detected branch (#1865), the event-caller leg's
+        # detected branch (#1712), the fold-outcome leg's pending
+        # branch (#1830) and the notify leg's failed
         # and stale branches - files or comments on a tracker, so a
         # run whose stuck, audit, label, event-caller or
         # patrol-liveness alarm
@@ -1003,7 +1079,23 @@ jobs:
           # absent-measurement default, never the measured
           # did-nothing 'none'.
           EVENT_CALLER_ACTION: ${{ steps.event-caller.outputs.event_caller_action || 'unknown' }}
+          # The stuck-inprogress legs (#1865's workflow half, the event-
+          # caller legs' shape one window over): the stuck-inprogress
+          # step publishes count=/status= to $GITHUB_OUTPUT before its
+          # alarm branch, so these read a measured verdict on every
+          # canary run and fall back to the literal unknown - never a
+          # clean window - when the step was skipped or wrote nothing
+          # (a dead query exits inside the mode before the outputs
+          # write, keeping all three legs unknown).
+          STUCK_INPROGRESS_STATUS: ${{ steps.stuck-inprogress.outputs.status || 'unknown' }}
+          STUCK_INPROGRESS_RUN_COUNT: ${{ steps.stuck-inprogress.outputs.count || 'unknown' }}
+          # The stuck-inprogress arm's action leg (#1595 shape): reads
+          # the stuck-inprogress step's stuck_inprogress_action output
+          # when it wrote one, 'unknown' when it did not - the
+          # absent-measurement default, never the measured
+          # did-nothing 'none'.
+          STUCK_INPROGRESS_ACTION: ${{ steps.stuck-inprogress.outputs.stuck_inprogress_action || 'unknown' }}
           NOTIFY_STATUS: ${{ steps.notify.outputs.status || 'unknown' }}
           NOTIFY_RUN_COUNT: ${{ steps.notify.outputs.count || 'unknown' }}
-          CANARY_ACTION: ${{ (steps.patrol-liveness.outcome == 'failure' || steps.audit-liveness.outcome == 'failure' || steps.label-liveness.outcome == 'failure' || steps.fold-liveness.outcome == 'failure' || steps.stuck.outcome == 'failure' || steps.event-caller.outcome == 'failure' || steps.notify.outcome == 'failure') && 'issue' || 'none' }}
+          CANARY_ACTION: ${{ (steps.patrol-liveness.outcome == 'failure' || steps.audit-liveness.outcome == 'failure' || steps.label-liveness.outcome == 'failure' || steps.fold-liveness.outcome == 'failure' || steps.stuck.outcome == 'failure' || steps.stuck-inprogress.outcome == 'failure' || steps.event-caller.outcome == 'failure' || steps.fold-outcome.outcome == 'failure' || steps.notify.outcome == 'failure') && 'issue' || 'none' }}
         run: scripts/startup_failure_patrol.sh canary-summary
