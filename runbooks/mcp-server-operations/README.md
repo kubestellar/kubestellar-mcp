@@ -19,9 +19,10 @@
 16. [Diagnosing Protocol Errors (Parse, Unknown Method, Invalid Params)](networking-and-protocol.md#diagnosing-protocol-errors-parse-unknown-method-invalid-params)
 17. [Diagnosing Response Write Failures](networking-and-protocol.md#diagnosing-response-write-failures)
 18. [Detecting a Failed Scheduled Workflow (Security Scans, Stale Triage, Release, Build/Test)](ci-incidents-and-escalation.md#detecting-a-failed-scheduled-workflow-security-scans-stale-triage-release-buildtest)
-19. [Detecting a Broken PR-Gating Check (`pull_request_target` startup_failure)](ci-incidents-and-escalation.md#detecting-a-broken-pr-gating-check-pull_request_target-startup_failure)
-20. [Escalation](ci-incidents-and-escalation.md#escalation)
-21. [Release Rollback](../release-rollback.md) (separate runbook, for a bad automated nightly/weekly release)
+19. [Stuck-Run Detectors and the Canary Outcome Record](stuck-run-detectors.md#stuck-run-detectors-and-the-canary-outcome-record) (the manual safeguards for the stuck-queued, stuck-inprogress, event-caller and canary-record classes, split from the CI-incidents list)
+20. [Detecting a Broken PR-Gating Check (`pull_request_target` startup_failure)](ci-incidents-and-escalation.md#detecting-a-broken-pr-gating-check-pull_request_target-startup_failure)
+21. [Escalation](ci-incidents-and-escalation.md#escalation)
+22. [Release Rollback](../release-rollback.md) (separate runbook, for a bad automated nightly/weekly release)
 
 ---
 ## Overview

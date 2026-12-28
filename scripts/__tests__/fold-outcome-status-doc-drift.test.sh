@@ -90,7 +90,7 @@ fail() {
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 CANARY_MODE="$ROOT/scripts/lib/startup-failure-patrol-modes/canary.sh"
 PATROL_COMMON="$ROOT/scripts/lib/startup-failure-patrol-modes/patrol-common.sh"
-RUNBOOK="$ROOT/runbooks/mcp-server-operations/ci-incidents-and-escalation.md"
+RUNBOOK="$ROOT/runbooks/mcp-server-operations/stuck-run-detectors.md"
 CANARY_WF="$ROOT/.github/workflows/alert-canary.yml"
 
 for f in "$CANARY_MODE" "$PATROL_COMMON" "$RUNBOOK" "$CANARY_WF"; do

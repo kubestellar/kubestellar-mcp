@@ -66,7 +66,7 @@ fail() {
 }
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-RUNBOOK="$ROOT/runbooks/mcp-server-operations/ci-incidents-and-escalation.md"
+RUNBOOK="$ROOT/runbooks/mcp-server-operations/stuck-run-detectors.md"
 CANARY="$ROOT/.github/workflows/alert-canary.yml"
 # Since the #1796 patrol split the mode bodies and shared constants
 # live in the family modules the entry sources. PATROL_SCRIPT stays

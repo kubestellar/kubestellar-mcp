@@ -731,6 +731,8 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$repo_root/scripts/lib/startup-failure-patrol-modes/liveness.sh"
 # shellcheck source=scripts/lib/startup-failure-patrol-modes/stuck.sh
 . "$repo_root/scripts/lib/startup-failure-patrol-modes/stuck.sh"
+# shellcheck source=scripts/lib/startup-failure-patrol-modes/stuck-inprogress.sh
+. "$repo_root/scripts/lib/startup-failure-patrol-modes/stuck-inprogress.sh"
 # shellcheck source=scripts/lib/startup-failure-patrol-modes/dedup.sh
 . "$repo_root/scripts/lib/startup-failure-patrol-modes/dedup.sh"
 
@@ -767,6 +769,9 @@ case "$mode" in
     ;;
   stuck-queued-residue-count)
     patrol_run_stuck_queued_residue_count
+    ;;
+  stuck-inprogress-count)
+    patrol_run_stuck_inprogress_count
     ;;
   audit-tracker-closes)
     patrol_run_audit_tracker_closes
