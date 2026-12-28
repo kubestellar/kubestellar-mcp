@@ -152,7 +152,7 @@ fi
 # structural defense: pinned here so a refactor cannot drop it and
 # leave the mode reading the newest page instead of the class
 # window. ---
-if printf '%s' "$argv" | grep -q 'status=in_progress'; then
+if grep -q 'status=in_progress' <<< "$argv"; then
   pass "stuck-inprogress argv keeps the server-side status filter (the console #26612 class)"
 else
   fail "stuck-inprogress argv keeps the server-side status filter (the console #26612 class)" \
