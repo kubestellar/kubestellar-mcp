@@ -272,8 +272,11 @@ walk_summary="$(printf '%s\n' "$walk_out" | grep '^SUMMARY:' || true)"
 
 # Case 3 (loud extraction): the walk exits 1 with EXTRACTION lines when
 # a floor fails; that is a broken-suite failure, distinct from a drift
-# failure, and must fail the suite even though no DEAD line exists.
-if printf '%s\n' "$walk_out" | grep -q '^EXTRACTION:'; then
+# failure, and must fail the suite even though no DEAD line exists. The
+# grep reads a herestring, never a pipe head: under pipefail a piped
+# grep -q is subject to the SIGPIPE race (SC2337, the #1382/#1431 sweep
+# class - the same reason error-kind-runbook-drift greps herestrings).
+if grep -q '^EXTRACTION:' <<< "$walk_out"; then
   printf '%s\n' "$walk_out" | grep '^EXTRACTION:' | sed 's/^/    /'
   fail "an enum extraction broke" \
     "the const-block extraction returned fewer values than an enum's floor; update this suite's extraction in the same PR that moved the const block"
