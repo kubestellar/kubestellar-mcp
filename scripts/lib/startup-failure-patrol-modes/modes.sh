@@ -5,8 +5,8 @@
 # patrol split; the console's worked reference #25830 landed the same
 # shape as startup-failure-patrol-modes/modes.mjs). Before the split
 # the 14 mode names lived in two lockstep sites inside one 2871-line
-# dispatch - the `case "$mode"` arms and the unknown-mode error string
-# - so every mode landing edited both in the same monolith (the
+# dispatch - the case arms and the unknown-mode error string, so
+# every mode landing edited both in the same monolith (the
 # measured hot-file regrowth: 2168 lines at the #1611 fold, 2871 by
 # the #1796 filing, four landings colliding in the same case block
 # since Dec 21). This array is now the one list every consumer reads:
@@ -17,8 +17,7 @@
 # historical `expected list-runs|patrol-body|...` string order the
 # mode-registry drift suite's case-4 literal pin carries).
 # Grouping is by mode family (burst renderers, summaries, dedup,
-# stuck, liveness), the same family seam the split modules follow.
-
+# stuck, liveness), the split modules' family seam.
 # Every mode the entry dispatches, in render order.
 PATROL_MODES="list-runs
 patrol-body

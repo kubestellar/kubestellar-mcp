@@ -456,7 +456,7 @@ code=$?
 assert_exit_code "unknown mode exit" 1 "$code"
 assert_contains "unknown mode message" "$output" "unknown mode 'bogus-mode'"
 assert_contains "unknown mode names all modes" "$output" \
-  'expected list-runs|patrol-body|clean-window-body|patrol-summary|canary-summary|patrol-liveness-count|liveness-migration-gap|stuck-queued-count|event-caller-failure-count|stuck-queued-cancel|stuck-queued-residue-count|audit-tracker-closes|ensure-label|select-tracker'
+  'expected list-runs|patrol-body|clean-window-body|patrol-summary|canary-summary|patrol-liveness-count|liveness-migration-gap|stuck-queued-count|event-caller-failure-count|stuck-queued-cancel|stuck-queued-residue-count|stuck-inprogress-count|audit-tracker-closes|ensure-label|select-tracker'
 
 output=$("$SCRIPT" 2>&1)
 code=$?
