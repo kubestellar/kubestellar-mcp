@@ -14,7 +14,7 @@ patrol_run_canary_summary() {
     # The single-line, machine-readable outcome record for the ALERT
     # CANARY run itself (#1572, the homebrew-tap #978 / console-kb
     # #4183 class, this repository's instance): the canary measures
-    # eight detector windows a run - the patrol-liveness window (its
+    # nine detector windows a run - the patrol-liveness window (its
     # `Check startup-failure patrol ran in last 24h` step, #1536), the
     # audit-liveness window (its `Check dependency-audit ran in last
     # 24h` step, #1575's wiring), the label-liveness window (its
@@ -27,7 +27,9 @@ patrol_run_canary_summary() {
     # `Check for event-caller startup failures` step, #1712's
     # wiring), the fold-outcome window (its
     # `Check the fold reached main (no armed pre-flight gate)`
-    # step, #1822's wiring) and the notify-job window (its
+    # step, #1822's wiring), the stuck-inprogress window (its
+    # `Check for stuck in_progress runs` step, issue #1865's
+    # specced wiring) and the notify-job window (its
     # `Check notify job health on recent scheduled runs` step, the
     # seven-workflow watch with the staleness leg) - but a run leaves
     # only its per-step echo lines behind, so a green window, a
@@ -126,6 +128,19 @@ patrol_run_canary_summary() {
     canary_event_caller_action="${EVENT_CALLER_ACTION:-unknown}"
     canary_fold_outcome_status="${FOLD_OUTCOME_STATUS:-unknown}"
     canary_fold_outcome_action="${FOLD_OUTCOME_ACTION:-unknown}"
+    # The stuck-inprogress window's legs (issue #1865, the #1830 fold-
+    # outcome shape one window over; the record half of the workflow
+    # wiring specced there after #1854's closing keyword orphaned
+    # #1853's spec): the status and count legs read the
+    # stuck-inprogress-count mode's own two-line stdout contract, and
+    # the action leg reads the shared arm vocabulary without
+    # cancel_clean (no sweep exists for this class, by the runbook's
+    # own do-not-cancel discriminator). Unbound legs read unknown -
+    # never clean, never 0, never none - until the workflow half
+    # lands its bindings.
+    canary_stuck_inprogress_status="${STUCK_INPROGRESS_STATUS:-unknown}"
+    canary_stuck_inprogress_run_count="${STUCK_INPROGRESS_RUN_COUNT:-unknown}"
+    canary_stuck_inprogress_action="${STUCK_INPROGRESS_ACTION:-unknown}"
     # Fail-fast vocabulary validation, before any emission: a
     # mis-bound value must not print a record that reads as a run
     # that happened. Each leg's vocabulary is the union of its
@@ -282,6 +297,102 @@ patrol_run_canary_summary() {
         exit 1
         ;;
     esac
+    # The stuck-inprogress window's legs (issue #1865): the same
+    # fail-fast contract, with the flattened-value guard the
+    # fold-outcome pair carries (a multi-line binding must not forge
+    # log lines on the exit-1 path) and vocabularies from the shared
+    # STUCK_INPROGRESS_*_VOCABULARY constants. The action vocabulary
+    # carries no cancel_clean member by design: the class has no
+    # self-heal sweep (the runbook's jobs-endpoint discriminator - a
+    # run whose jobs still run is a runner-capacity wait and must not
+    # be cancelled), so the case spelling has no cancel_clean arm and
+    # a mis-binding that tries it fails here.
+    canary_stuck_inprogress_status_flat="${canary_stuck_inprogress_status//$'\n'/ }"
+    canary_stuck_inprogress_status_flat="${canary_stuck_inprogress_status_flat//$'\r'/ }"
+    canary_stuck_inprogress_action_flat="${canary_stuck_inprogress_action//$'\n'/ }"
+    canary_stuck_inprogress_action_flat="${canary_stuck_inprogress_action_flat//$'\r'/ }"
+    case "$canary_stuck_inprogress_status" in
+      unknown|clean|detected|query_error) ;;
+      *)
+        echo "startup_failure_patrol.sh: canary-summary: STUCK_INPROGRESS_STATUS must be one of ${STUCK_INPROGRESS_STATUS_VOCABULARY} (got '${canary_stuck_inprogress_status_flat}')" >&2
+        exit 1
+        ;;
+    esac
+    case "$canary_stuck_inprogress_action" in
+      unknown|none|issue|comment) ;;
+      *)
+        echo "startup_failure_patrol.sh: canary-summary: STUCK_INPROGRESS_ACTION must be one of ${STUCK_INPROGRESS_ACTION_VOCABULARY} (got '${canary_stuck_inprogress_action_flat}')" >&2
+        exit 1
+        ;;
+    esac
+    # The stuck-inprogress status/action pair coherence (the same
+    # broken-hand-off guard the sibling pairs carry): a clean window
+    # only reaches the arm that filed nothing (none); a detected
+    # window always reaches a filing arm (never none - a detected
+    # residue window with no action is the invisible-action shape
+    # this record exists to prevent); a dead query cannot have filed
+    # anything (unknown). An unknown status keeps any action (the
+    # unbound-measurement case until the workflow half lands its
+    # STUCK_INPROGRESS_* bindings, the spec on issue #1865), the same
+    # one-sided rule every sibling pair carries.
+    if [ "$canary_stuck_inprogress_status" = "clean" ]; then
+      case "$canary_stuck_inprogress_action" in
+        unknown|none) ;;
+        *)
+          echo "startup_failure_patrol.sh: canary-summary: a clean STUCK_INPROGRESS_STATUS requires STUCK_INPROGRESS_ACTION none (got '${canary_stuck_inprogress_action}')" >&2
+          exit 1
+          ;;
+      esac
+    fi
+    if [ "$canary_stuck_inprogress_status" = "detected" ]; then
+      case "$canary_stuck_inprogress_action" in
+        unknown|issue|comment) ;;
+        *)
+          echo "startup_failure_patrol.sh: canary-summary: a detected STUCK_INPROGRESS_STATUS requires a filing STUCK_INPROGRESS_ACTION, not none (got '${canary_stuck_inprogress_action}')" >&2
+          exit 1
+          ;;
+      esac
+    fi
+    if [ "$canary_stuck_inprogress_status" = "query_error" ]; then
+      if [ "$canary_stuck_inprogress_action" != "unknown" ]; then
+        echo "startup_failure_patrol.sh: canary-summary: a query_error STUCK_INPROGRESS_STATUS requires the STUCK_INPROGRESS_ACTION literal unknown (got '${canary_stuck_inprogress_action}')" >&2
+        exit 1
+      fi
+    fi
+    # The stuck-inprogress status/count cross-checks, the same shape
+    # the stuck-queued and event-caller pairs carry: a bound verdict
+    # implies its count, so a binding pair that disagrees is a broken
+    # hand-off, rejected before emission. A count is only validated
+    # when its status is bound to a measured vocabulary value; an
+    # unknown status keeps the unknown count (the absent measurement)
+    # and rejects a numeric one - a successful query prints
+    # clean|detected, so an unknown status riding a numeric count
+    # cannot have come from the mode.
+    if [ "$canary_stuck_inprogress_status" = "clean" ]; then
+      case "$canary_stuck_inprogress_run_count" in
+        0) ;;
+        *)
+          echo "startup_failure_patrol.sh: canary-summary: a clean STUCK_INPROGRESS_STATUS requires STUCK_INPROGRESS_RUN_COUNT 0 (got '${canary_stuck_inprogress_run_count}')" >&2
+          exit 1
+          ;;
+      esac
+    fi
+    if [ "$canary_stuck_inprogress_status" = "detected" ]; then
+      case "$canary_stuck_inprogress_run_count" in
+        ''|*[!0-9]*|0)
+          echo "startup_failure_patrol.sh: canary-summary: a detected STUCK_INPROGRESS_STATUS requires a positive-integer STUCK_INPROGRESS_RUN_COUNT (got '${canary_stuck_inprogress_run_count}')" >&2
+          exit 1
+          ;;
+      esac
+    fi
+    if [ "$canary_stuck_inprogress_status" = "query_error" ] && [ "$canary_stuck_inprogress_run_count" != "unknown" ]; then
+      echo "startup_failure_patrol.sh: canary-summary: a query_error STUCK_INPROGRESS_STATUS requires the STUCK_INPROGRESS_RUN_COUNT literal unknown (got '${canary_stuck_inprogress_run_count}')" >&2
+      exit 1
+    fi
+    if [ "$canary_stuck_inprogress_status" = "unknown" ] && [ "$canary_stuck_inprogress_run_count" != "unknown" ]; then
+      echo "startup_failure_patrol.sh: canary-summary: an unknown STUCK_INPROGRESS_STATUS requires the STUCK_INPROGRESS_RUN_COUNT literal unknown (got '${canary_stuck_inprogress_run_count}')" >&2
+      exit 1
+    fi
     # The fold-outcome status/action pair coherence (the same
     # broken-hand-off guard the event-caller and stuck pairs
     # carry): a measured status pins what its arm's action leg may
@@ -464,20 +575,22 @@ patrol_run_canary_summary() {
     # after notify_run_count, before the run-wide action - the same
     # additive-not-rename shape every prior record extension took, so
     # an existing grep over the record's earlier keys cannot break.
-    printf 'CANARY_SUMMARY: {"patrol_liveness":"%s","audit_liveness":"%s","label_liveness":"%s","fold_liveness":"%s","stuck_status":"%s","stuck_run_count":"%s","notify_status":"%s","notify_run_count":"%s","stuck_action":"%s","unvalidated_action":"%s","event_caller_status":"%s","event_caller_run_count":"%s","event_caller_action":"%s","fold_outcome_status":"%s","fold_outcome_action":"%s","action":"%s"}\n' \
+    printf 'CANARY_SUMMARY: {"patrol_liveness":"%s","audit_liveness":"%s","label_liveness":"%s","fold_liveness":"%s","stuck_status":"%s","stuck_run_count":"%s","notify_status":"%s","notify_run_count":"%s","stuck_action":"%s","unvalidated_action":"%s","event_caller_status":"%s","event_caller_run_count":"%s","event_caller_action":"%s","fold_outcome_status":"%s","fold_outcome_action":"%s","stuck_inprogress_status":"%s","stuck_inprogress_run_count":"%s","stuck_inprogress_action":"%s","action":"%s"}\n' \
       "$canary_patrol_liveness" "$canary_audit_liveness" "$canary_label_liveness" "$canary_fold_liveness" "$canary_stuck_status" "$canary_stuck_run_count" \
       "$canary_notify_status" "$canary_notify_run_count" "$canary_stuck_action" "$canary_unvalidated_action" \
       "$canary_event_caller_status" "$canary_event_caller_run_count" "$canary_event_caller_action" \
-      "$canary_fold_outcome_status" "$canary_fold_outcome_action" "${CANARY_ACTION:-unknown}"
+      "$canary_fold_outcome_status" "$canary_fold_outcome_action" \
+      "$canary_stuck_inprogress_status" "$canary_stuck_inprogress_run_count" "$canary_stuck_inprogress_action" "${CANARY_ACTION:-unknown}"
     if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
       printf '### Canary summary\n\n' >> "$GITHUB_STEP_SUMMARY"
-      printf '| patrol_liveness | audit_liveness | label_liveness | fold_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | stuck_action | unvalidated_action | event_caller_status | event_caller_run_count | event_caller_action | fold_outcome_status | fold_outcome_action | action |\n' >> "$GITHUB_STEP_SUMMARY"
-      printf '|-----------------|----------------|----------------|--------------|-----------------|---------------|------------------|--------------|--------------------|-------------------|---------------------|--------------------|-------------------|-------------------|-------|--------|\n' >> "$GITHUB_STEP_SUMMARY"
-      printf '| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n' \
+      printf '| patrol_liveness | audit_liveness | label_liveness | fold_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | stuck_action | unvalidated_action | event_caller_status | event_caller_run_count | event_caller_action | fold_outcome_status | fold_outcome_action | stuck_inprogress_status | stuck_inprogress_run_count | stuck_inprogress_action | action |\n' >> "$GITHUB_STEP_SUMMARY"
+      printf '|-----------------|----------------|----------------|--------------|-----------------|---------------|------------------|--------------|--------------------|-------------------|---------------------|--------------------|-------------------|-------------------|----------------------|------------------------|-----------------------|-------|--------|\n' >> "$GITHUB_STEP_SUMMARY"
+      printf '| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n' \
         "$canary_patrol_liveness" "$canary_audit_liveness" "$canary_label_liveness" "$canary_fold_liveness" "$canary_stuck_status" "$canary_stuck_run_count" \
         "$canary_notify_status" "$canary_notify_run_count" "$canary_stuck_action" "$canary_unvalidated_action" \
         "$canary_event_caller_status" "$canary_event_caller_run_count" "$canary_event_caller_action" \
-        "$canary_fold_outcome_status" "$canary_fold_outcome_action" "${CANARY_ACTION:-unknown}" \
+        "$canary_fold_outcome_status" "$canary_fold_outcome_action" \
+        "$canary_stuck_inprogress_status" "$canary_stuck_inprogress_run_count" "$canary_stuck_inprogress_action" "${CANARY_ACTION:-unknown}" \
         >> "$GITHUB_STEP_SUMMARY"
     fi
     # A dead query on any leg must not read as a passing canary: the
@@ -487,7 +600,8 @@ patrol_run_canary_summary() {
     if [ "$canary_patrol_liveness" = "query_error" ] || \
        [ "$canary_stuck_status" = "query_error" ] || \
        [ "$canary_notify_status" = "query_error" ] || \
-       [ "$canary_event_caller_status" = "query_error" ]; then
+       [ "$canary_event_caller_status" = "query_error" ] || \
+       [ "$canary_stuck_inprogress_status" = "query_error" ]; then
       exit 1
     fi
 }

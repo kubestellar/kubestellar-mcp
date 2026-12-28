@@ -143,16 +143,24 @@ else
 fi
 
 # Case 4: the record emission carries both legs, positioned after
-# event_caller_action and before the run-wide action.
-if grep -qF '"event_caller_action":"%s","fold_outcome_status":"%s","fold_outcome_action":"%s","action":"%s"' "$CANARY_MODE"; then
+# event_caller_action and before the run-wide action. The pin
+# carried the emission's exact tail through the stuck-inprogress
+# legs' landing (issue #1865): the additive extension sits AFTER
+# fold_outcome_action, so the fold-outcome pair's own position
+# (after event_caller_action, before the run-wide action) is
+# unchanged and the pin's tail grew with the emission it reads
+# (the additive-not-rename rule, applied to the pin itself).
+if grep -qF '"event_caller_action":"%s","fold_outcome_status":"%s","fold_outcome_action":"%s","stuck_inprogress_status":"%s","stuck_inprogress_run_count":"%s","stuck_inprogress_action":"%s","action":"%s"' "$CANARY_MODE"; then
   pass "the CANARY_SUMMARY emission carries both fold-outcome legs in the additive position"
 else
   fail "the CANARY_SUMMARY emission lost a fold-outcome leg or its position" \
     "the legs ride after event_caller_action and before the run-wide action, the additive-not-rename shape every prior record extension took; a rename or reposition breaks existing greps over the record's keys"
 fi
 
-# Case 5: the step-summary table row carries both legs.
-if grep -qF '| event_caller_action | fold_outcome_status | fold_outcome_action | action |' "$CANARY_MODE"; then
+# Case 5: the step-summary table row carries both legs (the pin's
+# tail grew with the stuck-inprogress columns, issue #1865, the
+# same additive extension case 4's pin took).
+if grep -qF '| event_caller_action | fold_outcome_status | fold_outcome_action | stuck_inprogress_status | stuck_inprogress_run_count | stuck_inprogress_action | action |' "$CANARY_MODE"; then
   pass "the step-summary table carries both fold-outcome columns"
 else
   fail "the step-summary table lost a fold-outcome column" \
