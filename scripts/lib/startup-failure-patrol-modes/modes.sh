@@ -31,6 +31,7 @@ stuck-queued-count
 event-caller-failure-count
 stuck-queued-cancel
 stuck-queued-residue-count
+stuck-inprogress-count
 audit-tracker-closes
 ensure-label
 select-tracker"

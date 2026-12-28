@@ -768,6 +768,9 @@ case "$mode" in
   stuck-queued-residue-count)
     patrol_run_stuck_queued_residue_count
     ;;
+  stuck-inprogress-count)
+    patrol_run_stuck_inprogress_count
+    ;;
   audit-tracker-closes)
     patrol_run_audit_tracker_closes
     ;;
