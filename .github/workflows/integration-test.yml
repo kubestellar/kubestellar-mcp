@@ -40,7 +40,19 @@ jobs:
           ENVTEST_VERSION: v0.25.3
         run: |
           go install "sigs.k8s.io/controller-runtime/tools/setup-envtest@${ENVTEST_VERSION}"
-          echo "KUBEBUILDER_ASSETS=$(setup-envtest use -p path 1.30.x)" >> "$GITHUB_ENV"
+          # Capture-then-check, never a bare echo of a command substitution:
+          # a failing or silent setup-envtest must red THIS step, not export
+          # an empty KUBEBUILDER_ASSETS and surface two minutes later as an
+          # "etcd not found" failure in make test-integration (run 52120501288).
+          ASSETS="$(setup-envtest use -p path 1.30.x)" || {
+            echo "::error::setup-envtest failed; refusing to continue with no KUBEBUILDER_ASSETS"
+            exit 1
+          }
+          if [ -z "$ASSETS" ]; then
+            echo "::error::setup-envtest printed no asset path; refusing to export an empty KUBEBUILDER_ASSETS"
+            exit 1
+          fi
+          echo "KUBEBUILDER_ASSETS=${ASSETS}" >> "$GITHUB_ENV"
 
       - name: Run integration tests
         run: make test-integration
