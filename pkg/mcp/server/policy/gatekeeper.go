@@ -30,6 +30,26 @@ const (
 	constraintAPIVersion         = "constraints.gatekeeper.sh/v1beta1"
 )
 
+// The two GVRs every ownership-policy tool reads and writes. Before
+// #1836 these were hand-copied literal blocks at nine sites across the
+// package (gatekeeper.go, lifecycle.go, status.go), each below jscpd's
+// per-clone threshold, so nothing caught a copy that drifted from the
+// API-version constants above. scripts/check_gvr_triplets.py now fails
+// any second hand-built copy of the same triple; the constants are the
+// one place the triple lives.
+var (
+	constraintTemplateGVR = schema.GroupVersionResource{
+		Group:    "templates.gatekeeper.sh",
+		Version:  "v1",
+		Resource: "constrainttemplates",
+	}
+	constraintGVR = schema.GroupVersionResource{
+		Group:    "constraints.gatekeeper.sh",
+		Version:  "v1beta1",
+		Resource: "k8srequiredlabels",
+	}
+)
+
 func toolCheckGatekeeper(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	cluster, _ := args["cluster"].(string)
 
@@ -100,13 +120,8 @@ func toolCheckGatekeeper(ctx context.Context, d *handlers.Deps, args map[string]
 		return sb.String(), false, ""
 	}
 
-	ctGVR := schema.GroupVersionResource{
-		Group:    "templates.gatekeeper.sh",
-		Version:  "v1",
-		Resource: "constrainttemplates",
-	}
 
-	templates, err := dynClient.Resource(ctGVR).List(ctx, metav1.ListOptions{})
+	templates, err := dynClient.Resource(constraintTemplateGVR).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		sb.WriteString("\n**ConstraintTemplates:** Unable to list (may need permissions)\n")
 	} else {
@@ -119,7 +134,7 @@ func toolCheckGatekeeper(ctx context.Context, d *handlers.Deps, args map[string]
 	}
 
 	// Check if ownership policy is installed
-	_, err = dynClient.Resource(ctGVR).Get(ctx, ownershipTemplateName, metav1.GetOptions{})
+	_, err = dynClient.Resource(constraintTemplateGVR).Get(ctx, ownershipTemplateName, metav1.GetOptions{})
 	if err == nil {
 		_, _ = fmt.Fprintf(&sb, "\n**Ownership Policy:** Installed (template: %s)\n", ownershipTemplateName)
 	} else {

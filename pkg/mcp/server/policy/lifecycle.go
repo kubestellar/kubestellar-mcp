@@ -10,7 +10,6 @@ import (
 	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 func toolInstallOwnershipPolicy(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
@@ -73,11 +72,6 @@ func toolInstallOwnershipPolicy(ctx context.Context, d *handlers.Deps, args map[
 	sb.WriteString("# Installing Ownership Policy\n\n")
 
 	// Create ConstraintTemplate
-	ctGVR := schema.GroupVersionResource{
-		Group:    "templates.gatekeeper.sh",
-		Version:  "v1",
-		Resource: "constrainttemplates",
-	}
 
 	constraintTemplate := &unstructured.Unstructured{
 		Object: map[string]interface{}{
@@ -129,16 +123,16 @@ violation[{"msg": msg, "details": {"missing_labels": missing}}] {
 		},
 	}
 
-	_, err = dynClient.Resource(ctGVR).Create(ctx, constraintTemplate, metav1.CreateOptions{})
+	_, err = dynClient.Resource(constraintTemplateGVR).Create(ctx, constraintTemplate, metav1.CreateOptions{})
 	if err != nil {
 		if strings.Contains(err.Error(), "already exists") {
 			sb.WriteString("**ConstraintTemplate:** Already exists (updating...)\n")
-			existingCT, getErr := dynClient.Resource(ctGVR).Get(ctx, ownershipTemplateName, metav1.GetOptions{})
+			existingCT, getErr := dynClient.Resource(constraintTemplateGVR).Get(ctx, ownershipTemplateName, metav1.GetOptions{})
 			if getErr != nil {
 				return fmt.Sprintf("Failed to get existing ConstraintTemplate: %v", getErr), true, metrics.ClassifyError(getErr)
 			}
 			constraintTemplate.SetResourceVersion(existingCT.GetResourceVersion())
-			_, err = dynClient.Resource(ctGVR).Update(ctx, constraintTemplate, metav1.UpdateOptions{})
+			_, err = dynClient.Resource(constraintTemplateGVR).Update(ctx, constraintTemplate, metav1.UpdateOptions{})
 			if err != nil {
 				return fmt.Sprintf("Failed to update ConstraintTemplate: %v", err), true, metrics.ClassifyError(err)
 			}
@@ -154,11 +148,6 @@ violation[{"msg": msg, "details": {"missing_labels": missing}}] {
 	time.Sleep(2 * time.Second)
 
 	// Create Constraint
-	constraintGVR := schema.GroupVersionResource{
-		Group:    "constraints.gatekeeper.sh",
-		Version:  "v1beta1",
-		Resource: "k8srequiredlabels",
-	}
 
 	// Build match kinds
 	matchKinds := []interface{}{
@@ -274,12 +263,6 @@ func toolSetOwnershipPolicyMode(ctx context.Context, d *handlers.Deps, args map[
 		return fmt.Sprintf("Failed to create client: %v", err), true, metrics.ClassifyError(err)
 	}
 
-	constraintGVR := schema.GroupVersionResource{
-		Group:    "constraints.gatekeeper.sh",
-		Version:  "v1beta1",
-		Resource: "k8srequiredlabels",
-	}
-
 	// Get existing constraint
 	constraint, err := dynClient.Resource(constraintGVR).Get(ctx, ownershipConstraintName, metav1.GetOptions{})
 	if err != nil {
@@ -336,11 +319,6 @@ func toolUninstallOwnershipPolicy(ctx context.Context, d *handlers.Deps, args ma
 	sb.WriteString("# Uninstalling Ownership Policy\n\n")
 
 	// Delete Constraint first
-	constraintGVR := schema.GroupVersionResource{
-		Group:    "constraints.gatekeeper.sh",
-		Version:  "v1beta1",
-		Resource: "k8srequiredlabels",
-	}
 
 	err = dynClient.Resource(constraintGVR).Delete(ctx, ownershipConstraintName, metav1.DeleteOptions{})
 	if err != nil {
@@ -354,13 +332,8 @@ func toolUninstallOwnershipPolicy(ctx context.Context, d *handlers.Deps, args ma
 	}
 
 	// Delete ConstraintTemplate
-	ctGVR := schema.GroupVersionResource{
-		Group:    "templates.gatekeeper.sh",
-		Version:  "v1",
-		Resource: "constrainttemplates",
-	}
 
-	err = dynClient.Resource(ctGVR).Delete(ctx, ownershipTemplateName, metav1.DeleteOptions{})
+	err = dynClient.Resource(constraintTemplateGVR).Delete(ctx, ownershipTemplateName, metav1.DeleteOptions{})
 	if err != nil {
 		if strings.Contains(err.Error(), "not found") {
 			sb.WriteString("**ConstraintTemplate:** Not found (already deleted)\n")
