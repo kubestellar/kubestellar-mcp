@@ -26,7 +26,7 @@ output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
 code=$?
 assert_exit_code "canary-summary clean exit" 0 "$code"
 assert_contains "canary-summary clean line" "$output" \
-  'CANARY_SUMMARY: {"patrol_liveness":"success","audit_liveness":"success","label_liveness":"success","fold_liveness":"success","stuck_status":"clean","stuck_run_count":"0","notify_status":"pass","notify_run_count":"7","stuck_action":"none","unvalidated_action":"unknown","event_caller_status":"clean","event_caller_run_count":"0","event_caller_action":"none","fold_outcome_status":"unknown","fold_outcome_action":"unknown","action":"none"}'
+  'CANARY_SUMMARY: {"patrol_liveness":"success","audit_liveness":"success","label_liveness":"success","fold_liveness":"success","stuck_status":"clean","stuck_run_count":"0","notify_status":"pass","notify_run_count":"7","stuck_action":"none","unvalidated_action":"unknown","event_caller_status":"clean","event_caller_run_count":"0","event_caller_action":"none","fold_outcome_status":"unknown","fold_outcome_action":"unknown","stuck_inprogress_status":"unknown","stuck_inprogress_run_count":"unknown","stuck_inprogress_action":"unknown","action":"none"}'
 line_count="$(printf '%s\n' "$output" | grep -c . || true)"
 [ "$line_count" -eq 1 ] \
   && pass "canary-summary clean single line" \
@@ -321,7 +321,7 @@ output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
 code=$?
 assert_exit_code "canary-summary stuck-action comment exit" 0 "$code"
 assert_contains "canary-summary stuck-action comment line" "$output" \
-  'CANARY_SUMMARY: {"patrol_liveness":"success","audit_liveness":"success","label_liveness":"success","fold_liveness":"unknown","stuck_status":"stuck","stuck_run_count":"1","notify_status":"pass","notify_run_count":"7","stuck_action":"comment","unvalidated_action":"none","event_caller_status":"unknown","event_caller_run_count":"unknown","event_caller_action":"unknown","fold_outcome_status":"unknown","fold_outcome_action":"unknown","action":"issue"}'
+  'CANARY_SUMMARY: {"patrol_liveness":"success","audit_liveness":"success","label_liveness":"success","fold_liveness":"unknown","stuck_status":"stuck","stuck_run_count":"1","notify_status":"pass","notify_run_count":"7","stuck_action":"comment","unvalidated_action":"none","event_caller_status":"unknown","event_caller_run_count":"unknown","event_caller_action":"unknown","fold_outcome_status":"unknown","fold_outcome_action":"unknown","stuck_inprogress_status":"unknown","stuck_inprogress_run_count":"unknown","stuck_inprogress_action":"unknown","action":"issue"}'
 
 # The self-heal sweep's cleared exit (the #1578 arm once it lands):
 # detected, swept, re-measured zero, exited green - a MEASURED
@@ -584,7 +584,7 @@ output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
 code=$?
 assert_exit_code "canary-summary fold-outcome pending exit" 0 "$code"
 assert_contains "canary-summary fold-outcome pending legs" "$output" \
-  '"event_caller_action":"none","fold_outcome_status":"pending","fold_outcome_action":"issue","action":"issue"'
+  '"event_caller_action":"none","fold_outcome_status":"pending","fold_outcome_action":"issue","stuck_inprogress_status":"unknown","stuck_inprogress_run_count":"unknown","stuck_inprogress_action":"unknown","action":"issue"'
 
 # The unbound polarity, both new legs: a dropped or not-yet-landed
 # binding surfaces as the literal unknown, never as clean or none
@@ -709,6 +709,183 @@ assert_exit_code "canary-summary fold-outcome unknown-keeps-action exit" 0 "$cod
 assert_contains "canary-summary fold-outcome unknown-keeps-action carried" "$output" \
   '"fold_outcome_status":"unknown","fold_outcome_action":"comment"'
 
+# --- 62l. the stuck-inprogress window's legs (issue #1865, the
+# #1830 shape one window over; the record half of the
+# stuck-inprogress-count mode's workflow wiring, refiled on #1865
+# after PR #1854's closing keyword orphaned #1853's spec): a
+# measured detected pair with its filing action rides the record
+# at info level, exit 0, additive after fold_outcome_action -
+# never renaming or reordering an earlier key. ---
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=success AUDIT_LIVENESS=success LABEL_LIVENESS=success FOLD_LIVENESS=success \
+  STUCK_STATUS=clean STUCK_RUN_COUNT=0 STUCK_ACTION=none \
+  EVENT_CALLER_STATUS=clean EVENT_CALLER_RUN_COUNT=0 EVENT_CALLER_ACTION=none \
+  FOLD_OUTCOME_STATUS=clean FOLD_OUTCOME_ACTION=none \
+  STUCK_INPROGRESS_STATUS=detected STUCK_INPROGRESS_RUN_COUNT=2 STUCK_INPROGRESS_ACTION=issue \
+  NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=issue \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary stuck-inprogress detected exit" 0 "$code"
+assert_contains "canary-summary stuck-inprogress detected legs" "$output" \
+  '"fold_outcome_action":"none","stuck_inprogress_status":"detected","stuck_inprogress_run_count":"2","stuck_inprogress_action":"issue","action":"issue"'
+
+# The unbound polarity, all three new legs: a dropped or
+# not-yet-landed binding surfaces as the literal unknown, never
+# as clean, 0 or none (a measured window). Until the workflow
+# half lands its STUCK_INPROGRESS_* bindings (the spec on
+# #1865) every real record reads this triple, the correct
+# interim state, not an all-clear.
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary unbound stuck-inprogress exit" 0 "$code"
+assert_contains "canary-summary unbound stuck-inprogress status" "$output" \
+  '"stuck_inprogress_status":"unknown"'
+assert_contains "canary-summary unbound stuck-inprogress count" "$output" \
+  '"stuck_inprogress_run_count":"unknown"'
+assert_contains "canary-summary unbound stuck-inprogress action" "$output" \
+  '"stuck_inprogress_action":"unknown"'
+assert_not_contains "canary-summary unbound stuck-inprogress never clean" "$output" \
+  '"stuck_inprogress_status":"clean"'
+assert_not_contains "canary-summary unbound stuck-inprogress never zero" "$output" \
+  '"stuck_inprogress_run_count":"0"'
+assert_not_contains "canary-summary unbound stuck-inprogress never none" "$output" \
+  '"stuck_inprogress_action":"none"'
+
+# --- 62m. an out-of-vocabulary stuck-inprogress status or action
+# exits 1 BEFORE any emission (a partial record is worse than
+# none). The status vocabulary is the count mode's own
+# status=clean|detected stdout set plus query_error (the dead-
+# query mapping a failed step with no status output derives);
+# the action vocabulary is the shared arm-leg set WITHOUT
+# cancel_clean - the class has no sweep (a run whose jobs still
+# run is a runner-capacity wait and must not be cancelled), so
+# the reserved sweep word is a refusal here, not a member. ---
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  STUCK_INPROGRESS_STATUS=fresh \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary bad stuck-inprogress vocab exit" 1 "$code"
+assert_contains "canary-summary bad stuck-inprogress vocab message" "$output" \
+  "STUCK_INPROGRESS_STATUS must be one of unknown|clean|detected|query_error"
+assert_not_contains "canary-summary bad stuck-inprogress vocab emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  STUCK_INPROGRESS_ACTION=cancel_clean \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary stuck-inprogress no-sweep-word exit" 1 "$code"
+assert_contains "canary-summary stuck-inprogress no-sweep-word message" "$output" \
+  "STUCK_INPROGRESS_ACTION must be one of none|issue|comment|unknown"
+assert_not_contains "canary-summary stuck-inprogress no-sweep-word emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+# --- 62m-2. a multi-line out-of-vocabulary value cannot forge
+# extra log lines on the exit-1 path (the #1831 review follow-up
+# the fold-outcome pair carries, the same flattening here): the
+# error arm echoes the flattened value, so the refusal is exactly
+# one line. ---
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  STUCK_INPROGRESS_STATUS=$'forged\nsecond-line' \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary forged stuck-inprogress status exit" 1 "$code"
+assert_contains "canary-summary forged stuck-inprogress status message" "$output" \
+  "STUCK_INPROGRESS_STATUS must be one of unknown|clean|detected|query_error (got 'forged second-line')"
+assert_not_contains "canary-summary forged stuck-inprogress status emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+line_count="$(printf '%s\n' "$output" | grep -c . || true)"
+[ "$line_count" -eq 1 ] \
+  && pass "canary-summary forged stuck-inprogress status single line" \
+  || fail "canary-summary forged stuck-inprogress status single line" "expected one stderr line, got $line_count: $output"
+
+# --- 62n. the stuck-inprogress status/action and status/count
+# cross-checks reject broken pairs before emission (the same
+# broken-hand-off class the sibling pairs reject): a clean
+# window only reaches the arm that filed nothing, a detected
+# window always reaches a filing arm with a positive integer
+# count, and a dead query cannot have filed anything. ---
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  STUCK_INPROGRESS_STATUS=detected STUCK_INPROGRESS_ACTION=none \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary stuck-inprogress detected-with-none exit" 1 "$code"
+assert_contains "canary-summary stuck-inprogress detected-with-none message" "$output" \
+  "a detected STUCK_INPROGRESS_STATUS requires a filing STUCK_INPROGRESS_ACTION, not none"
+assert_not_contains "canary-summary stuck-inprogress detected-with-none emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  STUCK_INPROGRESS_STATUS=clean STUCK_INPROGRESS_ACTION=comment \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary stuck-inprogress clean-with-comment exit" 1 "$code"
+assert_contains "canary-summary stuck-inprogress clean-with-comment message" "$output" \
+  "a clean STUCK_INPROGRESS_STATUS requires STUCK_INPROGRESS_ACTION none (got 'comment')"
+assert_not_contains "canary-summary stuck-inprogress clean-with-comment emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  STUCK_INPROGRESS_STATUS=detected STUCK_INPROGRESS_RUN_COUNT=0 STUCK_INPROGRESS_ACTION=issue \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary stuck-inprogress detected-zero-count exit" 1 "$code"
+assert_contains "canary-summary stuck-inprogress detected-zero-count message" "$output" \
+  "a detected STUCK_INPROGRESS_STATUS requires a positive-integer STUCK_INPROGRESS_RUN_COUNT"
+assert_not_contains "canary-summary stuck-inprogress detected-zero-count emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  STUCK_INPROGRESS_STATUS=unknown STUCK_INPROGRESS_RUN_COUNT=3 \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary stuck-inprogress unknown-with-count exit" 1 "$code"
+assert_contains "canary-summary stuck-inprogress unknown-with-count message" "$output" \
+  "an unknown STUCK_INPROGRESS_STATUS requires the STUCK_INPROGRESS_RUN_COUNT literal unknown"
+assert_not_contains "canary-summary stuck-inprogress unknown-with-count emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
+# The coherent pairs stay green, and an unknown status keeps any
+# action (the unbound measurement until the workflow half lands).
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  PATROL_LIVENESS=success AUDIT_LIVENESS=success LABEL_LIVENESS=success FOLD_LIVENESS=success \
+  STUCK_STATUS=clean STUCK_RUN_COUNT=0 STUCK_ACTION=none \
+  EVENT_CALLER_STATUS=clean EVENT_CALLER_RUN_COUNT=0 EVENT_CALLER_ACTION=none \
+  FOLD_OUTCOME_STATUS=clean FOLD_OUTCOME_ACTION=none \
+  STUCK_INPROGRESS_STATUS=unknown STUCK_INPROGRESS_ACTION=comment \
+  NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=issue \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary stuck-inprogress unknown-keeps-action exit" 0 "$code"
+assert_contains "canary-summary stuck-inprogress unknown-keeps-action carried" "$output" \
+'"stuck_inprogress_status":"unknown","stuck_inprogress_run_count":"unknown","stuck_inprogress_action":"comment"'
+
+# --- 62o. a dead stuck-inprogress query emits-then-exits-1 (the
+# same dead-query-reds-the-detector polarity every window's
+# summary leg carries, applied to the record's newest leg: the
+# summary step runs if: always() and is the one that can wash a
+# red out, so a dead query on this leg must re-red it). ---
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  STUCK_INPROGRESS_STATUS=query_error STUCK_INPROGRESS_ACTION=unknown STUCK_INPROGRESS_RUN_COUNT=unknown \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary stuck-inprogress query_error exit" 1 "$code"
+assert_contains "canary-summary stuck-inprogress query_error emitted" "$output" \
+  '"stuck_inprogress_status":"query_error"'
+assert_not_contains "canary-summary stuck-inprogress query_error never clean" "$output" \
+  '"stuck_inprogress_status":"clean"'
+
+output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
+  STUCK_INPROGRESS_STATUS=query_error STUCK_INPROGRESS_ACTION=issue STUCK_INPROGRESS_RUN_COUNT=unknown \
+  "$SCRIPT" canary-summary 2>&1)
+code=$?
+assert_exit_code "canary-summary stuck-inprogress query_error-with-action exit" 1 "$code"
+assert_contains "canary-summary stuck-inprogress query_error-with-action message" "$output" \
+  "a query_error STUCK_INPROGRESS_STATUS requires the STUCK_INPROGRESS_ACTION literal unknown"
+assert_not_contains "canary-summary stuck-inprogress query_error-with-action emits nothing" "$output" \
+  "CANARY_SUMMARY:"
+
 # --- 63. the GITHUB_STEP_SUMMARY table appends when set ---
 summary_file="$(mktemp)"
 output=$(REPOSITORY="kubestellar/kubestellar-mcp" \
@@ -724,20 +901,21 @@ assert_exit_code "canary-summary summary-file exit" 0 "$code"
 assert_contains "canary-summary step-summary heading" "$(cat "$summary_file")" \
   '### Canary summary'
 assert_contains "canary-summary step-summary header row" "$(cat "$summary_file")" \
-  '| patrol_liveness | audit_liveness | label_liveness | fold_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | stuck_action | unvalidated_action | event_caller_status | event_caller_run_count | event_caller_action | fold_outcome_status | fold_outcome_action | action |'
+  '| patrol_liveness | audit_liveness | label_liveness | fold_liveness | stuck_status | stuck_run_count | notify_status | notify_run_count | stuck_action | unvalidated_action | event_caller_status | event_caller_run_count | event_caller_action | fold_outcome_status | fold_outcome_action | stuck_inprogress_status | stuck_inprogress_run_count | stuck_inprogress_action | action |'
 assert_contains "canary-summary step-summary value row" "$(cat "$summary_file")" \
-  '| success | success | success | success | clean | 0 | pass | 7 | none | unknown | clean | 0 | none | clean | none | none |'
+  '| success | success | success | success | clean | 0 | pass | 7 | none | unknown | clean | 0 | none | clean | none | unknown | unknown | unknown | none |'
 assert_not_contains "canary-summary step-summary not on stdout" "$output" \
   '### Canary summary'
 # The delimiter row carries exactly as many cells as the header
-# and value rows (PR #1831's review follow-up): the 16-column
-# table's separator was short one cell, which GitHub's markdown
+# and value rows (PR #1831's review follow-up): a table's
+# separator row short by cells, which GitHub's markdown
 # renderer reads as a malformed table. Every row of the rendered
-# table must count 17 pipes.
+# table must count 20 pipes (the 19-column table the stuck-inprogress
+# legs grew, issue #1865).
 table_pipe_counts="$(awk -F'|' '/^\|/ {print NF-1}' "$summary_file" | sort -u)"
-[ "$(printf '%s\n' "$table_pipe_counts" | grep -c . || true)" -eq 1 ] && [ "$table_pipe_counts" -eq 17 ] \
+[ "$(printf '%s\n' "$table_pipe_counts" | grep -c . || true)" -eq 1 ] && [ "$table_pipe_counts" -eq 20 ] \
   && pass "canary-summary step-summary delimiter row cell count" \
-  || fail "canary-summary step-summary delimiter row cell count" "expected every table row to carry 17 pipes, saw: $table_pipe_counts"
+  || fail "canary-summary step-summary delimiter row cell count" "expected every table row to carry 20 pipes, saw: $table_pipe_counts"
 rm -f "$summary_file"
 
 # An unset GITHUB_STEP_SUMMARY leaves no file behind and no table on

@@ -340,16 +340,20 @@
 #     notify_status, notify_run_count, stuck_action,
 #     unvalidated_action, event_caller_status, event_caller_run_count,
 #     event_caller_action, fold_outcome_status, fold_outcome_action,
-#     action}` in the emission's own key order (vocabularies in the
+#     stuck_inprogress_status, stuck_inprogress_run_count,
+#     stuck_inprogress_action, action}` in the emission's own key
+#     order (vocabularies in the
 #     env entries below), plus the generic
 #     $GITHUB_STEP_SUMMARY table when that variable is set (the same
 #     convention patrol-summary and check-g204-ledger.sh use here).
-#     One canary run measures eight detector windows (the
+#     One canary run measures nine detector windows (the
 #     patrol-liveness step #1536, the audit-liveness step #1575, the
 #     label-liveness step #1624, the fold-liveness step #1689, the
 #     stuck-queued step #1551/#1557, the event-caller step #1712, the
-#     fold-outcome step #1822 and the seven-workflow notify-job
-#     health step with its staleness leg); without this record their
+#     fold-outcome step #1822, the stuck-inprogress step - issue
+#     #1865's window, its workflow half specced there - and the
+#     notify-job health step, the seven-workflow watch with its
+#     staleness leg); without this record their
 #     outcomes are distinguishable only by reading the whole job log
 #     (the alarm branches file issues and exit 1, but a red job with
 #     no record leaves nothing grep-able, and a green run leaves
@@ -359,7 +363,7 @@
 #     to the literal "unknown" - never "success"/"clean"/"pass"/"0" -
 #     so an absent measurement cannot read as a measured-clean
 #     window (the tap #978 / kb #4183 absent-measurement polarity).
-#     A detected window (any of the eight above) is the canary
+#     A detected window (any of the nine above) is the canary
 #     DETECTING its class, not a record error: the record carries it
 #     and the mode exits 0, because the alarm belongs to the step
 #     that filed it - the same polarity patrol-summary's "burst"
@@ -621,6 +625,30 @@
 #                       none|issue|comment|cancel_clean|unknown,
 #                       default "unknown" - never "none", cross-checked
 #                       against FOLD_OUTCOME_STATUS like STUCK_ACTION.
+#   STUCK_INPROGRESS_STATUS - canary-summary only: the canary's
+#                       stuck-inprogress step's verdict (issue #1865,
+#                       the record half of the workflow wiring specced
+#                       there; the mode it reads is
+#                       stuck-inprogress-count's two-line stdout
+#                       contract); vocabulary unknown|clean|detected|
+#                       query_error, default "unknown" - never
+#                       "clean".
+#   STUCK_INPROGRESS_RUN_COUNT - canary-summary only: the stuck-
+#                       inprogress step's run count; cross-checked
+#                       against STUCK_INPROGRESS_STATUS (clean 0,
+#                       detected a positive integer, query_error the
+#                       literal "unknown"), default "unknown".
+#   STUCK_INPROGRESS_ACTION - canary-summary only: what the stuck-
+#                       inprogress arm did ("none" a measured clean
+#                       window that filed nothing, "issue"/"comment"
+#                       the alarm branch's filing; no sweep - a run
+#                       whose jobs still run is a runner-capacity
+#                       wait and must not be cancelled, so
+#                       "cancel_clean" is not in the vocabulary);
+#                       vocabulary none|issue|comment|unknown,
+#                       default "unknown" - never "none", cross-checked
+#                       against STUCK_INPROGRESS_STATUS like
+#                       STUCK_ACTION.
 #
 # list-runs exit status: 0 on a successful query whether or not any runs
 # were found (an empty window is a clean window, not a failure), 1 on a
@@ -632,7 +660,7 @@
 # first so the failure is still grep-able, then the exit status carries
 # it to the job conclusion for an if: always() step).
 # canary-summary exit status: 0 when every bound leg carries a measured
-# or detected outcome (any detected state among the eight windows is
+# or detected outcome (any detected state among the nine windows is
 # the canary detecting its class, not a record error; the alarm
 # belongs to the step that filed it), 1 on any leg's "query_error"
 # (the record is emitted

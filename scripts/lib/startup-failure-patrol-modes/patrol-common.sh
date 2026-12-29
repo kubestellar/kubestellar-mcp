@@ -126,6 +126,29 @@ EVENT_CALLER_ACTION_VOCABULARY="none|issue|comment|cancel_clean|unknown"
 # (an absent measurement, never an all-clear).
 FOLD_OUTCOME_STATUS_VOCABULARY="unknown|clean|pending"
 FOLD_OUTCOME_ACTION_VOCABULARY="none|issue|comment|cancel_clean|unknown"
+# The stuck-inprogress window's legs (issue #1865, the #1830 shape one
+# window over; the record half of the stuck-inprogress-count mode's
+# workflow wiring, refiled there after #1854's closing keyword orphaned
+# #1853's spec): the status vocabulary is the count mode's own two-line
+# stdout contract (`status=clean|detected`), plus `query_error` for the
+# dead-query mapping the workflow's derivation assigns a failed step
+# with no status output - the same derivation shape the stuck-queued
+# and event-caller status legs carry. The action vocabulary is the
+# shared arm-leg set MINUS `cancel_clean`: the class has no self-heal
+# sweep, and that absence is the vocabulary's own safety property - a
+# run whose jobs still run is a runner-capacity wait and must NOT be
+# cancelled (the runbook's jobs-endpoint discriminator), so no
+# automation-side clear exists to record, and a mis-binding that tried
+# to write `cancel_clean` here fails vocabulary validation instead of
+# passing silently. `none` is a MEASURED clean window (the step ran,
+# found zero, filed nothing), `issue`/`comment` the alarm branch's
+# filings, `unknown` the unbound default - never `none`. The polarity
+# rule every leg carries applies: until the workflow half lands its
+# STUCK_INPROGRESS_* bindings (the spec on #1865), the legs read
+# `unknown` on every record (an absent measurement, never an
+# all-clear).
+STUCK_INPROGRESS_STATUS_VOCABULARY="unknown|clean|detected|query_error"
+STUCK_INPROGRESS_ACTION_VOCABULARY="none|issue|comment|unknown"
 
 # The patrol-summary mode's own action leg (mcp #1818, the #1595
 # shape applied to the PATROL_SUMMARY record): the workflow's

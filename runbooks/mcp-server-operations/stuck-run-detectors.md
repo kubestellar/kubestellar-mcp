@@ -192,7 +192,9 @@ safeguards); this file carries the detector family:
      PATROL_LIVENESS=success AUDIT_LIVENESS=success \
      LABEL_LIVENESS=success FOLD_LIVENESS=success \
      STUCK_STATUS=clean STUCK_RUN_COUNT=0 STUCK_ACTION=none \
-     NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 CANARY_ACTION=none \
+     NOTIFY_STATUS=pass NOTIFY_RUN_COUNT=7 \
+     STUCK_INPROGRESS_STATUS=clean STUCK_INPROGRESS_RUN_COUNT=0 \
+     STUCK_INPROGRESS_ACTION=none CANARY_ACTION=none \
      scripts/startup_failure_patrol.sh canary-summary
    ```
    (each leg takes its step's own outcome - `PATROL_LIVENESS` the
@@ -248,9 +250,10 @@ safeguards); this file carries the detector family:
    `CANARY_ACTION` from
    every filing step's outcome - the patrol-liveness,
    audit-liveness, label-liveness, fold-liveness, stuck,
-   event-caller, fold-outcome and
+   event-caller, fold-outcome, stuck-inprogress and
    notify legs each file or comment on a tracker, so a run whose
-   stuck, audit, label, event-caller, fold-outcome or
+   stuck, audit, label, event-caller, fold-outcome,
+   stuck-inprogress or
    patrol-liveness alarm fired while the
    notify
    window was clean still reads `issue`; extend it the same way
@@ -339,6 +342,45 @@ safeguards); this file carries the detector family:
    (an absent measurement, never an all-clear), and the
    `fold-outcome-status-doc-drift` suite holds both surfaces to
    that state in both directions).
+   **The stuck-inprogress legs (issue [#1865](https://github.com/kubestellar/kubestellar-mcp/issues/1865),
+   the fold-outcome legs' shape one window over; the record half
+   of the stuck-inprogress window's workflow wiring, refiled
+   there after PR #1854's closing keyword orphaned #1853's spec):
+   `STUCK_INPROGRESS_STATUS` (vocabulary
+   `unknown|clean|detected|query_error` - the count mode's own
+   two-line stdout contract, plus the dead-query mapping a failed
+   step with no status output derives), `STUCK_INPROGRESS_RUN_COUNT`
+   (the anchored `run_count=` line the mode prints) and
+   `STUCK_INPROGRESS_ACTION` (vocabulary
+   `none|issue|comment|unknown` - no `cancel_clean`: the class has
+   no self-heal sweep, because a run whose jobs still run is a
+   runner-capacity wait and must not be cancelled, the runbook
+   item's own jobs-endpoint discriminator, so no automation-side
+   clear exists to record and a mis-binding that tries
+   `cancel_clean` fails vocabulary validation instead of passing
+   silently) ride the record after `fold_outcome_action`, before
+   the run-wide `action`, with the same absent-measurement
+   `unknown` defaults (never `clean`, never `0`, never `none`),
+   the same fail-fast vocabulary validation, and the same
+   status/action and status/count cross-checks the sibling pairs
+   carry (clean requires `none` and 0; detected requires a filing
+   action, never `none`, and a positive integer; `query_error`
+   requires the literal `unknown` pair). The mode half is wired
+   (this paragraph records it): the canary-summary mode reads and
+   validates all three legs, and the shared
+   `STUCK_INPROGRESS_*_VOCABULARY` constants live in
+   `patrol-common.sh` beside their siblings. The workflow half -
+   the `Check for stuck in_progress runs` step publishing
+   `count`/`status`/`stuck_inprogress_action` outputs on every
+   non-error exit path and the `Write canary outcome record`
+   step binding the three `STUCK_INPROGRESS_*` legs from them
+   with `|| 'unknown'` defaults, plus its
+   `steps.stuck-inprogress.outcome` term in the `CANARY_ACTION`
+   derivation - is wired (landed from
+   [#1865](https://github.com/kubestellar/kubestellar-mcp/issues/1865)
+   by a workflows-capable lane), so every real record reads a
+   measured triple on this window, never the `unknown`
+   defaults (an absent measurement, never an all-clear).
    **The workflow half is wired: the canary's `Write canary
    outcome record` step binds the stuck arm's `STUCK_ACTION` from
    the stuck step's own `stuck_action` output**, with the
@@ -487,7 +529,7 @@ safeguards); this file carries the detector family:
    caller's `uses:` line.
 4. **A run whose jobs completed while the run-level record never
    closed (`status=in_progress`, `conclusion=null`, forever) is
-   invisible to every detector above** (kubestellar-mcp#1853, the
+   invisible to every detector above** (kubestellar-mcp#1865, the
    finished-jobs residue class - the sibling of item 1's
    run-that-never-starts class one status value over, and the
    org-proven instance of it): the canary reads the newest
@@ -523,7 +565,7 @@ safeguards); this file carries the detector family:
    landing (verified 2026-12-28 against the same server-side
    query), so the coverage is preventive, the same reasoning item
    12's detector and the liveness job used. The detector mode
-   (kubestellar-mcp#1853's script half, landed): the
+   (kubestellar-mcp#1865's script half, landed): the
    `stuck-inprogress-count` mode of
    `scripts/startup_failure_patrol.sh` counts runs still
    `in_progress` older than `STUCK_INPROGRESS_THRESHOLD_HOURS`
@@ -550,18 +592,19 @@ safeguards); this file carries the detector family:
    `gh api -X POST repos/kubestellar/kubestellar-mcp/actions/runs/RUN-ID/cancel`,
    the one remediation the queued zombie's 409-refused cohort
    cannot reach, because a stuck `in_progress` run's cancel
-   endpoint has never been observed to refuse). No workflow
-   invokes the detector mode yet: the workflow half - a
-   `Check for stuck in_progress runs` step in `alert-canary.yml`
-   between the stuck-queued step and the notify-job health step,
-   `if: always()` per the #1590 independence guard, invoking the
-   mode on every canary run, deduping its alarm onto the stable
-   tracker title `Workflow failure: run stuck in_progress after
-   its jobs completed` through the tested `select-tracker` mode,
-   and exiting 1 on a detected window - is specced on
-   kubestellar-mcp#1853 and needs a lane whose token can push
-   `.github/workflows/**`; until then this paragraph and the mode
-   are the coverage, and
+   endpoint has never been observed to refuse). The canary wires
+   the detector mode: the `Check for stuck in_progress runs`
+   step in `alert-canary.yml`, between the stuck-queued step and
+   the notify-job health step, `if: always()` per the #1590
+   independence guard, invokes the mode on every canary run,
+   dedups its alarm onto the stable tracker title `Workflow
+   failure: run stuck in_progress after its jobs completed`
+   through the tested `select-tracker` mode, publishes the
+   record's `count`/`status`/`stuck_inprogress_action` outputs
+   before any alarm branch, and exits 1 on a detected window
+   (the record's `STUCK_INPROGRESS_*` legs, item 13 above, read
+   the outputs; PR #1854's closing keyword had orphaned #1853's
+   spec, and #1865 refiled and landed the whole wiring), and
    `stuck-inprogress-wiring-doc-drift.test.sh` holds this
    paragraph's caveat to the workflow's actual wiring state in
    both directions (a flipped caveat without the step, or a
