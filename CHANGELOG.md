@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+### Changed
+
+### Added
+
+### Fixed
+
+## [v0.9.30] - 2027-01-03
+
 ### Added
 - Landed the fold-outcome window's workflow half (kubestellar-mcp#1870, the refile of #1830's Edit 2 after PR #1841's closing keyword closed the issue carrying it; the mode half landed first via #1831, and #1866 landed the `CANARY_ACTION` derivation's `steps.fold-outcome.outcome` term, so this binds into a tested reader): the `Check the fold reached main (no armed pre-flight gate)` step in `alert-canary.yml` now publishes its `status`/`fold_outcome_action` outputs to `$GITHUB_OUTPUT` on every non-error exit path, each write ahead of the exit it precedes - `status=clean`/`fold_outcome_action=none` before the measured-clean `exit 0`, `status=pending` ahead of the filing fork, `fold_outcome_action=comment` before the comment-on-existing-tracker arm and `fold_outcome_action=issue` before the new-issue arm (the #1572/#1595 record shape every sibling filing step carries) - and the `Write canary outcome record` step binds `FOLD_OUTCOME_STATUS`/`FOLD_OUTCOME_ACTION` from those outputs with `|| 'unknown'` absent-measurement defaults, positioned after `EVENT_CALLER_ACTION` and before the stuck-inprogress legs to mirror the mode's emission order. Until this landed, every real record read the pair's `unknown` defaults - an absent measurement, never an all-clear - while the mode half validated them since Dec-27 (the half-wired shape no prior instance of the #1405 closing-keyword lineage had reached: the derivation term fired, the legs it derivated from stayed dark). `runbooks/mcp-server-operations/stuck-run-detectors.md` rides the same PR per the both-directions pin: item 13's fold-outcome paragraph flips to the wired wording naming the step's outputs and the record's bindings, and the line-267 sentence naming the missing `CANARY_ACTION` term retires (that term landed via #1866, so the sentence described a gap the derivation no longer had). The `fold-outcome-status-doc-drift` suite passes on its workflow arm (case 9's either-surface shape) and its runbook pins are unchanged in the wired state; no mode, suite or vocabulary change was needed. After this lands, a clean run records `"fold_outcome_status":"clean","fold_outcome_action":"none"` and a pending-gate run records `pending` plus its filing action instead of the unknown pair.
 - Added `scripts/check_gvr_triplets.py` and its behavior suite (kubestellar-mcp#1836, option A of the architect lane's gate proposal): a hand-built `schema.GroupVersionResource` literal's (group, version, resource) triple may now appear at exactly one non-test site under `pkg/`, `cmd/`, `internal/`. The class: 4-10-line literal blocks pasted by hand at N sites sit under `.jscpd.json`'s `minLines: 10` / `minTokens: 50` per-clone floor, so the clone-pair duplication gate never fires while the copies drift - a literal pasted 9 times at 5 lines each is 45 duplicated lines that score zero, because no single pair reaches the floor (the founding live instance: the two Gatekeeper GVRs hand-built at nine sites across `pkg/mcp/server/policy`, beside the API-version string constants that exist because the same strings drifted once before, #1027). The gate walks the scoped roots with a brace- and quote-aware literal extractor (both the multi-line block form and the single-line switch-return form; a function signature's return type followed by the body brace is filtered, and field values that are not all string literals - the dynamic RESTMapper shapes - are out of scope by construction), groups the sites by triple, and fails naming every pasted triple, its site count and file:line positions, with the fix (collapse into one package-level constant). The nine founding sites are consolidated in the same PR into `constraintTemplateGVR`/`constraintGVR` constants beside the string constants in `gatekeeper.go`, so the gate lands green and only tightens from here. `scripts/__tests__/check-gvr-triplets.test.sh` (9 checks, auto-discovered by `run_shell_tests.sh`) pins the contract red-first on synthetic fixtures plus the real tree, including the signature false-positive regression case this suite's first draft had; CONTRIBUTING.md's suite count rides in the same edit (74 -> 75).
@@ -20,8 +28,6 @@
 
 ### Changed
 - Refreshed `ROADMAP.md`'s release-cadence row to the v0.9.29 cycle (kubestellar-mcp#1843, the daily build-test run's red the #1815 drift suite fired on its first post-release morning): the row now cites the last three stables as v0.9.27 Dec 13, v0.9.28 Dec 20, v0.9.29 Dec 27 (v0.9.29 was tagged and published 2026-12-27 05:09-05:12 UTC, and the scheduled 06:00 UTC build-test run's `roadmap-cadence-drift.test.sh` real-tree check failed naming the missing tag, exactly the hand-maintained-row staleness the suite exists to catch). The row's claim shape is unchanged; only the tail moved, with all three versions and dates re-derived from `git for-each-ref refs/tags` in the same fetch-depth-0 checkout the checker reads.
-
-### Added
 
 ## [v0.9.29] - 2026-12-27
 
@@ -698,7 +704,8 @@
 ### Removed
 - Removed the image-scanning workflow that did not apply to the CLI binary release flow.
 
-[Unreleased]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.29...HEAD
+[Unreleased]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.30...HEAD
+[v0.9.30]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.29...v0.9.30
 [v0.9.29]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.28...v0.9.29
 [v0.9.28]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.27...v0.9.28
 [v0.9.27]: https://github.com/kubestellar/kubestellar-mcp/compare/v0.9.26...v0.9.27
