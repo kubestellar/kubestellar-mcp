@@ -120,7 +120,6 @@ func toolCheckGatekeeper(ctx context.Context, d *handlers.Deps, args map[string]
 		return sb.String(), false, ""
 	}
 
-
 	templates, err := dynClient.Resource(constraintTemplateGVR).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		sb.WriteString("\n**ConstraintTemplates:** Unable to list (may need permissions)\n")
