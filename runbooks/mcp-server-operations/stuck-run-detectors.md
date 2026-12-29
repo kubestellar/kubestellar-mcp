@@ -260,18 +260,16 @@ safeguards); this file carries the detector family:
    the patrol
    workflow's `PATROL_ACTION` derivation reads its check/comment/
    issue steps if the alarm branches should distinguish `comment`
-   from `issue`). The fold-outcome term is the one landing this
-   paragraph names ahead of its workflow half (kubestellar-mcp#1830):
+   from `issue`). The fold-outcome term is the one this
+   paragraph named ahead of its workflow half (kubestellar-mcp#1830):
    the `Check the fold reached main (no armed pre-flight gate)`
    step PR #1822 landed with files-or-comments-on-a-tracker
    semantics but without its `steps.fold-outcome.outcome` term in
    the derivation, so the 2026-12-26 08:03 UTC run filed #1826
    while its record read `"action":"none"` - the invisible-action
-   shape this record exists to prevent, in live firing. Until the
-   workflows half lands that one-term addition, the
-   `fold-outcome-status-doc-drift` suite holds the gap named here
-   in the pushable surface, the same either-surface shape the
-   fold-pr-strand suite established).
+   shape this record exists to prevent, in live firing. That term
+   landed with kubestellar-mcp#1866, so the derivation now reads
+   the fold-outcome step's outcome like every other filing arm's).
    **The action legs (the console #25766 / docs #7932 sibling
    class, this repository's instance): the record also names what
    the stuck arm DID, not only what it measured** -
@@ -331,17 +329,19 @@ safeguards); this file carries the detector family:
    member: the fold script's `--check` is offline and
    deterministic (tag existence is probed from the local ref
    store), so the step's only two exit paths are the measured
-   clean gate and the pending alarm branch. The mode half is
-   wired (this paragraph records it); the workflow half - the
+   clean gate and the pending alarm branch. Both halves are
+   wired (this paragraph records it): the mode half reads,
+   validates and cross-checks both legs, and the workflow half -
+   the `Check the fold reached main (no armed pre-flight gate)`
    step publishing `status`/`fold_outcome_action` outputs on
    every non-error exit path and the `Write canary outcome
    record` step binding `FOLD_OUTCOME_STATUS`/
    `FOLD_OUTCOME_ACTION` from them with `|| 'unknown'`
-   defaults - waits on a workflows-capable lane, so until it
-   lands every real record reads the legs' `unknown` defaults
-   (an absent measurement, never an all-clear), and the
-   `fold-outcome-status-doc-drift` suite holds both surfaces to
-   that state in both directions).
+   defaults - landed with kubestellar-mcp#1870, so every real
+   record reads the legs' measured verdicts (clean/none on a
+   clean gate, pending plus the filing action on an armed one);
+   the absent-measurement `unknown` pair survives only on an
+   error path that exits the step before its outputs write.
    **The stuck-inprogress legs (issue [#1865](https://github.com/kubestellar/kubestellar-mcp/issues/1865),
    the fold-outcome legs' shape one window over; the record half
    of the stuck-inprogress window's workflow wiring, refiled
