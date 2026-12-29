@@ -9,7 +9,6 @@ import (
 	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 func toolGetOwnershipPolicyStatus(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
@@ -24,13 +23,8 @@ func toolGetOwnershipPolicyStatus(ctx context.Context, d *handlers.Deps, args ma
 	sb.WriteString("# Ownership Policy Status\n\n")
 
 	// Check ConstraintTemplate
-	ctGVR := schema.GroupVersionResource{
-		Group:    "templates.gatekeeper.sh",
-		Version:  "v1",
-		Resource: "constrainttemplates",
-	}
 
-	template, err := dynClient.Resource(ctGVR).Get(ctx, ownershipTemplateName, metav1.GetOptions{})
+	template, err := dynClient.Resource(constraintTemplateGVR).Get(ctx, ownershipTemplateName, metav1.GetOptions{})
 	if err != nil {
 		sb.WriteString("**Template:** Not installed\n")
 		sb.WriteString("\nThe ownership labels policy is not installed.\n")
@@ -44,11 +38,6 @@ func toolGetOwnershipPolicyStatus(ctx context.Context, d *handlers.Deps, args ma
 	_, _ = fmt.Fprintf(&sb, "**Template:** %s (created: %v)\n", ownershipTemplateName, created)
 
 	// Check Constraint
-	constraintGVR := schema.GroupVersionResource{
-		Group:    "constraints.gatekeeper.sh",
-		Version:  "v1beta1",
-		Resource: "k8srequiredlabels",
-	}
 
 	constraint, err := dynClient.Resource(constraintGVR).Get(ctx, ownershipConstraintName, metav1.GetOptions{})
 	if err != nil {
@@ -108,11 +97,6 @@ func toolListOwnershipViolations(ctx context.Context, d *handlers.Deps, args map
 	}
 
 	// Get Constraint
-	constraintGVR := schema.GroupVersionResource{
-		Group:    "constraints.gatekeeper.sh",
-		Version:  "v1beta1",
-		Resource: "k8srequiredlabels",
-	}
 
 	constraint, err := dynClient.Resource(constraintGVR).Get(ctx, ownershipConstraintName, metav1.GetOptions{})
 	if err != nil {
