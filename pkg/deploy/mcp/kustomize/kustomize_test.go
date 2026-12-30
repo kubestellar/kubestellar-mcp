@@ -363,6 +363,7 @@ resources:
 // preserves discovery order, so an explicit multi-cluster apply must render
 // its per-cluster results in the caller's listed order.
 func TestHandleKustomizeApplyKeepsResultOrderAcrossExplicitClusters(t *testing.T) {
+	setupFakeKustomize(t)
 	deps := newTestDeps(t, map[string]string{
 		"alpha": "https://alpha.example.com",
 		"beta":  "https://beta.example.com",
