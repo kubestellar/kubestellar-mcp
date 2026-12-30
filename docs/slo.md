@@ -71,7 +71,7 @@ This document defines Service Level Indicators (SLIs) and Service Level Objectiv
 
 **SLI:** Proportion of AI provider query invocations (`mcpserver_ai_query_total`, recorded by `pkg/ai/claude/client.go` via `metrics.RecordAIQuery`) that complete without error.
 
-**Measurement:** `sum(rate(mcpserver_ai_query_total{status="error"}[<window>])) / sum(rate(mcpserver_ai_query_total[<window>]))`, opt-in via `--metrics-addr` per [`docs/slo.md`](#alerting-guidance) below. Only emitted when the AI provider path is exercised; excluded from the SLO when the feature is not enabled.
+**Measurement:** `sum(rate(mcpserver_ai_query_total{status="error"}[<window>])) / sum(rate(mcpserver_ai_query_total[<window>]))`, opt-in via `--metrics-addr` per [`docs/slo.md`](#alerting-guidance) below. Only emitted when the AI provider path is exercised; excluded from the SLO when the feature is not enabled. **Unmeasurable on a standard `--metrics-addr` target (kubestellar-mcp#1881):** the series' only producer is the one-shot `kubestellar-ops query "..."` CLI (`pkg/cmd/ai/query.go`), which never starts the metrics listener, and no MCP tool on either binary constructs the AI client — so on an MCP-server target configured per this document's Alerting Guidance the `mcpserver_ai_query_*` series never exist and the `MCPServerHighAIQueryErrorRate`/`MCPServerAIQueryRateLimited`/`MCPServerHighAIQueryLatencyP95` alerts cannot fire. Closing that gap (or rescoping this SLO) is a maintainer decision tracked on the issue.
 
 **Objective:**
 
