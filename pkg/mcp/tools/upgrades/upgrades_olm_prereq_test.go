@@ -206,7 +206,7 @@ func openshiftPrereqScheme() *runtime.Scheme {
 func TestGetUpgradePrerequisites_DynamicClientError(t *testing.T) {
 	cs := newFakeClientWithVersion("v1.29.0")
 	ca := &mockClusterAccess{
-		client:       cs,
+		client: cs,
 		dynErr: fmt.Errorf("no dynamic client"),
 	}
 	result, isErr := GetUpgradePrerequisites(context.Background(), ca, map[string]interface{}{})
