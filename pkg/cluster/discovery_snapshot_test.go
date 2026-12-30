@@ -194,3 +194,20 @@ func TestDiscoverClustersSnapshotCopyIsDefensive(t *testing.T) {
 		t.Fatalf("second discovery saw %#v, want the unmutated alpha set (the snapshot must hand out copies)", second)
 	}
 }
+
+// TestKnownClusterNamesColdProcessIsNil pins the cold-start read: a
+// Discoverer whose first discovery has not run (or has never succeeded)
+// reports no names, so the bounded-label path degrades to "other" exactly
+// as a process with no registration does - the degraded read must never
+// manufacture a set (#1790).
+func TestKnownClusterNamesColdProcessIsNil(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config")
+	writeKubeconfigAt(t, path, map[string]string{
+		"alpha": "https://alpha.example.com",
+	}, "alpha")
+
+	d := NewDiscoverer(path)
+	if known := d.KnownClusterNames(); known != nil {
+		t.Fatalf("KnownClusterNames() before any discovery = %#v, want nil (cold process reports nothing)", known)
+	}
+}
