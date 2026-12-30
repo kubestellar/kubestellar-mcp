@@ -44,17 +44,14 @@ type Deps struct {
 // declares (kubestellar-mcp#1637). With this and AsFanout below, the
 // struct-of-funcs Deps satisfies fanout.Deps with no change to its fields,
 // so the in-package tests that wire the func fields directly keep compiling
-// unchanged.
+// unchanged. The projection is the shared fanout.NamesFrom helper
+// (kubestellar-mcp#1893): a one-line call, not a re-derived loop.
 func (d Deps) DiscoverClusterNames() ([]string, error) {
 	clusters, err := d.DiscoverClusters()
 	if err != nil {
 		return nil, err
 	}
-	names := make([]string, 0, len(clusters))
-	for _, c := range clusters {
-		names = append(names, c.Name)
-	}
-	return names, nil
+	return fanout.NamesFrom(clusters), nil
 }
 
 // fanoutDeps adapts the struct-of-funcs Deps to the fanout.Deps interface.

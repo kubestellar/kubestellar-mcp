@@ -298,3 +298,24 @@ func TestRunClusterTasksCappedClampsNonPositiveCap(t *testing.T) {
 		t.Fatalf("ran %d tasks total, want 3 (negative cap clamped too)", ran)
 	}
 }
+
+// TestNamesFrom pins the shared []ClusterInfo → names projection's two
+// observable contracts (kubestellar-mcp#1893): the order the discovery
+// result reported, and the empty-but-non-nil shape a nil discovery keeps
+// (the JSON response contract renders `targetClusters: []`, not null, on
+// that path). Both edges were previously pinned only through the six
+// per-domain DiscoverClusterNames copies this helper replaced.
+func TestNamesFrom(t *testing.T) {
+	got := NamesFrom([]multicluster.ClusterInfo{{Name: "beta"}, {Name: "alpha"}})
+	if !reflect.DeepEqual(got, []string{"beta", "alpha"}) {
+		t.Fatalf("NamesFrom() = %v, want [beta alpha] in discovery order", got)
+	}
+
+	empty := NamesFrom(nil)
+	if empty == nil {
+		t.Fatalf("NamesFrom(nil) = nil, want the empty-but-non-nil slice the JSON contract keeps")
+	}
+	if len(empty) != 0 {
+		t.Fatalf("NamesFrom(nil) = %v, want empty", empty)
+	}
+}

@@ -68,7 +68,7 @@ func (s *Server) DiscoverClusterNames() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return clusterNames(clusters), nil
+	return fanout.NamesFrom(clusters), nil
 }
 
 // discoverOnce runs one ClusterAccess discovery and returns both shapes the
@@ -90,19 +90,7 @@ func (s *Server) discoverOnce() (names []string, known map[string]bool, err erro
 	if err != nil {
 		return nil, nil, err
 	}
-	return clusterNames(clusters), clusterNameSet(clusters), nil
-}
-
-// clusterNames projects a discovery result into the names-only list
-// DiscoverClusterNames returns, preserving the empty-but-non-nil shape the
-// JSON response contract keeps (`targetClusters: []`, not null, when
-// discovery finds nothing).
-func clusterNames(clusters []multicluster.ClusterInfo) []string {
-	names := make([]string, 0, len(clusters))
-	for _, c := range clusters {
-		names = append(names, c.Name)
-	}
-	return names
+	return fanout.NamesFrom(clusters), clusterNameSet(clusters), nil
 }
 
 // resolveTargetsAndKnownClusters is the gitops handlers' single-walk

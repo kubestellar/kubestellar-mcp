@@ -190,3 +190,29 @@ func TestAdapters_SensitiveKindGuardsAreWiredFromRoot(t *testing.T) {
 		})
 	}
 }
+
+// TestServerLabelsDeps_DiscoverClusterNamesMapsEveryContext pins the
+// root discoverClusterNames through more than one discovered cluster
+// (kubestellar-mcp#1893): the []ClusterInfo → names projection is now the
+// shared fanout.NamesFrom helper, and the shim must hand back every
+// context's name in the manager's order, not just the single-cluster shape
+// the delegation test above drives.
+func TestServerLabelsDeps_DiscoverClusterNamesMapsEveryContext(t *testing.T) {
+	s := newHelmTestServer(t, map[string]string{
+		"cluster-b": adapterTestClusterURL,
+		"cluster-a": adapterTestClusterURL,
+	})
+	deps := &serverLabelsDeps{s: s}
+
+	names, err := deps.DiscoverClusterNames()
+	if err != nil {
+		t.Fatalf("DiscoverClusterNames() error = %v", err)
+	}
+	if len(names) != 2 {
+		t.Fatalf("DiscoverClusterNames() = %v, want both discovered contexts", names)
+	}
+	got := map[string]bool{names[0]: true, names[1]: true}
+	if !got["cluster-a"] || !got["cluster-b"] {
+		t.Fatalf("DiscoverClusterNames() = %v, want [cluster-a cluster-b]", names)
+	}
+}
