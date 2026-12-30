@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -271,5 +272,29 @@ func TestRunClusterTasksIndexedOverDiscoveryShape(t *testing.T) {
 	})
 	if !reflect.DeepEqual(names, []string{"alpha", "beta"}) {
 		t.Fatalf("RunClusterTasksIndexed() = %v, want [alpha beta]", names)
+	}
+}
+
+// TestRunClusterTasksCappedClampsNonPositiveCap pins the guard arm: a
+// domain passing cap <= 0 (a miscomputed width, an unset env var) gets a
+// serialized walk rather than an invalid channel or a panic.
+func TestRunClusterTasksCappedClampsNonPositiveCap(t *testing.T) {
+	var mu sync.Mutex
+	ran := 0
+	RunClusterTasksCapped(0, []string{"a", "b"}, func(cluster string) {
+		mu.Lock()
+		ran++
+		mu.Unlock()
+	})
+	if ran != 2 {
+		t.Fatalf("ran %d tasks under cap 0, want 2 (clamped to serial)", ran)
+	}
+	RunClusterTasksCapped(-3, []string{"a"}, func(cluster string) {
+		mu.Lock()
+		ran++
+		mu.Unlock()
+	})
+	if ran != 3 {
+		t.Fatalf("ran %d tasks total, want 3 (negative cap clamped too)", ran)
 	}
 }
