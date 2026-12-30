@@ -341,8 +341,21 @@ func (s *Server) boundedClusterLabel(cluster string) string {
 	if s.discoverer == nil {
 		return otherClusterLabel
 	}
+	// The snapshot's last-good read (kubestellar-mcp#1790): this ran a
+	// full kubeconfig read/merge/parse on EVERY tools/call that named a
+	// cluster, because the label bound had to be checked against the
+	// discovered set and discovery had no cache. DiscoverClusters now
+	// serves its TTL-bounded snapshot (refreshing when stale), and
+	// KnownClusterNames is the degraded read a failed refresh falls back
+	// to - so a broken kubeconfig mid-session keeps the last good bound
+	// instead of collapsing every label to "other".
 	known, err := s.discoverer.DiscoverClusters("kubeconfig")
 	if err != nil {
+		for _, name := range s.discoverer.KnownClusterNames() {
+			if name == cluster {
+				return cluster
+			}
+		}
 		return otherClusterLabel
 	}
 	for _, c := range known {

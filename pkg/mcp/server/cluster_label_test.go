@@ -54,6 +54,37 @@ func TestBoundedClusterLabel(t *testing.T) {
 			want: otherClusterLabel,
 		},
 		{
+			// kubestellar-mcp#1790: a failed refresh falls back to the
+			// last good set rather than collapsing to "other" - the
+			// cold-start registration already proved the set, so a
+			// transient kubeconfig read failure mid-session must not
+			// undo it.
+			name:    "discovery error with a last good set keeps the known name",
+			cluster: "alpha",
+			server: &Server{discoverer: stubDiscoverer{
+				discoverClusters: func(source string) ([]cluster.ClusterInfo, error) {
+					return nil, errors.New("kubeconfig load failed")
+				},
+				knownClusterNamesFn: func() []string {
+					return []string{"alpha", "beta"}
+				},
+			}},
+			want: "alpha",
+		},
+		{
+			name:    "discovery error with a last good set still bounds unknown names",
+			cluster: "ghost",
+			server: &Server{discoverer: stubDiscoverer{
+				discoverClusters: func(source string) ([]cluster.ClusterInfo, error) {
+					return nil, errors.New("kubeconfig load failed")
+				},
+				knownClusterNamesFn: func() []string {
+					return []string{"alpha", "beta"}
+				},
+			}},
+			want: otherClusterLabel,
+		},
+		{
 			name:    "nil discoverer is bounded to other",
 			cluster: "alpha",
 			server:  &Server{},

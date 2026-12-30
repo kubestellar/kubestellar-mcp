@@ -29,6 +29,14 @@ func (s stubDiscoverer) CheckHealthByContext(contextName string) (*cluster.Healt
 	return nil, nil
 }
 
+// KnownClusterNames satisfies the #1790 widening of handlers.Discoverer
+// (the last-good read the bounded-label path degrades to on a failed
+// refresh); the list/health handlers never call it, so the stub reports
+// nothing, matching a cold process.
+func (s stubDiscoverer) KnownClusterNames() []string {
+	return nil
+}
+
 func newDeps(d stubDiscoverer) *handlers.Deps {
 	return &handlers.Deps{Discoverer: d}
 }

@@ -245,6 +245,10 @@ func (f *fakeCurrentContextDiscoverer) DiscoverClusters(_ string) ([]cluster.Clu
 	return nil, nil
 }
 
+func (f *fakeCurrentContextDiscoverer) KnownClusterNames() []string {
+	return nil
+}
+
 func (f *fakeCurrentContextDiscoverer) CheckHealthByContext(_ string) (*cluster.HealthInfo, error) {
 	return nil, nil
 }
@@ -311,6 +315,10 @@ type discovererWithoutCurrentContext struct{}
 
 func (discovererWithoutCurrentContext) DiscoverClusters(_ string) ([]cluster.ClusterInfo, error) {
 	return nil, nil
+}
+
+func (discovererWithoutCurrentContext) KnownClusterNames() []string {
+	return nil
 }
 
 func (discovererWithoutCurrentContext) CheckHealthByContext(_ string) (*cluster.HealthInfo, error) {

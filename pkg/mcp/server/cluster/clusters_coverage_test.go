@@ -52,6 +52,13 @@ func (m *mockDiscoverer) CheckHealthByContext(contextName string) (*cluster.Heal
 	return m.health, nil
 }
 
+// KnownClusterNames satisfies the #1790 widening of handlers.Discoverer;
+// these coverage tests never exercise the last-good read, so the mock
+// reports nothing.
+func (m *mockDiscoverer) KnownClusterNames() []string {
+	return nil
+}
+
 func TestToolListClusters_Empty(t *testing.T) {
 	d := depsWith(&mockDiscoverer{clusters: nil})
 
