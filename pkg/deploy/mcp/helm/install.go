@@ -16,12 +16,15 @@ func (s *Server) handleHelmInstall(ctx context.Context, args json.RawMessage) (i
 		return nil, err
 	}
 
-	var results []HelmResult
-	for _, cluster := range targetClusters {
-		result := s.helmInstall(ctx, cluster, params.ReleaseName, params.Chart, params.Namespace,
+	// The release op fans out under the shared bounded semaphore
+	// (kubestellar-mcp#1892), collecting into a pre-sized slice keyed by
+	// position so results keeps the serial order the response contract
+	// pairs with targetClusters (aggregateHelmResults indexes results[i]
+	// against targetClusters[i]); only the pacing changes, not the order.
+	results := fanout.RunClusterTasksIndexed(targetClusters, func(cluster string, _ int) HelmResult {
+		return s.helmInstall(ctx, cluster, params.ReleaseName, params.Chart, params.Namespace,
 			params.Values, params.ValuesYAML, params.Version, params.Repo, params.Wait, params.Timeout, params.DryRun)
-		results = append(results, result)
-	}
+	})
 
 	return aggregateHelmResults(targetClusters, results, params.DryRun, "installed", "upgraded", "would-install"), nil
 }

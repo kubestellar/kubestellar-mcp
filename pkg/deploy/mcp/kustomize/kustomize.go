@@ -288,8 +288,15 @@ func (d Deps) handleKustomizeOperation(ctx context.Context, args json.RawMessage
 		return nil, fmt.Errorf("no clusters available")
 	}
 
-	var results []KustomizeResult
-	for _, cluster := range targetClusters {
+	// The per-cluster build+apply fans out under the shared bounded
+	// semaphore (kubestellar-mcp#1892), collecting into a pre-sized slice
+	// keyed by position so results keeps the serial order the response
+	// contract pairs with targetClusters; only the pacing changes. The
+	// metrics arms inside the task are the same per-cluster observations
+	// the sequential loop recorded (RecordExecFanoutDuration /
+	// RecordExecFanout are safe for concurrent use: they only touch
+	// pre-registered Prometheus collectors).
+	results := fanout.RunClusterTasksIndexed(targetClusters, func(cluster string, _ int) KustomizeResult {
 		start := time.Now()
 		result := action(ctx, cluster, params.Path, manifest, resourceCount, params.DryRun)
 		metrics.RecordExecFanoutDuration(metrics.ExecFanoutKustomize, cluster, time.Since(start))
@@ -298,8 +305,8 @@ func (d Deps) handleKustomizeOperation(ctx context.Context, args json.RawMessage
 			failed = errExecFanoutFailed
 		}
 		metrics.RecordExecFanout(metrics.ExecFanoutKustomize, cluster, failed)
-		results = append(results, result)
-	}
+		return result
+	})
 
 	successCount := 0
 	for _, r := range results {
