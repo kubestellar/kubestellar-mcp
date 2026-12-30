@@ -26,6 +26,6 @@
 pkg/deploy/mcp/helm/exec.go:37 helm validateHelmInstallParams+nsval.ValidateNamespace+revalidateHelmHosts
 pkg/deploy/mcp/kustomize/kustomize.go:191 kustomize resolveKustomizePath
 pkg/deploy/mcp/kustomize/kustomize.go:198 kubectl-kustomize resolveKustomizePath
-pkg/deploy/mcp/kustomize/kustomize.go:345 kubectl-apply helm.ValidateClusters
-pkg/deploy/mcp/kustomize/kustomize.go:384 kubectl-delete helm.ValidateClusters
+pkg/deploy/mcp/kustomize/kustomize.go:352 kubectl-apply helm.ValidateClusters
+pkg/deploy/mcp/kustomize/kustomize.go:391 kubectl-delete helm.ValidateClusters
 pkg/gitops/manifest.go:125 git-clone validateRepoURLWithSchemes+validateBranchName+revalidateRepoHost

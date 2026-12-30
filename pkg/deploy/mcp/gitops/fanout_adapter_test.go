@@ -80,7 +80,7 @@ func TestServerDiscoverClusterNamesPropagatesDiscoveryError(t *testing.T) {
 
 // TestGitOpsFanoutDepsExecuteOnSelectedRejects covers the wrapper's
 // execution arm: the gitops domain has no executor wiring (it fans out
-// through its own bounded runClusterTasks pool), so the interface method
+// through the shared bounded fanout.RunClusterTasks pool), so the interface method
 // reports that rather than silently doing nothing.
 func TestGitOpsFanoutDepsExecuteOnSelectedRejects(t *testing.T) {
 	s := &Server{Access: &fakeClusterAccess{}}

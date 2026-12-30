@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+
+	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp/fanout"
 )
 
 func (s *Server) handleHelmRollback(ctx context.Context, args json.RawMessage) (interface{}, error) {
@@ -23,11 +25,11 @@ func (s *Server) handleHelmRollback(ctx context.Context, args json.RawMessage) (
 		return nil, err
 	}
 
-	var results []HelmResult
-	for _, cluster := range targetClusters {
-		result := s.helmRollback(ctx, cluster, params.ReleaseName, namespace, params.Revision, params.DryRun)
-		results = append(results, result)
-	}
+	// Bounded-parallel fan-out with serial-order results
+	// (kubestellar-mcp#1892): see handleHelmInstall's comment.
+	results := fanout.RunClusterTasksIndexed(targetClusters, func(cluster string, _ int) HelmResult {
+		return s.helmRollback(ctx, cluster, params.ReleaseName, namespace, params.Revision, params.DryRun)
+	})
 
 	return aggregateHelmResults(targetClusters, results, params.DryRun, "rolled-back", "would-rollback"), nil
 }

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp/fanout"
 	upstreamgitops "github.com/kubestellar/kubestellar-mcp/pkg/gitops"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -148,8 +149,8 @@ func TestHandleReconcileDelegatesToSyncWithoutDryRun(t *testing.T) {
 }
 
 func TestRunGitOpsClusterTasksBoundsConcurrency(t *testing.T) {
-	clusters := make([]string, 0, maxConcurrentClusters+5)
-	for i := range maxConcurrentClusters + 5 {
+	clusters := make([]string, 0, fanout.MaxConcurrentClusterOps+5)
+	for i := range fanout.MaxConcurrentClusterOps + 5 {
 		clusters = append(clusters, fmt.Sprintf("cluster-%d", i))
 	}
 
@@ -161,7 +162,7 @@ func TestRunGitOpsClusterTasksBoundsConcurrency(t *testing.T) {
 
 	go func() {
 		defer close(done)
-		runClusterTasks(clusters, func(cluster string) {
+		fanout.RunClusterTasks(clusters, func(cluster string) {
 			current := running.Add(1)
 			defer running.Add(-1)
 			for {
@@ -175,7 +176,7 @@ func TestRunGitOpsClusterTasksBoundsConcurrency(t *testing.T) {
 		})
 	}()
 
-	for range maxConcurrentClusters {
+	for range fanout.MaxConcurrentClusterOps {
 		select {
 		case <-started:
 		case <-time.After(2 * time.Second):
@@ -197,7 +198,7 @@ func TestRunGitOpsClusterTasksBoundsConcurrency(t *testing.T) {
 		t.Fatal("timed out waiting for gitops tasks to finish")
 	}
 
-	assert.LessOrEqual(t, maxRunning.Load(), int32(maxConcurrentClusters))
+	assert.LessOrEqual(t, maxRunning.Load(), int32(fanout.MaxConcurrentClusterOps))
 }
 
 func TestHandlePreviewChangesDelegatesToSyncWithDryRun(t *testing.T) {
