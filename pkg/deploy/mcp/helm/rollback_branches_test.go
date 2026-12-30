@@ -43,10 +43,10 @@ func TestHandleHelmRollback_NoClustersHaveRelease(t *testing.T) {
 // "namespace cannot be empty" and this branch would never fire.
 //
 // The observable behaviour we lock:
-//   1. No "namespace cannot be empty" / "namespace is invalid" error.
-//   2. The handler successfully targets a real cluster ("alpha"),
-//      demonstrating that "default" was substituted before the
-//      helmReleaseExists probe (which requires a valid namespace).
+//  1. No "namespace cannot be empty" / "namespace is invalid" error.
+//  2. The handler successfully targets a real cluster ("alpha"),
+//     demonstrating that "default" was substituted before the
+//     helmReleaseExists probe (which requires a valid namespace).
 //
 // A regression that removed the defaulting block, or moved it after
 // ValidateNamespace, would fail case 1.
