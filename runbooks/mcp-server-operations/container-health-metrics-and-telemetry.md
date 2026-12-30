@@ -95,6 +95,27 @@ kubestellar-ops --mcp-server --metrics-addr 127.0.0.1:9090
 curl -s http://127.0.0.1:9090/metrics | grep mcpserver_
 ```
 
+**The `mcpserver_ai_query_*` family is CLI-only (kubestellar-mcp#1881).**
+The four AI-provider series (`mcpserver_ai_query_total`,
+`mcpserver_ai_query_errors_total`, `mcpserver_ai_query_error_status_total`,
+`mcpserver_ai_query_duration_seconds`) have exactly one producer:
+`pkg/ai/claude/client.go`'s `sendRequest`, reachable only through the
+one-shot `kubestellar-ops query "..."` subcommand and the root's
+natural-language routing (`pkg/cmd/ai/query.go` is the only caller that
+constructs the client; no MCP tool on either binary does). Neither path
+starts the metrics listener: on this binary the listener is started only
+on the `--mcp-server` code path (`pkg/cmd/root.go`), and the `query` CLI
+exits when the query completes, so `--metrics-addr` is parsed on that
+invocation and never served. On a target configured exactly as the
+scrape-config example below describes, the four series therefore never
+exist: the `MCPServerHighAIQueryErrorRate`, `MCPServerAIQueryRateLimited`
+and `MCPServerHighAIQueryLatencyP95` alerts cannot fire, the dashboard's
+four AI panels read empty, and SLO 5's SLI is unmeasurable.
+`MCPServerScrapeTargetDown` does not cover this: the target is up; the
+series simply have no producer. Until the gap is closed (the options are
+tracked on kubestellar-mcp#1881), read SLO 5 and its three alerts as
+describing the `query` CLI's provider traffic only.
+
 **`kubestellar-deploy` now also supports this flag.**
 `kubestellar-deploy` (`pkg/deploy/cmd/root.go`) imports the same
 `pkg/metrics` package and records tool calls into the identical
@@ -126,7 +147,7 @@ in `docs/alerts/README.md` for a copy-pasteable `scrape_configs` snippet.
 - `mcpserver_tool_duration_seconds{tool,cluster}` — latency histogram; compare against [SLO 1/2](../../docs/slo.md) targets.
 - `mcpserver_discovery_latency_seconds` — the [SLO 2](../../docs/slo.md) SLI measured directly: time from `initialize` request receipt to the first `tools/list` response, recorded once per connection by `pkg/mcp/rpcloop.DiscoveryTimer` (unlike `mcpserver_tool_duration_seconds` above, which aggregates every tool call and only approximates SLO 2); watch alongside `MCPServerHighDiscoveryLatencyP95` in [`docs/alerts/mcpserver-rules.yaml`](../../docs/alerts/mcpserver-rules.yaml) — see [Diagnosing High Tool Error Rate or Latency](#diagnosing-high-tool-error-rate-or-latency) when it fires.
 - `mcpserver_active_clusters` — reachable cluster count from the most recent discovery; a sudden drop indicates connectivity loss (see [Multi-Cluster Connectivity Loss](README.md#multi-cluster-connectivity-loss)). Published by both binaries' discovery operations (kubestellar-mcp#1721): `kubestellar-deploy`'s `multicluster.Executor` entry points (`pkg/multicluster/executor.go`) — the all-clusters fan-out (`executeAll`), the explicit-cluster fan-out (`ExecuteOnSelected`), and the single-cluster leg (`executeSingle`) all publish the discovered count, so explicit-cluster-only sessions keep it current (issue #1422) — and `kubestellar-ops`'s `pkg/cluster.Discoverer.DiscoverClusters`, which runs at server startup and on every cluster-labeled tool call, `list_clusters`, and `get_cluster_health` (until #1721 that binary never published the gauge, and this row scoped it away as deploy-only — the #1090 stopgap #1721 retired). A discovery that finds nothing publishes 0 on both binaries; a failed discovery publishes nothing to the gauge, leaving the last value in place — the failure itself is counted by `mcpserver_discovery_failures_total` (kubestellar-mcp#1736). Watch alongside `MCPServerActiveClustersDroppedToZero` in [`docs/alerts/mcpserver-rules.yaml`](../../docs/alerts/mcpserver-rules.yaml) — see [`docs/slo.md`](../../docs/slo.md) for the scope note.
-- `mcpserver_ai_query_total{provider,status}` / `mcpserver_ai_query_duration_seconds{provider}` — AI provider query volume, outcome, and latency (see `pkg/ai/claude/client.go`); watch alongside `MCPServerHighAIQueryErrorRate` in [`docs/alerts/mcpserver-rules.yaml`](../../docs/alerts/mcpserver-rules.yaml).
+- `mcpserver_ai_query_total{provider,status}` / `mcpserver_ai_query_duration_seconds{provider}` — AI provider query volume, outcome, and latency (see `pkg/ai/claude/client.go`) — **CLI-only: no MCP-tool producer, so these series never appear on a `--metrics-addr` server target** (see the scope note under [Using the Metrics Endpoint](#using-the-metrics-endpoint); kubestellar-mcp#1881); watch alongside `MCPServerHighAIQueryErrorRate` in [`docs/alerts/mcpserver-rules.yaml`](../../docs/alerts/mcpserver-rules.yaml).
 - `mcpserver_ai_query_errors_total{provider,error_kind}` — AI provider query error volume, classified by the same closed `error_kind` enum as `mcpserver_tool_errors_total`, plus an AI-specific `ai_api` kind for non-2xx provider responses (`metrics.ErrAIAPIResponse`, classified by `metrics.ClassifyError` itself since kubestellar-mcp#1786; the sentinel is aliased as `pkg/ai/claude`'s `ErrAPIResponse`); use to tell a local/timeout failure apart from a provider-side rejection before escalating.
 - `mcpserver_ai_query_error_status_total{provider,status_class}` — subdivides the `ai_api` population above by why the provider rejected the request (kubestellar-mcp#1848): a closed `status_class` enum (`rate_limited` for HTTP 429, `auth` for 401/403, `client_error` for other 4xx, `server_error` for 5xx, `other` for anything unmapped) derived from the status code by `metrics.ClassifyAIStatus` at `pkg/ai/claude`'s non-2xx arm (`metrics.RecordAIQueryErrorStatus`) — never the raw code, body, or error text, so the label stays bounded. Recorded only on rejections that carry an HTTP response; transport/decode failures have no status and stay classified by `error_kind` alone. Watch alongside `MCPServerAIQueryRateLimited` (which fires on any non-zero `rate_limited` count in 15m) — see [Diagnosing High AI Provider Query Error Rate or Latency](#diagnosing-high-ai-provider-query-error-rate-or-latency) step 3 for the per-class triage branches.
 - `mcpserver_gitops_sync_total{cluster,action}` / `mcpserver_gitops_sync_duration_seconds{cluster}` — GitOps sync resource outcomes (`created`/`updated`/`unchanged`/`failed`/`skipped`) and latency per cluster (see `pkg/gitops/sync.go`, and since kubestellar-mcp#1548 also the whole-cluster failure arms in `pkg/deploy/mcp/gitops` — the `GetConfig`/`NewManifestSyncer`/`Syncer.Sync`-error paths of the fan-out, which never reach the `Syncer` and so record their own `action="failed"` observation); watch alongside `MCPServerHighGitOpsSyncFailureRate` and `MCPServerHighGitOpsSyncLatencyP95` in [`docs/alerts/mcpserver-rules.yaml`](../../docs/alerts/mcpserver-rules.yaml) — see [Diagnosing High GitOps Sync or Drift-Detection Latency](#diagnosing-high-gitops-sync-or-drift-detection-latency) if the latter fires.
@@ -400,6 +421,17 @@ has fired (see [SLO 5](../../docs/slo.md)). Note that these alerts are
 independent signals: a degraded AI provider endpoint can return slow
 *successful* responses (latency alert only, no error-rate signal) or fail
 outright (error-rate alert), so check both.
+
+**These three alerts cannot fire on a target scraped per this
+repository's own documented setup (kubestellar-mcp#1881).** The
+`mcpserver_ai_query_*` series they read have one producer, the
+`kubestellar-ops query "..."` CLI, which never starts the metrics
+listener; the `--mcp-server` process that does serve `/metrics` runs no
+AI-provider path at all. A firing of any of the three means either a
+target outside the documented shape or a future wiring change landed;
+until the gap is closed, read the steps below as the triage path for the
+CLI's provider traffic, and read an empty `curl` in step 2 as the
+expected state on a standard target, not as a healthy signal.
 
 ### Steps
 

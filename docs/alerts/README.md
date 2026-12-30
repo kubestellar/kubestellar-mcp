@@ -93,6 +93,16 @@ rule file's severity labels drift apart.
 - `MCPServerAIQueryRateLimited` — at least one AI provider query was
   rejected with HTTP 429 in the last 15m
   (`increase(mcpserver_ai_query_error_status_total{status_class="rate_limited"}[15m]) > 0`).
+- **`MCPServerHighAIQueryErrorRate`, `MCPServerAIQueryRateLimited` and
+  `MCPServerHighAIQueryLatencyP95` cannot fire on a target scraped per
+  the `scrape_configs` example above (kubestellar-mcp#1881):** the
+  `mcpserver_ai_query_*` series they read are recorded only by the
+  one-shot `kubestellar-ops query "..."` CLI (`pkg/cmd/ai/query.go` is
+  the sole constructor of the provider client), which never starts the
+  metrics listener, and no MCP tool on either binary runs an AI provider
+  query. On an MCP-server target with `--metrics-addr` the series never
+  exist; these three rules describe the query CLI's provider traffic
+  only until that gap is closed.
   Count-based, not a ratio: the failure mode is "the provider is throttling
   this client at all", and it is the one rejection class whose remediation
   (back off, reduce request volume) is the client's own to apply — so a
