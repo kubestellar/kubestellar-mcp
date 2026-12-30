@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/kubestellar/kubestellar-mcp/pkg/cluster"
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/server/handlers"
 	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
 )
@@ -65,30 +66,16 @@ func GetClusterHealth(_ context.Context, d *handlers.Deps, args map[string]inter
 		return fmt.Sprintf("Failed to discover clusters: %v", err), true, metrics.ClassifyError(err)
 	}
 
-	var targetCluster *struct {
-		Name    string
-		Context string
-		Server  string
-		Current bool
-	}
+	var targetCluster *cluster.ClusterInfo
 
-	for _, c := range clusters {
+	for i := range clusters {
+		c := &clusters[i]
 		if clusterName == "" && c.Current {
-			targetCluster = &struct {
-				Name    string
-				Context string
-				Server  string
-				Current bool
-			}{c.Name, c.Context, c.Server, c.Current}
+			targetCluster = c
 			break
 		}
 		if c.Name == clusterName || c.Context == clusterName {
-			targetCluster = &struct {
-				Name    string
-				Context string
-				Server  string
-				Current bool
-			}{c.Name, c.Context, c.Server, c.Current}
+			targetCluster = c
 			break
 		}
 	}

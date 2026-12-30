@@ -249,3 +249,59 @@ func TestToolGetClusterHealth_ByContext(t *testing.T) {
 		t.Errorf("expected cluster name, got:\n%s", result)
 	}
 }
+
+// TestToolGetClusterHealth_MatchesByContextName pins the name-matching
+// half of GetClusterHealth's target selection: a caller who passes the
+// kubeconfig context name (not the cluster's display name) must get that
+// same cluster's health. The pre-refactor anonymous-struct copy dropped
+// every field except Name/Context/Server/Current, so a regression that
+// rewrote the selection by a narrower field set (or reordered the
+// positional literal) would silently mis-target; this test holds the
+// context-name arm and the full four-field projection the response
+// renders.
+func TestToolGetClusterHealth_MatchesByContextName(t *testing.T) {
+	d := depsWith(&mockDiscoverer{
+		clusters: []cluster.ClusterInfo{
+			{Name: "prod", Context: "prod-ctx", Current: true, Server: "https://prod:6443"},
+			{Name: "staging", Context: "staging-ctx", Current: false, Server: "https://staging:6443"},
+		},
+		healthBy: map[string]*cluster.HealthInfo{
+			"staging-ctx": {Status: "Healthy", APIServerStatus: "Responding", NodesReady: "5/5"},
+			"prod-ctx":    {Status: "Wrong Cluster", APIServerStatus: "Responding", NodesReady: "0/0"},
+		},
+	})
+
+	result, isErr, _ := GetClusterHealth(context.Background(), d, map[string]interface{}{"cluster": "staging-ctx"})
+	if isErr {
+		t.Fatalf("unexpected error: %s", result)
+	}
+
+	if !strings.Contains(result, "Cluster: staging") {
+		t.Errorf("expected the context-named cluster to be selected, got:\n%s", result)
+	}
+	if strings.Contains(result, "Wrong Cluster") {
+		t.Errorf("context match selected the current cluster instead of the named context, got:\n%s", result)
+	}
+	if !strings.Contains(result, "Nodes Ready: 5/5") {
+		t.Errorf("expected the selected cluster's health projection, got:\n%s", result)
+	}
+}
+
+// TestToolGetClusterHealth_NoCurrentCluster pins the empty-name arm with
+// no current-context marker: the handler must report the missing current
+// context rather than falling through to another cluster.
+func TestToolGetClusterHealth_NoCurrentCluster(t *testing.T) {
+	d := depsWith(&mockDiscoverer{
+		clusters: []cluster.ClusterInfo{
+			{Name: "staging", Context: "staging-ctx", Current: false, Server: "https://staging:6443"},
+		},
+	})
+
+	result, isErr, _ := GetClusterHealth(context.Background(), d, map[string]interface{}{})
+	if !isErr {
+		t.Errorf("expected an error when no cluster is current and none is named, got:\n%s", result)
+	}
+	if !strings.Contains(result, "No current cluster context set") {
+		t.Errorf("expected the no-current-context message, got:\n%s", result)
+	}
+}
