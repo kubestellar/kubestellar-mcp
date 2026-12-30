@@ -211,3 +211,39 @@ func TestKnownClusterNamesColdProcessIsNil(t *testing.T) {
 		t.Fatalf("KnownClusterNames() before any discovery = %#v, want nil (cold process reports nothing)", known)
 	}
 }
+
+// TestDiscoverClustersDefaultTTLServesSecondCall pins the snapshot's
+// default window (snapshotTTL, no SetSnapshotTTL override): two
+// back-to-back calls must serve the first call's set - the kubeconfig is
+// rewritten between them, so a second disk read would return the edited
+// set instead. This is the production path every tools/call takes; the
+// other snapshot tests pin their windows through SetSnapshotTTL.
+func TestDiscoverClustersDefaultTTLServesSecondCall(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config")
+	writeKubeconfigAt(t, path, map[string]string{
+		"alpha": "https://alpha.example.com",
+	}, "alpha")
+
+	d := NewDiscoverer(path)
+
+	first, err := d.DiscoverClusters("kubeconfig")
+	if err != nil {
+		t.Fatalf("first DiscoverClusters() error = %v", err)
+	}
+	if len(first) != 1 || first[0].Name != "alpha" {
+		t.Fatalf("first DiscoverClusters() = %#v, want the alpha set", first)
+	}
+
+	// Rewrite the kubeconfig: a cached second call still serves alpha.
+	writeKubeconfigAt(t, path, map[string]string{
+		"beta": "https://beta.example.com",
+	}, "beta")
+
+	second, err := d.DiscoverClusters("kubeconfig")
+	if err != nil {
+		t.Fatalf("second DiscoverClusters() error = %v", err)
+	}
+	if len(second) != 1 || second[0].Name != "alpha" {
+		t.Fatalf("second DiscoverClusters() = %#v, want the cached alpha set (the default TTL must serve the snapshot)", second)
+	}
+}

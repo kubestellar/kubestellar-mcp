@@ -116,3 +116,37 @@ func TestHandleSyncFromGitExplicitClustersSkipsDiscoveryForTargets(t *testing.T)
 
 // compile-time guard: the counting stub satisfies the seam it wraps.
 var _ ClusterAccess = (*countingAccess)(nil)
+
+// TestResolveTargetsAndKnownClustersNilAccess pins the nil-Access guard
+// discoverOnce carries (the same guard knownGitOpsClusters and the
+// pre-#1790 fanout adapter path logged and degraded on): a Server with
+// no cluster access must return an error rather than panic, and the
+// error is the one contract the handlers' error arms render.
+func TestResolveTargetsAndKnownClustersNilAccess(t *testing.T) {
+	s := &Server{}
+	targets, known, err := s.resolveTargetsAndKnownClusters(nil)
+	require.Error(t, err)
+	assert.Nil(t, targets)
+	assert.Nil(t, known)
+}
+
+// TestResolveTargetsAndKnownClustersExplicitListSkipsDiscovery pins the
+// explicit-cluster arm: a caller-supplied list is returned as-is with NO
+// discovery for the targets (the walk the label set still needs is the
+// one knownGitOpsClusters runs), preserving fanout.ResolveTargets's
+// observable contract.
+func TestResolveTargetsAndKnownClustersExplicitListSkipsDiscovery(t *testing.T) {
+	server := newTestServer(t, map[string]string{
+		"alpha": "https://127.0.0.1:1",
+	})
+	counting := &countingAccess{ClusterAccess: server.Access}
+	server.Access = counting
+
+	targets, known, err := server.resolveTargetsAndKnownClusters([]string{"beta"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"beta"}, targets)
+	assert.True(t, known["alpha"], "the label set still comes from the one walk")
+	assert.False(t, known["beta"], "a caller-supplied name is not in the discovered set")
+	assert.Equal(t, int32(1), atomic.LoadInt32(&counting.calls),
+		"an explicit list must run exactly ONE walk (the label-set half), not one per half")
+}
