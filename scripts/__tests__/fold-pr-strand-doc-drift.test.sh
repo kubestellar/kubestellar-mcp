@@ -70,6 +70,29 @@
 #      guarded force-push the forkguard suite pins): this suite must
 #      not be satisfiable by deleting the reuse path it exists to
 #      document the hazards of.
+#   9. the runbook carries the authorship-hold strand (the
+#      held-not-conflicting state, the 2026-12-30 PR #1877 class): a
+#      MERGEABLE fold PR whose pull_request runs sit at
+#      action_required with zero jobs is a different strand from the
+#      needs-rebase state, and a runbook that documents only the
+#      rebase strand sends the responder of a held PR looking for a
+#      conflict that does not exist;
+#  10. the authorship-hold strand names the discriminator (MERGEABLE
+#      / clean merge-tree + action_required runs with zero jobs,
+#      versus the merge conflict tide fails on) so the responder can
+#      tell the two strands apart in one look at the PR;
+#  11. the authorship-hold strand names the unhold remedy (the
+#      maintainer touch: /ok-to-test or Approve and run, then
+#      /lgtm + /approve; or a fresh fold PR from an identity whose
+#      runs are not held) and states that a rebase changes nothing
+#      about the hold - the strand's remedy is not the rebase
+#      strand's remedy;
+#  12. the authorship-hold strand names the cause (the App-token
+#      mint's continue-on-error fallback to github-actions[bot]
+#      authorship while the two App secrets are unset) and the
+#      deadline (the weekly stable window, Sunday 05:00 UTC), so the
+#      owner-facing fix and the triage window are both on the
+#      surface a responder actually reads.
 #
 # Extraction shape: prose pins read the runbook newline-joined (the
 # fold paragraphs wrap mid-phrase); the workflow pins read the raw
@@ -219,6 +242,74 @@ if grep -q 'EXISTING=$(gh pr list' "$FOLD_WF" \
 else
   fail "the fold workflow's PR-reuse probe or guarded force-push is gone" \
     "this suite documents the reuse path's hazards; a decision to remove the path entirely must update this pin, the forkguard suite and the strand section together in the same PR"
+fi
+
+# --- the authorship-hold strand (cases 9-12) -----------------------------
+# The held-not-conflicting state: a MERGEABLE fold PR whose runs sit at
+# action_required with zero jobs. The needs-rebase section above ends at
+# the "Performing the promotion" heading, and the hold strand follows
+# the same boundary, so the extraction reuses the same awk fence with
+# the hold heading as its start.
+HOLD_HEADING_LINE="$(grep -n 'When the fold PR is held, not conflicting' "$ROLLBACK_RUNBOOK" | head -1 | cut -d: -f1 || true)"
+REBASE_HEADING_LINE="$STRAND_HEADING_LINE"
+HOLD_SECTION=""
+if [ -n "$HOLD_HEADING_LINE" ] && [ -n "$REBASE_HEADING_LINE" ] \
+  && [ "$HOLD_HEADING_LINE" -gt "$REBASE_HEADING_LINE" ]; then
+  HOLD_SECTION="$(awk -v start="$HOLD_HEADING_LINE" 'NR>=start && /^\*\*Performing the promotion/{exit} NR>=start' "$ROLLBACK_RUNBOOK")"
+fi
+HOLD_SECTION_JOINED="$(printf '%s' "$HOLD_SECTION" | tr '\n' ' ' | tr -s ' ')"
+
+# Case 9: the authorship-hold strand exists, after the needs-rebase
+# strand it stands beside (both are states OF the same fold PR; a
+# responder reading the rebase strand must meet the hold strand in the
+# same read, or the one-strand runbook keeps sending them to rebase a
+# PR that has nothing to rebase - the 2026-12-30 PR #1877 shape).
+if [ -n "$HOLD_SECTION" ] && [ -n "$HOLD_HEADING_LINE" ] && [ "$HOLD_HEADING_LINE" -gt "$REBASE_HEADING_LINE" ]; then
+  pass "the authorship-hold strand section exists after the needs-rebase strand"
+else
+  fail "the authorship-hold strand section is missing or misplaced" \
+    "restore the 'When the fold PR is held, not conflicting (the authorship hold)' section in runbooks/release-rollback.md after the needs-rebase strand: a MERGEABLE fold PR held at action_required with zero jobs is a different strand with a different remedy, and the rebase section alone misdiagnoses it"
+fi
+
+# Case 10: the hold strand names the discriminator (how a responder
+# tells the two strands apart in one look at the PR).
+if [ -n "$HOLD_SECTION" ] \
+  && grep -q 'MERGEABLE' <<< "$HOLD_SECTION_JOINED" \
+  && grep -q 'action_required' <<< "$HOLD_SECTION_JOINED" \
+  && grep -q 'zero jobs' <<< "$HOLD_SECTION_JOINED" \
+  && grep -q 'merge-tree' <<< "$HOLD_SECTION_JOINED"; then
+  pass "the authorship-hold strand names the discriminator (MERGEABLE + action_required with zero jobs)"
+else
+  fail "the authorship-hold strand lost its discriminator" \
+    "the discriminator is the section's purpose: MERGEABLE with action_required runs and zero jobs is the hold, tide's merge-conflict failure is the rebase strand; a responder who cannot tell them apart applies the wrong remedy during the window"
+fi
+
+# Case 11: the hold strand names the unhold remedy and states a rebase
+# changes nothing about it (the anti-misdiagnosis pin: the strand's
+# remedy is NOT the rebase strand's remedy).
+if [ -n "$HOLD_SECTION" ] \
+  && grep -q 'ok-to-test' <<< "$HOLD_SECTION_JOINED" \
+  && grep -q 'Approve and run' <<< "$HOLD_SECTION_JOINED" \
+  && grep -q 'lgtm' <<< "$HOLD_SECTION_JOINED" \
+  && grep -q 'nothing to rebase' <<< "$HOLD_SECTION_JOINED"; then
+  pass "the authorship-hold strand names the unhold remedy and refuses the rebase remedy"
+else
+  fail "the authorship-hold strand lost the unhold remedy or the rebase-refusal" \
+    "the remedy is one maintainer touch (/ok-to-test or Approve and run, then /lgtm + /approve, or a fresh fold PR from an unheld identity), and the section must say a rebase changes nothing about the hold - the blocker is the PR's authorship, not its base"
+fi
+
+# Case 12: the hold strand names the cause (the mint fallback) and the
+# deadline (the weekly stable window), so the owner-facing fix and the
+# triage window are both on the surface a responder reads.
+if [ -n "$HOLD_SECTION" ] \
+  && grep -q 'KUBESTELLAR_MCP_APP_ID' <<< "$HOLD_SECTION_JOINED" \
+  && grep -q 'github-actions\[bot\]' <<< "$HOLD_SECTION_JOINED" \
+  && grep -q 'continue-on-error' <<< "$HOLD_SECTION_JOINED" \
+  && grep -q 'Sunday 05:00 UTC' <<< "$HOLD_SECTION_JOINED"; then
+  pass "the authorship-hold strand names the mint-fallback cause and the Sunday deadline"
+else
+  fail "the authorship-hold strand lost the mint-fallback cause or the Sunday deadline" \
+    "keep both: the cause (the App-token mint's continue-on-error fallback to github-actions[bot] while the two App secrets are unset) names the owner fix, and the deadline (the weekly stable window the armed gate blocks) sets the triage urgency"
 fi
 
 echo ""

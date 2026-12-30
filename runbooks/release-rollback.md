@@ -160,6 +160,52 @@ strand's deadline is the next weekly stable window (Sunday 05:00 UTC):
 a `--check` exit 1 that survives to that window reds the release's
 `Changelog pre-flight` and costs the stable its slot.
 
+**When the fold PR is held, not conflicting (the authorship hold).**
+The same `--check` exit 1 with a fold PR that has nothing to rebase is
+a different strand, and the rebase remedy above is the wrong one for
+it. The discriminator is one look at the PR: a `MERGEABLE` fold PR
+(ahead of `main`, no merge conflict; `git merge-tree --write-tree
+origin/main <head>` exits clean) whose `pull_request` workflow runs
+sit at `action_required` with zero jobs is the authorship hold, not
+the needs-rebase state - the runs were never refused, they were never
+started. The cause is the fold workflow's own App-token mint: the
+`Mint KubeStellar MCP App token` step carries `continue-on-error`,
+and while the `KUBESTELLAR_MCP_APP_ID` /
+`KUBESTELLAR_MCP_APP_PRIVATE_KEY` repository secrets are unset it logs
+`The 'client-id' (or deprecated 'app-id') input must be set to a
+non-empty string`, falls back to `APP_SLUG: github-actions`, and the
+log reads `Authoring as github-actions[bot]`. GitHub Actions holds the
+workflow runs of a `github-actions[bot]`-authored PR for approval, so
+no required check ever reports (Build and Test, CodeQL and Copilot DCO
+all `action_required`, zero jobs), tide cannot act without checks, and
+the held runs conclude `action_required` rather than `failure` - which
+also places them outside every failure-conclusion alert. The 2026-12-30
+instance: PR #1877 (cut from current `main` at 04:18 UTC, fold content
+complete and correct) held all day while the gate it would drain
+stayed armed toward the Sunday 2027-01-03 05:00 UTC weekly, with the
+canary's fold-outcome leg reddening and filing a tracker whose body
+prescribed the rebase-and-refold remedy for a conflict that did not
+exist (the alarm body hardcodes the needs-rebase hypothesis; read the
+PR, not the alarm text).
+
+The remedy is one maintainer touch, not a rebase: comment `/ok-to-test`
+on the held fold PR (unholds its workflow runs; the checks then report
+and tide can act with `/lgtm` + `/approve`), or use "Approve and run"
+in the PR's Actions panel, or close the held PR and open a fresh fold
+PR authored by an identity whose runs are not held - a fold branch cut
+from current `main` carrying the same fold is equivalent, since the
+fold script is deterministic and idempotent from the same base. There
+is nothing to rebase and a rebase changes nothing about the hold: the
+blocker is the PR's authorship, not its base. The strand's deadline is
+the same weekly stable window (Sunday 05:00 UTC) the needs-rebase
+strand names. The durable fix is owner-only: set the two App secrets
+so the 04:12 UTC fold authors its PR as the App bot and its checks run
+unattended (`gh secret set KUBESTELLAR_MCP_APP_ID --repo
+kubestellar/kubestellar-mcp --body "<numeric App ID>"` and `gh secret
+set KUBESTELLAR_MCP_APP_PRIVATE_KEY --repo kubestellar/kubestellar-mcp
+< the-private-key.pem`); until they exist, every fold PR the workflow
+itself opens is born held.
+
 **Performing the promotion will not redden the containment suite.**
 `scripts/__tests__/changelog-tag-containment-drift.test.sh` (the #1457
 mislabel guard) skips a version section whose tag does not exist yet -
