@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp/fanout"
 	"github.com/kubestellar/kubestellar-mcp/pkg/multicluster"
 )
 
@@ -61,9 +62,10 @@ func TestResolveTargetsAndKnownClustersEmptyDiscoveryKeepsNilTargets(t *testing.
 // TestClusterNamesEmptyIsNonNil pins the projection's other edge: a nil
 // discovery result still yields the empty-but-non-nil names slice
 // DiscoverClusterNames promises (`targetClusters: []`, not null, on that
-// path).
+// path). The projection is the shared fanout.NamesFrom helper
+// (kubestellar-mcp#1893), so the pin holds it there too.
 func TestClusterNamesEmptyIsNonNil(t *testing.T) {
-	names := clusterNames(nil)
+	names := fanout.NamesFrom(nil)
 	assert.NotNil(t, names)
 	assert.Empty(t, names)
 }

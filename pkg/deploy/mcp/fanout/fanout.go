@@ -134,3 +134,21 @@ func RunClusterTasksIndexed[E any, T any](targets []E, fn func(target E, index i
 	wg.Wait()
 	return results
 }
+
+// NamesFrom projects a discovery result into the names-only list
+// DiscoverClusterNames returns, preserving the empty-but-non-nil shape the
+// JSON response contract keeps (`targetClusters: []`, not null, when
+// discovery finds nothing). It is the single shared projection the six
+// per-domain DiscoverClusterNames adapters and the gitops twin
+// (clusterNames / discoverOnce) collapsed onto (kubestellar-mcp#1893):
+// before it, each domain re-implemented the same 7-line loop by hand, the
+// exact sub-jscpd-floor paste class #1836's GVR gate was accepted for, one
+// shape over - a future fan-out-wide change (say "names and the known set")
+// would have had to touch all six copies.
+func NamesFrom(clusters []multicluster.ClusterInfo) []string {
+	names := make([]string, 0, len(clusters))
+	for _, c := range clusters {
+		names = append(names, c.Name)
+	}
+	return names
+}

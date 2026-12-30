@@ -11,6 +11,7 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/kubestellar/kubestellar-mcp/internal/version"
+	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp/fanout"
 	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp/tooldef"
 	"github.com/kubestellar/kubestellar-mcp/pkg/gitops"
 	"github.com/kubestellar/kubestellar-mcp/pkg/mcp/protocol"
@@ -128,20 +129,17 @@ func (s *Server) getManifestReader() *gitops.ManifestReader {
 
 // discoverClusterNames returns the names of every cluster the manager knows
 // about: the names-native discovery half of fanout.Deps
-// (kubestellar-mcp#1635). Every domain adapter that needs the canonical
-// interface's DiscoverClusterNames binds to this one method, so the
-// []ClusterInfo → names mapping the per-domain adapters used to hand-roll
-// (one copy per shape) lives in exactly one place.
+// (kubestellar-mcp#1635). The []ClusterInfo → names projection is the
+// shared fanout.NamesFrom helper (kubestellar-mcp#1893): the extracted
+// domain adapters cannot call this method (they take narrow ClusterAccess
+// interfaces, not *Server), so each one's DiscoverClusterNames is a
+// one-line call to the same helper rather than a re-derived loop.
 func (s *Server) discoverClusterNames() ([]string, error) {
 	clusters, err := s.manager.DiscoverClusters()
 	if err != nil {
 		return nil, err
 	}
-	names := make([]string, 0, len(clusters))
-	for _, c := range clusters {
-		names = append(names, c.Name)
-	}
-	return names, nil
+	return fanout.NamesFrom(clusters), nil
 }
 
 func (s *Server) getManifestSyncer(config *rest.Config) (manifestSyncer, error) {
