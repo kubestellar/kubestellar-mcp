@@ -196,10 +196,18 @@ Covered packages:
   MachineConfigPool with hand-written status blocks, and asserts each
   tool's OpenShift render (`**Cluster Type:** OpenShift`, the target
   version and progress message, the CO/MCP table rows, the
-  OpenShift-specific prerequisite checks) against the live apiserver. The
-  OpenShift/OLM/Helm-only tools (`check_olm_operator_upgrades`,
-  `check_helm_release_upgrades`, `trigger_openshift_upgrade`) still need
-  OLM/Helm machinery beyond plain CRDs and stay with the package's unit
+  OpenShift-specific prerequisite checks) against the live apiserver.
+- `pkg/mcp/tools/upgrades` - `check_helm_release_upgrades`
+  (`upgrades_helm_test.go`): the tool was long scoped here as "Helm
+  machinery", but it never invokes Helm: it Lists `owner=helm` Secrets
+  and decodes them in-process, so the suite seeds two revisions of one
+  release secret (the exact `helm.sh/release.v1` gzip+base64+JSON payload
+  Helm's SDK storage driver writes) plus an unlabeled decoy and a
+  mistyped-typed decoy, and drives the real label-selector List, the
+  type filtering, the revision dedup, and the render table against the
+  live apiserver. The OpenShift/OLM-only tools
+  (`check_olm_operator_upgrades`, `trigger_openshift_upgrade`) still need
+  OLM machinery beyond plain CRDs and stay with the package's unit
   tests.
 
 - `pkg/deploy/mcp/gitops` — `sync_from_git`, `reconcile`, `preview_changes`
@@ -253,7 +261,7 @@ Covered packages:
   `pkg/ai/claude.NewClient`, which still exercises the real cobra
   Args/RunE wiring a user hits running `kubestellar-ops query "..."`.
 
-Still uncovered: `pkg/deploy/mcp/helm` (see below), the OpenShift/OLM/Helm-only
+Still uncovered: `pkg/deploy/mcp/helm` (see below), the OpenShift/OLM-only
 `upgrades` tools noted above, plus `can_i` noted in `rbac_test.go` — it calls
 `SelfSubjectAccessReview`, which the default envtest apiserver answers with a
 short-circuit "allowed by RBAC authorizer bypass" that does not reflect the

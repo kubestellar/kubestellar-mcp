@@ -3,6 +3,7 @@
 ### Changed
 
 ### Added
+- The integration suite now drives `check_helm_release_upgrades` end-to-end (the coverage gap `test/integration/README.md` had scoped to the package's unit tests as needing "Helm machinery beyond plain CRDs"): the tool never invokes Helm - it Lists `owner=helm` Secrets and decodes each payload (gzip + base64 + JSON) in-process - so new `test/integration/upgrades_helm_test.go` seeds two revisions of one release secret carrying the exact `helm.sh/release.v1` payload Helm's SDK storage driver writes, plus an unlabeled decoy and a mistyped-typed decoy, then drives the real label-selector List, the secret-type filtering, the highest-revision dedup, and the render table against the live envtest apiserver, in both the all-namespaces and namespaced forms. What runs for real is the round-trip the package's fake-clientset unit tests cannot exercise: the apiserver-side label selector and the secret payload surviving a real create/list cycle. The README's scope list and `upgrades_test.go`'s companion comment drop the stale "Helm-only" claim (the remaining out-of-scope upgrades tools are the two OLM/OpenShift ones); `pkg/deploy/mcp/helm` itself stays a documented gap, since running real `helm install` round-trips needs the Helm binary and chart machinery envtest does not provide.
 
 ### Fixed
 

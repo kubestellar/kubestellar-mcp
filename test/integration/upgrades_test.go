@@ -52,9 +52,10 @@ func newUpgradesAccess(t *testing.T) integrationClusterAccess {
 // against the live apiserver. envtest has no kubelet, so the cluster type
 // resolves to "unknown" and node/pod counts are zero — the deterministic
 // shape this suite asserts on. The OpenShift-only branches
-// (check_olm_operator_upgrades, check_helm_release_upgrades,
-// trigger_openshift_upgrade) need CRDs/Helm-release secrets and stay covered
-// by the package's own unit tests. This is the real HTTP round-trip those
+// (check_olm_operator_upgrades, trigger_openshift_upgrade) need OLM
+// machinery beyond plain CRDs and stay covered by the package's own unit
+// tests; check_helm_release_upgrades is covered end-to-end by
+// upgrades_helm_test.go. This is the real HTTP round-trip those
 // unit tests (upgrades_status_test.go, prerequisites_branches_test.go) fake
 // with fake clientsets.
 func TestUpgradesKubernetesPath(t *testing.T) {
