@@ -5,6 +5,7 @@
 ### Added
 
 ### Fixed
+- `get_cluster_health` selects its target through the shared `cluster.ClusterInfo` type instead of a four-field anonymous struct it re-declared and positionally copied three times (kubestellar-mcp#1891): the private projection could silently drop any field the discovery layer grows and a reordered positional literal would mis-target the health check. Behavior is unchanged; two new tests pin the context-name matching arm and the no-current-cluster error arm.
 
 ## [v0.9.30] - 2027-01-03
 
