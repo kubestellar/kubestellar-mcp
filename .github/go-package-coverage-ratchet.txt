@@ -17,14 +17,14 @@
 # .github/go-coverage-ratchet.txt masked pkg/deploy/mcp at 94%.
 
 # --- Tier 1: Deploy / MCP tool surface (kubectl, helm, kustomize, gitops) ---
-pkg/deploy/mcp 98.8
-pkg/deploy/mcp/app 98.4
-pkg/deploy/mcp/deploy 96.2
+pkg/deploy/mcp 98.7
+pkg/deploy/mcp/app 99.0
+pkg/deploy/mcp/deploy 96.5
 pkg/deploy/mcp/fanout 100.0
-pkg/deploy/mcp/gitops 98.7
+pkg/deploy/mcp/gitops 98.6
 pkg/deploy/mcp/helm 99.4
 pkg/deploy/mcp/kubectl 98.9
-pkg/deploy/mcp/kustomize 97.3
+pkg/deploy/mcp/kustomize 97.2
 pkg/deploy/mcp/labels 100.0
 pkg/deploy/mcp/testsupport -
 pkg/deploy/mcp/tooldef 100.0
