@@ -90,7 +90,6 @@ SLO_MD="$ROOT/docs/slo.md"
 ALERTS_README="$ROOT/docs/alerts/README.md"
 RULES="$ROOT/docs/alerts/mcpserver-rules.yaml"
 DASH_README="$ROOT/docs/dashboards/README.md"
-PKG_AI_DIR="$ROOT/pkg/ai"
 PKG_CMD_AI="$ROOT/pkg/cmd/ai"
 PKG_MCP_DIR="$ROOT/pkg/mcp"
 PKG_DEPLOY_MCP_DIR="$ROOT/pkg/deploy/mcp"
@@ -122,6 +121,7 @@ listener_refs="$(grep -rln "metrics.StartServer\|startMetricsServer" \
   --include="*.go" "$ROOT/pkg" "$ROOT/cmd" "$ROOT/internal" 2>/dev/null \
   | grep -v "_test.go" || true)"
 query_path_listener=""
+# shellcheck disable=SC2086  # the list is newline-separated paths with no spaces (repo layout), and each branch re-quotes "$f"
 for f in $listener_refs; do
   case "$f" in
     */pkg/metrics/*) ;;
