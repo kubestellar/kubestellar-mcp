@@ -8,6 +8,7 @@
 - chore(ratchet): re-pin the per-package Go coverage floors the #1893 consolidation shifted (pkg/deploy/mcp 98.8→98.7, gitops 98.7→98.6, kustomize 97.3→97.2: the collapse replaced covered hand-rolled loop statements with one-line helper calls, a pure denominator effect with no behavior change) and lock in the two improvements the same run measured (app 98.4→99.0, deploy 96.2→96.5, per the ratchet's own ::notice:: convention).
 
 ### Fixed
+- Corrected every entry-point doc's Go toolchain prerequisite from `Go 1.26+` to `Go 1.27+` (kubestellar-mcp#1899): `README.md` (From Source and the copy-pasteable OpenCode block), `docs/index.md` (the same two sections), and `CONTRIBUTING.md` still told readers a Go 1.26 toolchain builds the binaries, but `go.mod` has required `go >= 1.27.0` since the k8s.io/cli-runtime 0.38.0 bump (#1868, 2026-12-29) - a 1.26 reader hit `go: go.mod requires go >= 1.27.0` with no doc warning. The five sites now match the `go` directive, and CONTRIBUTING names go.mod as the floor so the next toolchain bump has one place to check.
 - `get_cluster_health` selects its target through the shared `cluster.ClusterInfo` type instead of a four-field anonymous struct it re-declared and positionally copied three times (kubestellar-mcp#1891): the private projection could silently drop any field the discovery layer grows and a reordered positional literal would mis-target the health check. Behavior is unchanged; two new tests pin the context-name matching arm and the no-current-cluster error arm.
 
 ## [v0.9.30] - 2027-01-03

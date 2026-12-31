@@ -14,7 +14,7 @@ Thanks for contributing to kubestellar-mcp.
 
 ### Prerequisites
 
-- **Go 1.26+** is required to build the binaries. Check your version with `go version`. See the [Go installation guide](https://go.dev/doc/install) or the [README From Source section](README.md#from-source) for setup instructions.
+- **Go 1.27+** is required to build the binaries (go.mod sets the floor: its `go` directive names the minimum version). Check your version with `go version`. See the [Go installation guide](https://go.dev/doc/install) or the [README From Source section](README.md#from-source) for setup instructions.
 
 ### Building and Testing
 
