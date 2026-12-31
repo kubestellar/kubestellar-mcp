@@ -202,6 +202,7 @@ jobs:
     permissions:
       contents: write  # Required: creates git tags, pushes tags, and creates GitHub releases with artifacts
       id-token: write  # Required: cosign keyless / sigstore Fulcio OIDC identity for sign-blob
+      pull-requests: write  # Required: opens the roadmap-cadence-row refresh PR (the changelog fold's publishing path)
 
     steps:
       - name: Checkout repository
@@ -257,6 +258,50 @@ jobs:
 
           git tag -a "$VERSION" -m "Release $VERSION"
           git push origin "$VERSION"
+
+      # Refresh ROADMAP.md's Release cadence row in the same event as
+      # the tag (issue #1902): the roadmap-cadence-drift gate holds the
+      # row to the three most recent stable tags, and before this step
+      # nothing refreshed it at release time, so every Sunday release
+      # reddened the 06:04 build-test run on unchanged main for ~3.5h
+      # until a hand refresh landed (proven 2026-12-27: tag 05:09, red
+      # 06:04, auto-issue, agent dispatch, hand PR, green 09:56).
+      # Stable releases only: nightlies do not move the stable tail.
+      # The row's refresh is fully tag-derivable, so the script is
+      # deterministic and idempotent. Main requires build-gate on every
+      # direct push, so the refresh publishes through a dated branch +
+      # PR (the changelog fold's publishing path,
+      # kubestellar/console#25882); the PR merges on its own green
+      # checks and the row is current long before the next 06:04 run.
+      - name: Refresh roadmap cadence row
+        if: needs.determine-version.outputs.release_type != 'nightly' && needs.determine-version.outputs.is_prerelease == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          bash scripts/refresh-roadmap-cadence-row.sh
+
+          git add ROADMAP.md
+          if git diff --cached --quiet; then
+            echo "Cadence row already current: nothing to commit"
+            exit 0
+          fi
+          BRANCH="roadmap/cadence-refresh-$(date -u +%Y%m%d-%H%M%S)"
+          git checkout -b "$BRANCH"
+          COMMIT_MSG="docs(roadmap): refresh the Release cadence row to the newest stable tags (release automation)"
+          git commit -s -m "$COMMIT_MSG"
+          git push origin "$BRANCH"
+          # A fresh timestamped branch every run: the stable release
+          # fires weekly, so an un-merged refresh PR is at most a
+          # one-week straggler, and a new PR each run keeps this step
+          # free of the PR-reuse probe the changelog fold needs daily
+          # (a near-copied probe across the two workflows trips the
+          # inline workflow-logic drift gate).
+          gh pr create \
+            --title "docs(roadmap): refresh the Release cadence row to the newest stable tags (release automation)" \
+            --body "Scheduled refresh of ROADMAP.md's Release cadence row from the Release workflow (kubestellar-mcp#1902, the automation half of the roadmap-cadence-drift gate's lifecycle). The rewrite is tag-derived and idempotent; the gate's 06:04 Sunday run finds the row current instead of red for ~3.5h. Supersedes any still-open cadence-refresh PR from a prior week."
 
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
