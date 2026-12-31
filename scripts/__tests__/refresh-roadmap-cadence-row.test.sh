@@ -134,8 +134,8 @@ fi
 OUT="$(bash "$SANDBOX/repo/scripts/refresh-roadmap-cadence-row.sh" --dry-run 2>&1)"
 RC=$?
 ROW_BEFORE="$(grep 'Release cadence' "$SANDBOX/repo/ROADMAP.md")"
-if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q "would rewrite" \
-  && printf '%s' "$ROW_BEFORE" | grep -q "v0.9.27 Dec 13"; then
+if [ "$RC" -eq 0 ] && grep -q "would rewrite" <<< "$OUT" \
+  && grep -q "v0.9.27 Dec 13" <<< "$ROW_BEFORE"; then
   pass "--dry-run prints the would-be tail and writes nothing"
 else
   fail "--dry-run" "exit $RC, row now: $ROW_BEFORE, output: $OUT"
@@ -146,9 +146,9 @@ OUT="$(bash "$SANDBOX/repo/scripts/refresh-roadmap-cadence-row.sh" 2>&1)"
 RC=$?
 ROW_AFTER="$(grep 'Release cadence' "$SANDBOX/repo/ROADMAP.md")"
 if [ "$RC" -eq 0 ] \
-  && printf '%s' "$ROW_AFTER" | grep -q 'v0.9.28 Dec 20, v0.9.29 Dec 27, v0.9.30 Jan 3' \
-  && printf '%s' "$ROW_AFTER" | grep -q '✅ Weekly stable' \
-  && printf '%s' "$ROW_AFTER" | grep -q 'plus nightlies' \
+  && grep -q 'v0.9.28 Dec 20, v0.9.29 Dec 27, v0.9.30 Jan 3' <<< "$ROW_AFTER" \
+  && grep -q '✅ Weekly stable' <<< "$ROW_AFTER" \
+  && grep -q 'plus nightlies' <<< "$ROW_AFTER" \
   && grep -q 'untouched by the rewrite' "$SANDBOX/repo/ROADMAP.md"; then
   pass "the stale row is rewritten to the three newest tags, shape preserved"
 else
@@ -156,8 +156,8 @@ else
 fi
 
 # --- 4: the unpadded single-digit day convention ---
-if printf '%s' "$ROW_AFTER" | grep -q 'v0.9.30 Jan 3' \
-  && ! printf '%s' "$ROW_AFTER" | grep -q 'Jan  3\|Jan 03'; then
+if grep -q 'v0.9.30 Jan 3' <<< "$ROW_AFTER" \
+  && ! grep -q 'Jan  3\|Jan 03' <<< "$ROW_AFTER"; then
   pass "the single-digit day is unpadded (Jan 3)"
 else
   fail "day padding" "row: $ROW_AFTER"
@@ -166,7 +166,7 @@ fi
 # --- 5: the drift gate's own checker accepts the rewritten row ---
 OUT="$(python3 "$CHECKER" "$SANDBOX/repo/ROADMAP.md" "$SANDBOX/repo" 2>&1)"
 RC=$?
-if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q "matches the three most recent stable tags"; then
+if [ "$RC" -eq 0 ] && grep -q "matches the three most recent stable tags" <<< "$OUT"; then
   pass "the drift gate's checker accepts the refresh script's output"
 else
   fail "gate agreement" "checker exit $RC: $OUT"
@@ -175,7 +175,7 @@ fi
 # --- 6: idempotence ---
 OUT="$(bash "$SANDBOX/repo/scripts/refresh-roadmap-cadence-row.sh" 2>&1)"
 RC=$?
-if [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q "already matches"; then
+if [ "$RC" -eq 0 ] && grep -q "already matches" <<< "$OUT"; then
   pass "a clean window writes nothing and exits 0"
 else
   fail "idempotence" "exit $RC, output: $OUT"
