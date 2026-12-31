@@ -192,8 +192,11 @@ docker stop <container_id>
 # Check health of all clusters
 kubestellar-ops clusters health --all-clusters
 
-# Check a specific cluster
-kubestellar-ops clusters health --context <context-name>
+# Check a specific cluster (the positional argument takes the cluster NAME,
+# i.e. the kubeconfig context name; `--context` is a cli-runtime flag the
+# health command parses but never reads - it selects the CURRENT context's
+# health, not the named one, so it misdiagnoses here)
+kubestellar-ops clusters health <cluster-name>
 ```
 
 ### Recovery options
