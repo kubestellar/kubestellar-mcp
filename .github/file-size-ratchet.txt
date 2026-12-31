@@ -41,13 +41,24 @@
 # family apart to hold a number - the split rule's own trigger (one
 # mode/section per landing, the #1796 ceiling) is not met by adding
 # a leg to an existing window's emission.
-scripts/startup_failure_patrol.sh 823
+# Reseed note (the tap-#1294-ported dispatch widening): the
+# event-caller class's eight-member widening grows the dispatcher's
+# mode-header prose past the 823 seed (comment lines only - the
+# widening's executable half lives in the watch table and the drift
+# suite). Per the header's own one-landing-one-reseed rule the row
+# re-seeds at the landed size.
+scripts/startup_failure_patrol.sh 826
 scripts/lib/startup-failure-patrol-modes/stuck.sh 585
 scripts/lib/startup-failure-patrol-modes/stuck-inprogress.sh 136
 scripts/lib/startup-failure-patrol-modes/dedup.sh 438
 scripts/lib/startup-failure-patrol-modes/canary.sh 607
 scripts/lib/startup-failure-patrol-modes/liveness.sh 305
-scripts/lib/startup-failure-patrol-modes/patrol-common.sh 338
+# Reseed note (the tap-#1294-ported dispatch widening): the watch
+# table's eighth member and its boundary-comment correction grow
+# patrol-common past the 338 seed. The growth is the widening's own
+# reviewed work (one table row plus the boundary prose the drift
+# suite pins), so the row re-seeds at the landed size.
+scripts/lib/startup-failure-patrol-modes/patrol-common.sh 345
 scripts/lib/startup-failure-patrol-modes/burst.sh 330
 scripts/lib/startup-failure-patrol-modes/modes.sh 56
 scripts/__tests__/startup-failure-patrol.stuck.test.sh 974

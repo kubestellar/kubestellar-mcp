@@ -50,7 +50,7 @@ assert_not_contains "event-caller argv never the open-ended window" "$ec_argv" "
 assert_contains "event-caller argv page size" "$ec_argv" "per_page=100"
 assert_contains "event-caller argv name filter rides the projection" "$ec_argv" "--jq"
 assert_contains "event-caller projection carries the watch names as a JSON array" "$ec_argv" \
-  '["Add Help Wanted Label","AI Fix with Copilot","Assignment Helper","Copilot DCO","Feedback Wanted","Greetings","Label Helper"]'
+  '["Add Help Wanted Label","AI Fix with Copilot","Assignment Helper","Copilot PR Automation","Copilot DCO","Feedback Wanted","Greetings","Label Helper"]'
 assert_not_contains "event-caller argv no per-file workflow_id fan-out" "$ec_argv" "workflow_id"
 ec_line_count="$(printf '%s\n' "$output" | grep -c . || true)"
 if [ "$ec_line_count" -eq 2 ]; then

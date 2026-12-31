@@ -115,7 +115,7 @@ CANARY_INVOKE="$(printf '%s' "$CANARY_NONCOMMENT" | grep -c 'startup_failure_pat
 # sentence elsewhere in the runbook cannot satisfy the pin (the
 # #1546 lesson). The slice runs from item 14's stable opening to
 # the next section heading.
-ITEM14_START="$(grep -nF 'Seven event-triggered reusable-caller workflows sat outside' "$RUNBOOK" | head -1 | cut -d: -f1)"
+ITEM14_START="$(grep -nF 'Eight event-triggered reusable-caller workflows sat outside' "$RUNBOOK" | head -1 | cut -d: -f1)"
 if [ -z "$ITEM14_START" ]; then
   echo "event-caller-wiring-doc-drift.test.sh: manual safeguard item 14 not found in $RUNBOOK" >&2
   exit 2

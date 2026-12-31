@@ -419,17 +419,20 @@ safeguards); this file carries the detector family:
    holds this paragraph to the workflow's actual wiring state in
    both directions, the same shape the stuck-queued wiring suite
    holds item 1.
-3. **Seven event-triggered reusable-caller workflows sat outside
+3. **Eight event-triggered reusable-caller workflows sat outside
    every startup-failure detector until the event-caller leg
    landed** (kubestellar-mcp#1712, widened to the seven-member
    class by kubestellar-mcp#1715 after the #1712 review's
-   out-of-scope finding, the console-kb #4311 /
+   out-of-scope finding and to eight by the tap-#1294-ported
+   dispatch widening, the console-kb #4311 /
    kubestellar/console #26039 sibling class, the same finding
    family item 1's stuck-queued detector closed for the
    run-that-never-starts class): `add-help-wanted.yml`,
    `ai-fix.yml`, `assignment-helper.yml`, `copilot-dco.yml`,
-   `feedback.yml`, `greetings.yml` and `label-helper.yml` fire on
-   `issues`, `issue_comment` or `pull_request` events and
+   `feedback.yml`, `greetings.yml`, `label-helper.yml` and (since
+   the dispatch widening) `copilot-automation.yml` fire on
+   `issues`, `issue_comment`, `pull_request` or `workflow_dispatch`
+   events and
    delegate their entire job bodies to `kubestellar/infra`
    reusables at pinned SHA `220beeeb` - the
    same stale-pin shape that produced the recorded incident
