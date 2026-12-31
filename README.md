@@ -568,8 +568,10 @@ kubestellar-deploy help
 - `--request-timeout` to override API request timeouts
 - `--cluster`, `--user`, `--server`, `--token`, and TLS flags for advanced auth/connection overrides
 - `--all-clusters`, `--target-cluster`, and `--mcp-server` for KubeStellar-specific behavior
+- `--metrics-addr` to opt in to serving Prometheus `/metrics` (and a `/healthz` liveness endpoint) on an address such as `127.0.0.1:9090`; disabled unless set (see [`docs/slo.md`](docs/slo.md))
+- `--v`, `--logtostderr`, and `--log_file` (klog flags) to raise log verbosity for troubleshooting
 
-`kubestellar-deploy` currently exposes `--mcp-server` as its runtime flag and does not require any additional environment variables beyond Kubernetes client configuration.
+`kubestellar-deploy` exposes the same `--mcp-server`, `--metrics-addr` (Prometheus `/metrics` on e.g. `127.0.0.1:9091`), and klog flags (`--v`, `--logtostderr`, `--log_file`) as `kubestellar-ops`, and does not require any environment variables beyond Kubernetes client configuration. It does not take the Kubernetes client flags or `--all-clusters`/`--target-cluster`; it reads cluster access from your kubeconfig.
 
 ## Related Projects
 

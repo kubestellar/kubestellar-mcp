@@ -8,6 +8,7 @@
 - chore(ratchet): re-pin the per-package Go coverage floors the #1893 consolidation shifted (pkg/deploy/mcp 98.8→98.7, gitops 98.7→98.6, kustomize 97.3→97.2: the collapse replaced covered hand-rolled loop statements with one-line helper calls, a pure denominator effect with no behavior change) and lock in the two improvements the same run measured (app 98.4→99.0, deploy 96.2→96.5, per the ratchet's own ::notice:: convention).
 
 ### Fixed
+- Corrected the README's "Related runtime flags" section to the flag sets both binaries actually accept (kubestellar-mcp#1900): it still said `kubestellar-deploy` "currently exposes `--mcp-server` as its runtime flag", but that binary has also carried `--metrics-addr` since #1026 and the klog flags (`--v`, `--logtostderr`, `--log_file`) since #1672, and the `kubestellar-ops` bullet list missed the same two flags on its binary (`--metrics-addr` since #702, klog since #697). A reader who wanted Prometheus metrics or verbose logs found no flag for it at the entry point; the section now names both binaries' actual flags and what each is for.
 - `get_cluster_health` selects its target through the shared `cluster.ClusterInfo` type instead of a four-field anonymous struct it re-declared and positionally copied three times (kubestellar-mcp#1891): the private projection could silently drop any field the discovery layer grows and a reordered positional literal would mis-target the health check. Behavior is unchanged; two new tests pin the context-name matching arm and the no-current-cluster error arm.
 
 ## [v0.9.30] - 2027-01-03
