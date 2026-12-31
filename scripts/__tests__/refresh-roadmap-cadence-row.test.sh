@@ -96,7 +96,7 @@ git init -q "$SANDBOX/repo"
 git -C "$SANDBOX/repo" config user.email test@example.com
 git -C "$SANDBOX/repo" config user.name "Test"
 (
-  cd "$SANDBOX/repo"
+  cd "$SANDBOX/repo" || exit 1
   git commit -q --allow-empty -m c1
   GIT_COMMITTER_DATE="2026-12-13T05:00:00" git tag -a v0.9.27 -m r1
   git commit -q --allow-empty -m c2
@@ -124,7 +124,7 @@ echo "────────────────────────�
 # --- 1: --check reports the pending refresh ---
 OUT="$(bash "$SANDBOX/repo/scripts/refresh-roadmap-cadence-row.sh" --check 2>&1)"
 RC=$?
-if [ "$RC" -eq 1 ] && printf '%s' "$OUT" | grep -q "refresh is pending"; then
+if [ "$RC" -eq 1 ] && grep -q "refresh is pending" <<< "$OUT"; then
   pass "--check exits 1 on a pending refresh, naming it"
 else
   fail "--check polarity (pending)" "exit $RC, output: $OUT"
