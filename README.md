@@ -69,7 +69,7 @@ Download from [GitHub Releases](https://github.com/kubestellar/kubestellar-mcp/r
 
 ### From Source
 
-**Prerequisites:** Go 1.26+ (`go version` to verify)
+**Prerequisites:** Go 1.27+ (`go version` to verify)
 
 ```bash
 git clone https://github.com/kubestellar/kubestellar-mcp.git
@@ -237,7 +237,7 @@ After adding, run `opencode mcp list` and verify both servers show as connected.
 >   tar xzf "kubestellar-deploy_${VER}_linux_amd64.tar.gz"
 >   sudo mv kubestellar-ops kubestellar-deploy /usr/local/bin/
 >
->   # Or build from source (any OS, requires Go 1.26+)
+>   # Or build from source (any OS, requires Go 1.27+)
 >   git clone https://github.com/kubestellar/kubestellar-mcp.git
 >   cd kubestellar-mcp
 >   go build -o /usr/local/bin/kubestellar-ops ./cmd/kubestellar-ops
@@ -568,8 +568,9 @@ kubestellar-deploy help
 - `--request-timeout` to override API request timeouts
 - `--cluster`, `--user`, `--server`, `--token`, and TLS flags for advanced auth/connection overrides
 - `--all-clusters`, `--target-cluster`, and `--mcp-server` for KubeStellar-specific behavior
+- `--metrics-addr` (opt-in Prometheus `/metrics` and `/healthz` serving) and the klog flags (`--v`, `--logtostderr`, `--log_file`, ...) for observability and logging, carried by both binaries
 
-`kubestellar-deploy` currently exposes `--mcp-server` as its runtime flag and does not require any additional environment variables beyond Kubernetes client configuration.
+`kubestellar-deploy` exposes `--mcp-server`, `--metrics-addr`, and the klog flags (`--v`, `--logtostderr`, `--log_file`, ...), and does not require any additional environment variables beyond Kubernetes client configuration.
 
 ## Related Projects
 

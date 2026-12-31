@@ -50,11 +50,21 @@ func (s *Server) handleHelmList(ctx context.Context, args json.RawMessage) (inte
 		return nil, err
 	}
 
+	// The read-only list probe fans out under the shared bounded semaphore
+	// (kubestellar-mcp#1892): a fleet-wide helm list previously scanned
+	// clusters one at a time, scaling linearly with fleet size while every
+	// executor-backed read scaled with ceil(n/20). helmList shells out to
+	// the helm CLI per cluster and touches no shared state, so the per-task
+	// func is concurrency-safe by construction; the map is assembled after
+	// the walk from the position-keyed results, keeping the serial
+	// iteration's skip-empty-clusters shape.
+	perCluster := fanout.RunClusterTasksIndexed(targetClusters, func(cluster string, _ int) []HelmReleaseInfo {
+		return s.helmList(ctx, cluster, params.Namespace, params.AllNs, params.Filter)
+	})
 	allReleases := make(map[string][]HelmReleaseInfo)
-	for _, cluster := range targetClusters {
-		releases := s.helmList(ctx, cluster, params.Namespace, params.AllNs, params.Filter)
-		if len(releases) > 0 {
-			allReleases[cluster] = releases
+	for i, cluster := range targetClusters {
+		if len(perCluster[i]) > 0 {
+			allReleases[cluster] = perCluster[i]
 		}
 	}
 

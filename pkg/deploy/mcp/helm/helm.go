@@ -31,7 +31,10 @@ type Server struct {
 // DiscoverClusterNames maps the ClusterAccess discovery result to the
 // names-only shape the canonical fanout.Deps interface declares
 // (kubestellar-mcp#1639, child 3 of 3 decomposing kubestellar-mcp#1635).
-// With this and AsFanout below, the concrete helm.Server shape satisfies
+// The projection is the shared fanout.NamesFrom helper
+// (kubestellar-mcp#1893), so this is a one-line call rather than a
+// re-derived loop. With this and AsFanout below, the concrete helm.Server
+// shape satisfies
 // fanout.Deps with no change to its fields, so the handlers' re-inlined
 // target-resolution prologues collapse to one fanout.ResolveTargets call
 // each.
@@ -40,11 +43,7 @@ func (s *Server) DiscoverClusterNames() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	names := make([]string, 0, len(clusters))
-	for _, c := range clusters {
-		names = append(names, c.Name)
-	}
-	return names, nil
+	return fanout.NamesFrom(clusters), nil
 }
 
 // helmFanoutDeps adapts the concrete *Server to the fanout.Deps interface.

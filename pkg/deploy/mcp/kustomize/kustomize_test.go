@@ -355,3 +355,36 @@ resources:
 
 	return dir
 }
+
+// TestHandleKustomizeApplyKeepsResultOrderAcrossExplicitClusters pins the
+// fan-out's result-ordering contract across more than one cluster
+// (kubestellar-mcp#1893 context): the response pairs results[i] with
+// targetClusters[i], and the shared projection behind DiscoverClusterNames
+// preserves discovery order, so an explicit multi-cluster apply must render
+// its per-cluster results in the caller's listed order.
+func TestHandleKustomizeApplyKeepsResultOrderAcrossExplicitClusters(t *testing.T) {
+	setupFakeKustomize(t)
+	deps := newTestDeps(t, map[string]string{
+		"alpha": "https://alpha.example.com",
+		"beta":  "https://beta.example.com",
+	})
+	dir := createTestKustomization(t, "kustomization.yaml")
+	t.Setenv("FAKE_KUSTOMIZE_BUILD_STDOUT", "kind: ConfigMap\nmetadata:\n  name: demo\n")
+	t.Setenv("FAKE_KUBECTL_APPLY_STDOUT", "configmap/demo created")
+
+	got, err := deps.handleKustomizeApply(context.Background(), mustMarshalJSON(t, map[string]interface{}{
+		"path":     dir,
+		"clusters": []string{"beta", "alpha"},
+	}))
+	require.NoError(t, err)
+
+	result := got.(map[string]interface{})
+	targets := result["targetClusters"].([]string)
+	assert.Equal(t, []string{"beta", "alpha"}, targets)
+	results := result["results"].([]KustomizeResult)
+	require.Len(t, results, 2)
+	assert.Equal(t, "beta", results[0].Cluster)
+	assert.Equal(t, "alpha", results[1].Cluster)
+	assert.Equal(t, 2, result["successCount"])
+	assert.Equal(t, 2, result["totalClusters"])
+}

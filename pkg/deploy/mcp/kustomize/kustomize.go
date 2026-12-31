@@ -40,17 +40,14 @@ type Deps struct {
 // kubestellar-mcp#1635). With this and AsFanout below, the struct-of-funcs
 // Deps satisfies fanout.Deps with no change to its fields, so the
 // in-package tests that wire the func fields directly keep compiling
-// unchanged.
+// unchanged. The projection is the shared fanout.NamesFrom helper
+// (kubestellar-mcp#1893): a one-line call, not a re-derived loop.
 func (d Deps) DiscoverClusterNames() ([]string, error) {
 	clusters, err := d.DiscoverClusters()
 	if err != nil {
 		return nil, err
 	}
-	names := make([]string, 0, len(clusters))
-	for _, c := range clusters {
-		names = append(names, c.Name)
-	}
-	return names, nil
+	return fanout.NamesFrom(clusters), nil
 }
 
 // kustomizeFanoutDeps adapts the struct-of-funcs Deps to the fanout.Deps
@@ -288,8 +285,15 @@ func (d Deps) handleKustomizeOperation(ctx context.Context, args json.RawMessage
 		return nil, fmt.Errorf("no clusters available")
 	}
 
-	var results []KustomizeResult
-	for _, cluster := range targetClusters {
+	// The per-cluster build+apply fans out under the shared bounded
+	// semaphore (kubestellar-mcp#1892), collecting into a pre-sized slice
+	// keyed by position so results keeps the serial order the response
+	// contract pairs with targetClusters; only the pacing changes. The
+	// metrics arms inside the task are the same per-cluster observations
+	// the sequential loop recorded (RecordExecFanoutDuration /
+	// RecordExecFanout are safe for concurrent use: they only touch
+	// pre-registered Prometheus collectors).
+	results := fanout.RunClusterTasksIndexed(targetClusters, func(cluster string, _ int) KustomizeResult {
 		start := time.Now()
 		result := action(ctx, cluster, params.Path, manifest, resourceCount, params.DryRun)
 		metrics.RecordExecFanoutDuration(metrics.ExecFanoutKustomize, cluster, time.Since(start))
@@ -298,8 +302,8 @@ func (d Deps) handleKustomizeOperation(ctx context.Context, args json.RawMessage
 			failed = errExecFanoutFailed
 		}
 		metrics.RecordExecFanout(metrics.ExecFanoutKustomize, cluster, failed)
-		results = append(results, result)
-	}
+		return result
+	})
 
 	successCount := 0
 	for _, r := range results {

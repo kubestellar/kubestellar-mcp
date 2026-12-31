@@ -19,10 +19,6 @@ import (
 	"k8s.io/client-go/rest"
 )
 
-// maxConcurrentClusters bounds how many clusters are processed concurrently
-// by runClusterTasks.
-const maxConcurrentClusters = 20
-
 // otherGitOpsClusterLabel is the bounded label value used in place of a
 // caller-supplied cluster name that does not match any cluster known to
 // this server's kubeconfig (the gitops twin of pkg/mcp/server's
@@ -72,7 +68,7 @@ func (s *Server) DiscoverClusterNames() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return clusterNames(clusters), nil
+	return fanout.NamesFrom(clusters), nil
 }
 
 // discoverOnce runs one ClusterAccess discovery and returns both shapes the
@@ -94,19 +90,7 @@ func (s *Server) discoverOnce() (names []string, known map[string]bool, err erro
 	if err != nil {
 		return nil, nil, err
 	}
-	return clusterNames(clusters), clusterNameSet(clusters), nil
-}
-
-// clusterNames projects a discovery result into the names-only list
-// DiscoverClusterNames returns, preserving the empty-but-non-nil shape the
-// JSON response contract keeps (`targetClusters: []`, not null, when
-// discovery finds nothing).
-func clusterNames(clusters []multicluster.ClusterInfo) []string {
-	names := make([]string, 0, len(clusters))
-	for _, c := range clusters {
-		names = append(names, c.Name)
-	}
-	return names
+	return fanout.NamesFrom(clusters), clusterNameSet(clusters), nil
 }
 
 // resolveTargetsAndKnownClusters is the gitops handlers' single-walk
@@ -139,8 +123,8 @@ func (s *Server) resolveTargetsAndKnownClusters(clusters []string) (targetCluste
 }
 
 // gitopsFanoutDeps adapts the concrete *Server to the fanout.Deps
-// interface. The gitops domain fans out through its own runClusterTasks
-// worker pool (bounded at maxConcurrentClusters) rather than the shared
+// interface. The gitops domain fans out through the shared
+// fanout.RunClusterTasks worker pool rather than the shared
 // multicluster.Executor, so the wrapper's execution arm reports that rather
 // than silently doing nothing; discovery resolves through the
 // DiscoverClusterNames method above.
@@ -181,23 +165,6 @@ type SyncResult struct {
 	Source    upstreamgitops.ManifestSource `json:"source"`
 	DryRun    bool                          `json:"dryRun"`
 	Summaries []upstreamgitops.SyncSummary  `json:"summaries"`
-}
-
-func runClusterTasks(clusterNames []string, fn func(string)) {
-	sem := make(chan struct{}, maxConcurrentClusters)
-	var wg sync.WaitGroup
-
-	for _, clusterName := range clusterNames {
-		sem <- struct{}{}
-		wg.Add(1)
-		go func(cluster string) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			fn(cluster)
-		}(clusterName)
-	}
-
-	wg.Wait()
 }
 
 // boundedGitOpsClusterLabel validates a caller-supplied cluster name against
@@ -335,7 +302,7 @@ func (s *Server) HandleDetectDrift(ctx context.Context, args json.RawMessage) (i
 	// (boundedGitOpsClusterLabel), keeping pkg/metrics' "cluster names are
 	// capped by the discovered cluster set" invariant on arms that record
 	// caller-supplied names before GetConfig bounds them.
-	runClusterTasks(targetClusters, func(cluster string) {
+	fanout.RunClusterTasks(targetClusters, func(cluster string) {
 		armStart := time.Now()
 		config, err := s.Access.GetConfig(cluster)
 		if err != nil {
@@ -476,7 +443,7 @@ func (s *Server) HandleSyncFromGit(ctx context.Context, args json.RawMessage) (i
 	// record the same cluster, so nothing double-counts. The observation's
 	// cluster label is bounded against the kubeconfig set
 	// (boundedGitOpsClusterLabel), same as HandleDetectDrift's.
-	runClusterTasks(targetClusters, func(cluster string) {
+	fanout.RunClusterTasks(targetClusters, func(cluster string) {
 		armStart := time.Now()
 		config, err := s.Access.GetConfig(cluster)
 		if err != nil {

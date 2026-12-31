@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/kubestellar/kubestellar-mcp/pkg/deploy/mcp/fanout"
 	"github.com/kubestellar/kubestellar-mcp/pkg/metrics"
+	"github.com/kubestellar/kubestellar-mcp/pkg/multicluster"
 	nsval "github.com/kubestellar/kubestellar-mcp/pkg/security/namespace"
 )
 
@@ -61,8 +63,16 @@ func (s *Server) prepareHelmReleaseRequest(ctx context.Context, releaseName, nam
 		if err != nil {
 			return "", nil, err
 		}
-		for _, c := range discovered {
-			if s.helmReleaseExists(ctx, c.Name, releaseName, namespace) {
+		// The existence scan is a read-only helm status probe per
+		// discovered cluster; it fans out under the shared bounded
+		// semaphore (kubestellar-mcp#1892) instead of the serial scan the
+		// release-aware fallback previously ran, and the surviving names
+		// keep discovery order through the position-keyed collection.
+		exists := fanout.RunClusterTasksIndexed(discovered, func(c multicluster.ClusterInfo, _ int) bool {
+			return s.helmReleaseExists(ctx, c.Name, releaseName, namespace)
+		})
+		for i, c := range discovered {
+			if exists[i] {
 				targetClusters = append(targetClusters, c.Name)
 			}
 		}
