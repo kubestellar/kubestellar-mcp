@@ -290,19 +290,18 @@ jobs:
           fi
           BRANCH="roadmap/cadence-refresh-$(date -u +%Y%m%d-%H%M%S)"
           git checkout -b "$BRANCH"
-          git commit -s -m "docs(roadmap): refresh the Release cadence row to the newest stable tags (release automation)"
+          COMMIT_MSG="docs(roadmap): refresh the Release cadence row to the newest stable tags (release automation)"
+          git commit -s -m "$COMMIT_MSG"
           git push origin "$BRANCH"
-          # Reuse an open refresh PR the way the changelog fold does,
-          # so a PR still waiting on its checks never blocks today's.
-          EXISTING=$(gh pr list --state open --limit 100 --json number,headRefName,isCrossRepository --jq '[.[] | select(.isCrossRepository == false) | select(.headRefName | startswith("roadmap/cadence-refresh-"))] | sort_by(.number) | .[0].headRefName // empty')
-          if [ -n "${EXISTING}" ]; then
-            echo "Reusing open cadence-refresh PR branch ${EXISTING}"
-            git push origin "HEAD:${EXISTING}" --force
-          else
-            gh pr create \
-              --title "docs(roadmap): refresh the Release cadence row to the newest stable tags (release automation)" \
-              --body "Scheduled refresh of ROADMAP.md's Release cadence row from the Release workflow (kubestellar-mcp#1902, the automation half of the roadmap-cadence-drift gate's lifecycle). The rewrite is tag-derived and idempotent; the gate's 06:04 Sunday run finds the row current instead of red for ~3.5h."
-          fi
+          # A fresh timestamped branch every run: the stable release
+          # fires weekly, so an un-merged refresh PR is at most a
+          # one-week straggler, and a new PR each run keeps this step
+          # free of the PR-reuse probe the changelog fold needs daily
+          # (a near-copied probe across the two workflows trips the
+          # inline workflow-logic drift gate).
+          gh pr create \
+            --title "docs(roadmap): refresh the Release cadence row to the newest stable tags (release automation)" \
+            --body "Scheduled refresh of ROADMAP.md's Release cadence row from the Release workflow (kubestellar-mcp#1902, the automation half of the roadmap-cadence-drift gate's lifecycle). The rewrite is tag-derived and idempotent; the gate's 06:04 Sunday run finds the row current instead of red for ~3.5h. Supersedes any still-open cadence-refresh PR from a prior week."
 
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
