@@ -9,6 +9,8 @@
 
 ### Fixed
 - `get_cluster_health` selects its target through the shared `cluster.ClusterInfo` type instead of a four-field anonymous struct it re-declared and positionally copied three times (kubestellar-mcp#1891): the private projection could silently drop any field the discovery layer grows and a reordered positional literal would mis-target the health check. Behavior is unchanged; two new tests pin the context-name matching arm and the no-current-cluster error arm.
+- docs(prerequisites): every entry-point doc that states a Go version (README.md's two From Source sites, docs/index.md's two copies, CONTRIBUTING.md's prerequisites bullet) now says Go 1.27+, matching `go.mod`'s `go 1.27.0` directive that the k8s.io 0.38.0 dependabot bump landed on 2026-12-29 (kubestellar-mcp#1899). A reader with a Go 1.26 toolchain hit `go: go.mod requires go >= 1.27.0 (running go 1.26.x; GOTOOLCHAIN=local)` on every platform while every doc said their toolchain was fine.
+- docs(readme): the "Related runtime flags" section names the actual flag sets both binaries carry (kubestellar-mcp#1900): the ops bullet list gains `--metrics-addr` (opt-in Prometheus `/metrics` + `/healthz` serving, on both binaries since Sep/Dec 2026) and the klog flags (`--v`, `--logtostderr`, `--log_file`, ...), and the deploy sentence replaces its stale "currently exposes `--mcp-server`" inventory with the live state (`--mcp-server`, `--metrics-addr`, and the klog flags). The no-additional-environment-variables half of the sentence is unchanged (still true).
 
 ## [v0.9.30] - 2027-01-03
 
