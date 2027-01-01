@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -64,4 +66,46 @@ func TestExecute_ReturnsWithoutPanic(t *testing.T) {
 	require.NotPanics(t, func() {
 		_ = Execute
 	})
+}
+
+// TestDeployMCPServerTreatsContextCanceledAsCleanExit pins the deploy half
+// of SLO 3's exit-code contract (kubestellar-mcp#1918): runMCPServer
+// returning context.Canceled is a signal-initiated shutdown, so RunE must
+// return nil (exit 0), not the error (exit 1). Mirrors
+// pkg/cmd/root_signal_test.go's ops-side arm.
+func TestDeployMCPServerTreatsContextCanceledAsCleanExit(t *testing.T) {
+	oldMCPFlag, oldRun := mcpServer, runMCPServer
+	t.Cleanup(func() {
+		mcpServer = oldMCPFlag
+		runMCPServer = oldRun
+	})
+
+	runMCPServer = func(ctx context.Context) error {
+		return context.Canceled
+	}
+
+	cmd := NewRootCommand()
+	require.NoError(t, cmd.PersistentFlags().Set("mcp-server", "true"))
+	err := cmd.RunE(cmd, nil)
+	require.NoError(t, err, "a context.Canceled server return is a clean shutdown and must not surface as an error (SLO 3, kubestellar-mcp#1918)")
+}
+
+// TestDeployMCPServerStillErrorsOnRealServerError pins the other side: an
+// error that is NOT context.Canceled keeps surfacing, so the carve-out
+// cannot swallow real failures.
+func TestDeployMCPServerStillErrorsOnRealServerError(t *testing.T) {
+	oldMCPFlag, oldRun := mcpServer, runMCPServer
+	t.Cleanup(func() {
+		mcpServer = oldMCPFlag
+		runMCPServer = oldRun
+	})
+
+	runMCPServer = func(ctx context.Context) error {
+		return errors.New("real transport failure")
+	}
+
+	cmd := NewRootCommand()
+	require.NoError(t, cmd.PersistentFlags().Set("mcp-server", "true"))
+	err := cmd.RunE(cmd, nil)
+	require.Error(t, err, "a non-cancellation server error must keep the error return")
 }

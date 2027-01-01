@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -166,9 +167,17 @@ Examples:
 			}()
 
 			if err := srv.Run(ctx); err != nil {
-				klog.ErrorS(err, "MCP server stopped with an error")
-				_, _ = fmt.Fprintf(stderr, "MCP server error: %v\n", err)
-				exitFunc(1)
+				// A signal-initiated shutdown cancels ctx and the rpc
+				// loop returns context.Canceled for it; that is the
+				// clean shutdown SLO 3 documents ("exits cleanly (exit
+				// code 0) on SIGTERM"), not an error (kubestellar-mcp#1918).
+				if errors.Is(err, context.Canceled) {
+					klog.InfoS("MCP server stopped after shutdown signal")
+				} else {
+					klog.ErrorS(err, "MCP server stopped with an error")
+					_, _ = fmt.Fprintf(stderr, "MCP server error: %v\n", err)
+					exitFunc(1)
+				}
 			} else {
 				klog.InfoS("MCP server stopped")
 			}
