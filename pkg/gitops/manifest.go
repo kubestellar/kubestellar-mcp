@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"k8s.io/apimachinery/pkg/runtime"
+	utiljson "k8s.io/apimachinery/pkg/util/json"
 	"k8s.io/apimachinery/pkg/util/yaml"
 	"k8s.io/klog/v2"
 )
@@ -209,16 +211,25 @@ func (r *ManifestReader) ReadFromReader(reader io.Reader) ([]Manifest, error) {
 	decoder := yaml.NewYAMLOrJSONDecoder(reader, 4096)
 
 	for {
-		var raw map[string]interface{}
-		if err := decoder.Decode(&raw); err != nil {
+		var doc runtime.RawExtension
+		if err := decoder.Decode(&doc); err != nil {
 			if err == io.EOF {
 				break
 			}
 			return nil, err
 		}
 
-		if raw == nil {
+		if len(doc.Raw) == 0 {
 			continue
+		}
+
+		// Decode with the apimachinery JSON package so whole numbers become
+		// int64, as they do in objects read from the cluster. encoding/json
+		// makes them float64, and drift detection then reports equal numbers
+		// as different.
+		var raw map[string]interface{}
+		if err := utiljson.Unmarshal(doc.Raw, &raw); err != nil {
+			return nil, err
 		}
 
 		manifest := parseManifest(raw)
