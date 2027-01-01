@@ -12,6 +12,15 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
+// ownershipCRDSettleWait waits for a just-created ConstraintTemplate's CRD to
+// become established before the constraint referencing its kind is created.
+// It is a package-level seam (the same pattern as helmHostResolver in
+// pkg/deploy/mcp/helm/validate.go and netguard.DefaultResolver) so the unit
+// suite, whose fake dynamic client establishes the CRD instantly, can collapse
+// the 2s settle delay that otherwise dominates the package's wall time; the
+// integration suite keeps the real delay (kubestellar-mcp#1924).
+var ownershipCRDSettleWait = func() { time.Sleep(2 * time.Second) }
+
 func toolInstallOwnershipPolicy(ctx context.Context, d *handlers.Deps, args map[string]interface{}) (string, bool, metrics.ErrorKind) {
 	cluster, _ := args["cluster"].(string)
 
@@ -145,7 +154,7 @@ violation[{"msg": msg, "details": {"missing_labels": missing}}] {
 	}
 
 	// Wait a moment for the CRD to be available
-	time.Sleep(2 * time.Second)
+	ownershipCRDSettleWait()
 
 	// Create Constraint
 
