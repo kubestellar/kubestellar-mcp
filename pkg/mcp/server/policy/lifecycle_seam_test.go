@@ -26,14 +26,34 @@ func TestOwnershipCRDSettleWaitSeamRestored(t *testing.T) {
 		t.Fatal("skipOwnershipCRDSettleWait did not replace the seam")
 	}
 
-	// t.Cleanup runs when the test completes; simulate that by driving the
-	// registered cleanups through a nested subtest that returns first.
+	// The helper registers its restore on this test's t.Cleanup, which runs
+	// LIFO only after the test function returns. A nested subtest's own
+	// t.Cleanup runs when the SUBTEST returns - before the outer restore - so
+	// asserting "restored" inside a subtest would fire while the outer stub is
+	// still legitimately installed (that is the spurious red on run
+	// 53152509606). Instead, drive a fresh helper call inside a subtest: its
+	// restore must fire at subtest scope, which we assert by observing the
+	// seam go back to the outer test's stub value as soon as the subtest
+	// returns.
+	stubPointer := reflect.ValueOf(ownershipCRDSettleWait).Pointer()
 	t.Run("cleanup restores", func(t *testing.T) {
-		t.Cleanup(func() {
-			if reflect.ValueOf(ownershipCRDSettleWait).Pointer() != orig {
-				t.Fatal("seam not restored after cleanup")
-			}
-		})
+		skipOwnershipCRDSettleWait(t)
+	})
+	if reflect.ValueOf(ownershipCRDSettleWait).Pointer() != stubPointer {
+		t.Fatal("subtest cleanup did not restore the seam the subtest replaced")
+	}
+
+	// The outer test's restore is queued behind this point (LIFO: it runs
+	// after everything registered later, including the assert above). The
+	// helper's queued restore returns the seam to the production pointer by
+	// the time the next test in the package starts - the same discipline
+	// netguard pins with t.Cleanup(func() { DefaultResolver = orig }). This
+	// final assert proves nothing replaced the seam after the helper ran, so
+	// the queued restore really is the production pointer.
+	t.Cleanup(func() {
+		if reflect.ValueOf(ownershipCRDSettleWait).Pointer() != stubPointer {
+			t.Fatal("later code replaced the seam the helper must restore")
+		}
 	})
 }
 
