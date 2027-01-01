@@ -23,6 +23,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -228,7 +229,26 @@ func (l *Loop) Run(ctx context.Context, handler Handler) error {
 		// visible if a caller happened to print the returned error;
 		// logging it here means the loop's shutdown cause is always
 		// captured in structured logs, regardless of caller.
-		klog.ErrorS(err, "mcp rpc loop stopped due to a read/scan error")
+		//
+		// One such error is NOT a failure: the cancellable-read seam
+		// releases a Scan() blocked on an idle stdin by closing the
+		// pipe with ctx.Err() (see the watcher above), so a
+		// signal-initiated shutdown reaches this branch carrying
+		// context.Canceled. The command layer already classifies that
+		// return as the clean shutdown (SLO 3: exit 0, the
+		// "MCP server stopped after shutdown signal" line), so logging
+		// it at ERROR severity would put a false "read/scan error"
+		// line into every cleanly-stopped container's logs - exactly
+		// the "panic|fatal|error" grep the container-health runbook's
+		// Diagnosing Silent Failures step 1 teaches. Keep the shutdown
+		// cause captured (the reason this branch logs at all) but at
+		// the package's high-frequency/low-severity verbosity, the
+		// same tier the parse-error line two branches above uses.
+		if errors.Is(err, context.Canceled) {
+			klog.V(2).InfoS("mcp rpc loop stopped by context cancellation", "error", err)
+		} else {
+			klog.ErrorS(err, "mcp rpc loop stopped due to a read/scan error")
+		}
 		return err
 	}
 

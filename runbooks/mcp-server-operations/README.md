@@ -68,6 +68,8 @@ kill -TERM <pid>
 # exit code 0, klog line "MCP server stopped after shutdown signal"
 ```
 
+The clean path logs no ERROR-severity line: the rpc loop's cancellation is recorded at klog `V(2)` ("mcp rpc loop stopped by context cancellation", visible with `--v=2`), so `docker logs ... | grep -i "panic\|fatal\|error"` staying quiet after a stop is itself the healthy signal ([Diagnosing Silent Failures](container-health-metrics-and-telemetry.md#diagnosing-silent-failures) step 1's grep; before kubestellar-mcp#1922 the cancellation reached the scan-error branch and every clean stop matched it).
+
 If the exit is slow or the code is 1, read the last klog lines: "MCP server stopped with an error" names the loop's error (a scan error, not a signal), while a hang with no further output means the cancellable-read seam regressed (see SLO 3's Measurement paragraph in `docs/slo.md` for the two rpcloop tests that pin it).
 
 In Docker:

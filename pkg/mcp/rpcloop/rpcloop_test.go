@@ -515,3 +515,52 @@ func TestLoopRunCleanEOFDuringCancellableRead(t *testing.T) {
 		t.Fatal("Run did not return on clean EOF within 5s - the cancellable-read seam holds the exit open")
 	}
 }
+
+// TestLoopRunCancelWhileReadBlockedLogsNoError covers the log shape of the
+// clean signal-initiated shutdown, the other half of the seam's contract
+// beside TestLoopRunReturnsOnCancelWhileReadBlocked's exit-code half. The
+// watcher releases a Scan() blocked on an idle stdin by closing the pipe
+// with ctx.Err(), so the cancellation reaches Run's tail through
+// scanner.Err() - the same branch that logs terminal scan errors at ERROR
+// severity (#1080's silent-failure fix). Before this test's fix, every
+// cleanly-stopped container therefore carried an
+// "mcp rpc loop stopped due to a read/scan error" ERROR line, which the
+// container-health runbook's Diagnosing Silent Failures step 1 greps for
+// ("panic|fatal|error") on every triage: a clean docker stop was
+// indistinguishable from a crash in that grep, and any severity-based log
+// pipeline counted every clean stop as an error. The cancellation is
+// instead logged at V(2) (the cause stays captured, the #1080 goal),
+// keeping ERROR severity for the genuine scan errors
+// TestLoopRunLogsScanError pins.
+func TestLoopRunCancelWhileReadBlockedLogsNoError(t *testing.T) {
+	logBuf, restore := captureKlog(t)
+	defer restore()
+
+	// An os.Pipe whose write end the test keeps open: the loop's feeder
+	// blocks reading it exactly the way it blocks an idle stdin.
+	pipeReader, pipeWriter := io.Pipe()
+	defer func() { _ = pipeWriter.Close() }()
+
+	var output bytes.Buffer
+	loop := NewLoop(pipeReader, &output)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	runDone := make(chan error, 1)
+	go func() { runDone <- loop.Run(ctx, echoHandler(t)) }()
+
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+
+	select {
+	case err := <-runDone:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not return within 5s of ctx cancellation while the read was blocked")
+	}
+	klog.Flush()
+
+	assert.NotContains(t, logBuf.String(), "mcp rpc loop stopped due to a read/scan error",
+		"a signal-initiated shutdown is the clean SLO 3 exit, not a scan failure; its log line must not carry ERROR severity or the scan-error message the failure path owns")
+	assert.Contains(t, logBuf.String(), "mcp rpc loop stopped by context cancellation",
+		"the shutdown cause stays captured in structured logs (the #1080 goal), at the parse-error line's V(2) tier")
+}
