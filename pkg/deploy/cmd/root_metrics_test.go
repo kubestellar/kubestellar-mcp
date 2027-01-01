@@ -184,7 +184,11 @@ func TestDeployRootCommandRunE_SignalCancelsContext(t *testing.T) {
 	cmd := NewRootCommand()
 	require.NoError(t, cmd.PersistentFlags().Set("mcp-server", "true"))
 	err := cmd.RunE(cmd, nil)
-	require.ErrorIs(t, err, context.Canceled)
+	// Since kubestellar-mcp#1918 a signal-initiated cancellation is the
+	// clean shutdown: the command returns nil (exit 0), not the
+	// cancellation error. The context was still canceled - the
+	// ctxCanceled select below proves the signal-to-context wiring.
+	require.NoError(t, err)
 
 	select {
 	case <-ctxCanceled:

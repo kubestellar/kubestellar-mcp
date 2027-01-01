@@ -80,12 +80,12 @@ func TestDeployMCPServerTreatsContextCanceledAsCleanExit(t *testing.T) {
 		runMCPServer = oldRun
 	})
 
-	mcpServer = true
 	runMCPServer = func(ctx context.Context) error {
 		return context.Canceled
 	}
 
 	cmd := NewRootCommand()
+	require.NoError(t, cmd.PersistentFlags().Set("mcp-server", "true"))
 	err := cmd.RunE(cmd, nil)
 	require.NoError(t, err, "a context.Canceled server return is a clean shutdown and must not surface as an error (SLO 3, kubestellar-mcp#1918)")
 }
@@ -100,12 +100,12 @@ func TestDeployMCPServerStillErrorsOnRealServerError(t *testing.T) {
 		runMCPServer = oldRun
 	})
 
-	mcpServer = true
 	runMCPServer = func(ctx context.Context) error {
 		return errors.New("real transport failure")
 	}
 
 	cmd := NewRootCommand()
+	require.NoError(t, cmd.PersistentFlags().Set("mcp-server", "true"))
 	err := cmd.RunE(cmd, nil)
 	require.Error(t, err, "a non-cancellation server error must keep the error return")
 }

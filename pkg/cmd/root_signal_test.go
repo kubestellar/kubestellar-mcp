@@ -251,8 +251,11 @@ func TestRootRunMCPServerTreatsContextCanceledAsCleanExit(t *testing.T) {
 		exitFunc = oldExitFunc
 	})
 
-	mcpServer = true
 	configFlags = genericclioptions.NewConfigFlags(true)
+	// The flag is set through the command, not the package var:
+	// rootCmd.PersistentFlags().BoolVar resets mcpServer to its default
+	// at registration, so a var assignment made before Run is discarded.
+	require.NoError(t, rootCmd.PersistentFlags().Set("mcp-server", "true"))
 
 	exited := false
 	exitFunc = func(int) { exited = true }
@@ -283,8 +286,8 @@ func TestRootRunMCPServerStillExitsOneOnRealServerError(t *testing.T) {
 		exitFunc = oldExitFunc
 	})
 
-	mcpServer = true
 	configFlags = genericclioptions.NewConfigFlags(true)
+	require.NoError(t, rootCmd.PersistentFlags().Set("mcp-server", "true"))
 
 	exitCode := 0
 	exitFunc = func(code int) { exitCode = code }
