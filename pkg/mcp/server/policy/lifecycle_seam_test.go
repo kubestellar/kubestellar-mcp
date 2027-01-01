@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"reflect"
 	"testing"
 	"time"
 )
@@ -11,15 +12,17 @@ import (
 // in the package runs, or a later test silently inherits the stub and the
 // real delay stops being exercised anywhere in the unit suite. Mirrors the
 // restore-assertion shape of netguard's
-// TestResolveAndBlockDefaultResolverAndDeadline.
+// TestResolveAndBlockDefaultResolverAndDeadline. Func values cannot be
+// compared with == (only to nil), so the restore assertion reads the seam's
+// code pointer through reflect - same identity, no behavioural call.
 func TestOwnershipCRDSettleWaitSeamRestored(t *testing.T) {
-	orig := ownershipCRDSettleWait
-	if orig == nil {
+	orig := reflect.ValueOf(ownershipCRDSettleWait).Pointer()
+	if orig == 0 {
 		t.Fatal("production ownershipCRDSettleWait seam must be non-nil")
 	}
 
 	skipOwnershipCRDSettleWait(t)
-	if ownershipCRDSettleWait == orig {
+	if reflect.ValueOf(ownershipCRDSettleWait).Pointer() == orig {
 		t.Fatal("skipOwnershipCRDSettleWait did not replace the seam")
 	}
 
@@ -27,7 +30,7 @@ func TestOwnershipCRDSettleWaitSeamRestored(t *testing.T) {
 	// registered cleanups through a nested subtest that returns first.
 	t.Run("cleanup restores", func(t *testing.T) {
 		t.Cleanup(func() {
-			if ownershipCRDSettleWait != orig {
+			if reflect.ValueOf(ownershipCRDSettleWait).Pointer() != orig {
 				t.Fatal("seam not restored after cleanup")
 			}
 		})
