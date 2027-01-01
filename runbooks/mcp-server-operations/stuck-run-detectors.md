@@ -477,8 +477,9 @@ safeguards); this file carries the detector family:
    #1551 filed is the same workflow family's cousin, a run that
    never started at all rather than one that concluded
    `startup_failure`).
-   **Both halves are wired** (#1712, the table widened to its
-   seven members by #1715): the
+   **Both halves are wired** (#1712, the table widened to seven
+   members by #1715 and to eight by the tap-#1294-ported dispatch
+   widening): the
    `event-caller-failure-count` mode of
    `scripts/startup_failure_patrol.sh` counts the window's
    `startup_failure` runs whose workflow name is in the script's
@@ -524,7 +525,7 @@ safeguards); this file carries the detector family:
    ```
    A non-zero count is the alarm: read the run's workflow name
    against `EVENT_CALLER_WATCH_TABLE`, open the run from
-   `gh api "repos/kubestellar/kubestellar-mcp/actions/runs?status=startup_failure&created=<since>..<until>" --jq '.workflow_runs[] | select(.name as $n | ["Add Help Wanted Label","AI Fix with Copilot","Assignment Helper","Copilot DCO","Feedback Wanted","Greetings","Label Helper"] | index($n)) | [.id, .name, .created_at, .html_url] | @tsv'`,
+   `gh api "repos/kubestellar/kubestellar-mcp/actions/runs?status=startup_failure&created=<since>..<until>" --jq '.workflow_runs[] | select(.name as $n | ["Add Help Wanted Label","AI Fix with Copilot","Assignment Helper","Copilot PR Automation","Copilot DCO","Feedback Wanted","Greetings","Label Helper"] | index($n)) | [.id, .name, .created_at, .html_url] | @tsv'`,
    and fix the caller's `uses:` pin or its callee contract (the
    #567/#877 playbook: confirm the reusable exists at the pinned
    SHA before re-pinning). A `startup_failure` run has no jobs and

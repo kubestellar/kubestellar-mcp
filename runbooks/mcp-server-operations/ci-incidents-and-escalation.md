@@ -552,13 +552,16 @@ the SHA/ref `pr-verifier.yml` currently points to.
 
 A further class of the same family sits outside this section's
 burst detector too, and now has its own: the **event-triggered
-reusable-caller class** - the seven workflows that fire on
-`issues`, `issue_comment` or `pull_request` events and delegate to
+reusable-caller class** - the eight workflows that fire on
+`issues`, `issue_comment`, `pull_request` or `workflow_dispatch`
+events and delegate to
 `kubestellar/infra` reusables at pinned SHAs (add-help-wanted,
-ai-fix, assignment-helper, copilot-dco, feedback, greetings,
-label-helper; the #1715 widening added ai-fix and greetings, whose
-`issues`-event runs the burst projection drops even though their
-`pull_request_target` runs are counted there). Their
+ai-fix, assignment-helper, copilot-automation, copilot-dco,
+feedback, greetings, label-helper; the #1715 widening added ai-fix
+and greetings, whose `issues`-event runs the burst projection
+drops even though their `pull_request_target` runs are counted
+there, and the tap-#1294-ported widening added copilot-automation,
+whose dispatched runs the same event filter drops). Their
 event-run startup failures are invisible to the burst patrol's
 `event=pull_request_target` filter (a server-side filter, the API
 itself drops those runs), to every liveness leg (they have no
@@ -610,14 +613,18 @@ in the repository and was, before the #1712/#1715 widening below,
 found only by looking at the Actions tab. One scheduled canary arm
 now sees part of it as a side effect: since #1715 the canary's
 `Check for event-caller startup failures` step (#1712's detector,
-widened to the seven-member class) counts `startup_failure` runs by
+widened to the seven-member class by #1715 and to eight by the
+tap-#1294-ported dispatch widening) counts `startup_failure` runs by
 workflow NAME with no server-side event filter, so a burst's
 `greetings.yml` and `ai-fix.yml` runs (two of the four) would redden
 that step and file the event-caller tracker - a second signal for
 those two workflows' prt runs, not a burst gate: it does not size
 the burst, distinguish the four-workflow signature, or file the
-burst tracker; `pr-verifier.yml` and `copilot-automation.yml` stay
-invisible to it entirely. Four workflows
+burst tracker; `pr-verifier.yml` stays invisible to it entirely
+(`copilot-automation.yml` joined the step's watch table with the
+#1294-ported widening, so its dispatched startup_failure runs
+redden it too - a third side-effect signal, still not a burst
+gate). Four workflows
 in this repository trigger on `pull_request_target`: `pr-verifier.yml`,
 `greetings.yml`, `ai-fix.yml`, and `copilot-automation.yml` (the
 `scripts/__tests__/pr-target-burst-doc-drift.test.sh` drift test pins this

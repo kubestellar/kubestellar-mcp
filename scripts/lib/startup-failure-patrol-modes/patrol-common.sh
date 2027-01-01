@@ -169,8 +169,9 @@ STUCK_INPROGRESS_ACTION_VOCABULARY="none|issue|comment|unknown"
 PATROL_ACTION_VOCABULARY="unknown|skipped|commented|filed|comment|clean-window-all-clear|clean-window-no-tracker"
 
 # The watch table for the event-caller-failure-count mode (#1712,
-# the kb #4311 port, widened to the seven-member class by #1715):
-# the seven event-triggered workflows that delegate their entire
+# the kb #4311 port, widened to the seven-member class by #1715
+# and to eight by the tap-#1294-ported dispatch widening):
+# the eight event-triggered workflows that delegate their entire
 # job body to kubestellar/infra reusables at pinned SHAs and whose
 # EVENT-TRIGGERED runs sit outside every startup-failure detector
 # this repository runs. Two columns, both load-bearing:

@@ -4,8 +4,9 @@
 # Drift tests pinning the event-caller-failure-count mode's
 # EVENT_CALLER_WATCH_TABLE to the repository's actual workflow
 # state, in both directions (kubestellar-mcp#1712, widened to the
-# seven-member class by kubestellar-mcp#1715, the console-kb
-# #4311 / kubestellar/console #26039 sibling class: the seven
+# seven-member class by kubestellar-mcp#1715 and to eight by the
+# tap-#1294-ported dispatch widening, the console-kb
+# #4311 / kubestellar/console #26039 sibling class: the eight
 # event-triggered reusable-caller workflows whose event runs no
 # startup-failure detector this repository runs can see).
 #
@@ -29,14 +30,17 @@
 #     name the Actions API reports, which is the workflow file's
 #     top-level `name:`, not the file name - a rename that leaves
 #     the file name alone silently stops the entry from counting);
-#   - every .github/workflows/*.yml that fires on one of the three
+#   - every .github/workflows/*.yml that fires on one of the
 #     event triggers the class covers (`issues`, `issue_comment`,
-#     `pull_request`), delegates its job body to a
-#     `kubestellar/infra` reusable (the stale-pin shape that
+#     `pull_request`, or `workflow_dispatch` beside
+#     `pull_request_target` - the #1294 boundary: a dispatched run
+#     is an event run the burst projection drops, so prt+dispatch
+#     is in class the same way a class trigger is), delegates its
+#     job body to a `kubestellar/infra` reusable (the stale-pin shape that
 #     produced both recorded incident classes, the #567/#877
 #     nonexistent-callee startup failures and the Dec 5-7
 #     org-wide burst), AND is not already covered by another
-#     startup-failure detector must be in the table: an eighth
+#     startup-failure detector must be in the table: a ninth
 #     caller landing un-enumerated fails here.
 #
 # What "already covered by another detector" means in THIS
@@ -262,18 +266,33 @@ else
 fi
 
 # Case 2: every unlisted event-triggered infra-delegating workflow
-# is in the table (an eighth caller cannot land un-enumerated). A
+# is in the table (a ninth caller cannot land un-enumerated). A
 # workflow already inside another startup-failure detector's class
 # for EVERY event it can fire on (pull_request_target-only events,
 # or a schedule with its own notify job) is covered and skipped.
 # The #1715 rule: a workflow that fires on a class trigger stays
 # in the class even when it also carries pull_request_target - the
 # burst projection covers its prt runs only, never its
-# issues/issue_comment/pull_request ones.
+# issues/issue_comment/pull_request ones. The #1294 rule this
+# suite's own review paid for: the admission gate must key on the
+# same boundary prt_only_events does, or the enforcement arm is
+# narrower than the rule it exists to force - the pre-fix gate
+# required a class trigger before anything else, so an infra-
+# delegating workflow carrying only prt+dispatch triggers
+# (copilot-automation's exact shape) never entered the walk and
+# the widened boundary had no forcing function. A file carrying
+# pull_request_target beside workflow_dispatch is admitted by the
+# has_dispatch_trigger arm below.
+has_dispatch_trigger() {
+  grep -Eq '^  workflow_dispatch:' "$1"
+}
 unlisted=""
 for wf in "$WORKFLOWS_DIR"/*.yml; do
   wf_name="$(basename "$wf")"
-  has_class_trigger "$wf" || continue
+  if ! has_class_trigger "$wf" \
+    && ! { has_dispatch_trigger "$wf" && has_pr_target_trigger "$wf"; }; then
+    continue
+  fi
   uses_infra_reusable "$wf" || continue
   prt_only_events "$wf" && continue
   has_schedule "$wf" && continue
@@ -293,7 +312,7 @@ if [ -z "$unlisted" ]; then
   pass "every unlisted event-triggered infra-delegating workflow is in the table"
 else
   fail "event-triggered infra-delegating workflows missing from the table:$unlisted" \
-    "these fire on issues/issue_comment/pull_request events, delegate to a kubestellar/infra reusable, and no other startup-failure detector covers those event runs (the #1712 class, #1715's boundary); add each to EVENT_CALLER_WATCH_TABLE in scripts/startup_failure_patrol.sh or record why it is out of class"
+    "these fire on issues/issue_comment/pull_request events, or carry workflow_dispatch beside pull_request_target (whose dispatched runs the burst projection drops - the #1294 boundary), delegate to a kubestellar/infra reusable, and no other startup-failure detector covers those event runs (the #1712 class, #1715's and #1294's boundaries); add each to EVENT_CALLER_WATCH_TABLE in scripts/startup_failure_patrol.sh or record why it is out of class"
 fi
 
 # Case 3: no table entry duplicates another detector's class (a

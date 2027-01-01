@@ -82,15 +82,16 @@ patrol_run_stuck_queued_count() {
 
 patrol_run_event_caller_failure_count() {
     # The event-triggered reusable-caller observer (#1712, widened
-    # to the seven-member class by #1715, the console-kb #4311 /
+    # to the seven-member class by #1715 and to eight by the
+    # tap-#1294-ported dispatch widening, the console-kb #4311 /
     # console #26039 sibling class): counts the window's
     # startup_failure runs whose workflow name is in
     # EVENT_CALLER_WATCH_TABLE. No other detector can see this
     # class - the four-layer blindness the mode's header comment
     # documents - so the count is the only signal a stale infra pin
-    # or a callee contract change on one of the seven callers can
+    # or a callee contract change on one of the eight callers can
     # produce. The query is ONE repository-wide runs call (the
-    # `?workflow_id=` form would need seven), with the name filter
+    # `?workflow_id=` form would need eight), with the name filter
     # riding in the --jq projection (the same split the burst class
     # established) and BOTH window ends bounded server-side:
     # `created=<since>..<until>` (an open-ended `..*` page serves
