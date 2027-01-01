@@ -23,6 +23,7 @@ import (
 // enforce writeup (tools_policy.go: default: sb.WriteString("The policy is in
 // **enforce** mode…")).
 func TestToolInstallOwnershipPolicy_EnforceMode(t *testing.T) {
+	skipOwnershipCRDSettleWait(t)
 	server := newPolicyTestServer(nil, nil)
 	result, rpcErr := callTool(t, server, "install_ownership_policy", map[string]interface{}{
 		"cluster": "test",
@@ -47,6 +48,7 @@ func TestToolInstallOwnershipPolicy_EnforceMode(t *testing.T) {
 // branch: when the "openshift" namespace exists, the excluded-namespace list
 // is expanded with the openshift-* system namespaces.
 func TestToolInstallOwnershipPolicy_OpenShiftDetection(t *testing.T) {
+	skipOwnershipCRDSettleWait(t)
 	openshiftNS := &corev1.Namespace{
 		ObjectMeta: metav1.ObjectMeta{Name: "openshift"},
 	}
@@ -72,6 +74,7 @@ func TestToolInstallOwnershipPolicy_OpenShiftDetection(t *testing.T) {
 // "already exists" branch on the ConstraintTemplate Create — the code falls
 // through to Update() and reports "Updated ✓".
 func TestToolInstallOwnershipPolicy_ConstraintTemplateAlreadyExists(t *testing.T) {
+	skipOwnershipCRDSettleWait(t)
 	// Preload a ConstraintTemplate object so Create() returns AlreadyExists.
 	existing := &unstructured.Unstructured{
 		Object: map[string]interface{}{
@@ -176,6 +179,7 @@ func TestToolInstallOwnershipPolicy_ConstraintTemplateCreateError(t *testing.T) 
 // non-"already exists" error branch on Constraint Create (after the
 // ConstraintTemplate succeeded).
 func TestToolInstallOwnershipPolicy_ConstraintCreateError(t *testing.T) {
+	skipOwnershipCRDSettleWait(t)
 	fakeK8s := k8sfake.NewSimpleClientset()
 	fakeDyn := dynfake.NewSimpleDynamicClient(dynamicScheme)
 	fakeDyn.PrependReactor("create", "k8srequiredlabels", func(action k8stesting.Action) (bool, runtime.Object, error) {
@@ -206,6 +210,7 @@ func TestToolInstallOwnershipPolicy_ConstraintCreateError(t *testing.T) {
 // AlreadyExists-shaped error on Create; the code then Get()s and Update()s
 // the constraint in place.
 func TestToolInstallOwnershipPolicy_ConstraintAlreadyExists(t *testing.T) {
+	skipOwnershipCRDSettleWait(t)
 	// Preload the existing constraint so the subsequent Get() succeeds.
 	existing := &unstructured.Unstructured{
 		Object: map[string]interface{}{

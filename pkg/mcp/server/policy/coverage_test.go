@@ -61,6 +61,7 @@ func TestToolInstallOwnershipPolicy_DynamicClientError(t *testing.T) {
 }
 
 func TestToolInstallOwnershipPolicy_Success(t *testing.T) {
+	skipOwnershipCRDSettleWait(t)
 	fakeK8s := k8sfake.NewSimpleClientset()
 	fakeDyn := dynfake.NewSimpleDynamicClient(dynamicScheme)
 	server := &testServer{
@@ -89,6 +90,7 @@ func TestToolInstallOwnershipPolicy_Success(t *testing.T) {
 }
 
 func TestToolInstallOwnershipPolicy_WithCustomLabels(t *testing.T) {
+	skipOwnershipCRDSettleWait(t)
 	fakeK8s := k8sfake.NewSimpleClientset()
 	fakeDyn := dynfake.NewSimpleDynamicClient(dynamicScheme)
 	server := &testServer{

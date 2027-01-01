@@ -68,3 +68,18 @@ func callTool(t *testing.T, s *testServer, tool string, args map[string]interfac
 		IsError: isError,
 	}, nil
 }
+
+// skipOwnershipCRDSettleWait collapses the 2s CRD settle delay
+// toolInstallOwnershipPolicy waits between creating the ConstraintTemplate
+// and creating the Constraint (kubestellar-mcp#1924): the fake dynamic
+// client establishes the CRD instantly, so in the unit suite the delay is
+// dead wall-clock time (18s of the package's 19.1s CI budget at the time
+// of filing, 9 tests x 2.00s). Restored via t.Cleanup so a failing test
+// cannot leak the stub into its neighbours; the integration suite does
+// not stub it and keeps the real settle behaviour.
+func skipOwnershipCRDSettleWait(t *testing.T) {
+	t.Helper()
+	orig := ownershipCRDSettleWait
+	ownershipCRDSettleWait = func() {}
+	t.Cleanup(func() { ownershipCRDSettleWait = orig })
+}

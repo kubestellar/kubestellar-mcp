@@ -58,6 +58,7 @@ func newAlreadyExistsOnCreate(fakeDyn *dynfake.FakeDynamicClient, resource strin
 // "Failed to update ConstraintTemplate" instead of printing the truncated
 // success banner.
 func TestToolInstallOwnershipPolicy_ConstraintTemplateUpdateError(t *testing.T) {
+	skipOwnershipCRDSettleWait(t)
 	existing := &unstructured.Unstructured{
 		Object: map[string]interface{}{
 			"apiVersion": constraintTemplateAPIVersion,
@@ -99,6 +100,7 @@ func TestToolInstallOwnershipPolicy_ConstraintTemplateUpdateError(t *testing.T) 
 // the constraint's Create reports "already exists": the follow-up Get fails
 // and the tool must bail out with "Failed to get existing constraint".
 func TestToolInstallOwnershipPolicy_ConstraintGetError(t *testing.T) {
+	skipOwnershipCRDSettleWait(t)
 	fakeDyn := dynfake.NewSimpleDynamicClient(dynamicScheme)
 	newAlreadyExistsOnCreate(fakeDyn, "k8srequiredlabels")
 	fakeDyn.PrependReactor("get", "k8srequiredlabels", func(action k8stesting.Action) (bool, runtime.Object, error) {
@@ -125,6 +127,7 @@ func TestToolInstallOwnershipPolicy_ConstraintGetError(t *testing.T) {
 // resource version and Update fails: the tool must bail out with
 // "Failed to update Constraint" rather than claim the constraint was updated.
 func TestToolInstallOwnershipPolicy_ConstraintUpdateError(t *testing.T) {
+	skipOwnershipCRDSettleWait(t)
 	existing := &unstructured.Unstructured{
 		Object: map[string]interface{}{
 			"apiVersion": constraintAPIVersion,

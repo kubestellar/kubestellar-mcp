@@ -2,6 +2,8 @@
 
 ### Changed
 
+- The unit suite no longer pays the ownership-policy install path's fixed 2s CRD settle delay on every test that reaches the constraint-create stage (kubestellar-mcp#1924): `toolInstallOwnershipPolicy`'s `time.Sleep(2 * time.Second)` between the ConstraintTemplate create and the Constraint create is now an injectable package seam (`ownershipCRDSettleWait`, the same pattern as `helmHostResolver` and `netguard.DefaultResolver`), and the unit tests stub it to a no-op via a `t.Cleanup`-restored helper (`skipOwnershipCRDSettleWait`). Production behaviour is unchanged - the seam's default body is the same 2s sleep, pinned by a new test that asserts the default sleeps >= 2s, and a restore-discipline test asserts the stub cannot leak across tests. The integration suite keeps the real delay. Measured effect: `pkg/mcp/server/policy` was the unit suite's slowest package at 19.1s of which 18s was the sleep (9 tests x 2.00s, CI run 53130107873); the package now runs in ~1.5s.
+
 ### Added
 
 ### Fixed
