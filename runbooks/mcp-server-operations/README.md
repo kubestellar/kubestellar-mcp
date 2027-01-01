@@ -61,17 +61,22 @@ kubestellar-ops --mcp-server --kubeconfig /path/to/kubeconfig
 
 ### Stop
 
-Send `SIGTERM` or `SIGINT` to the process. The server performs a graceful shutdown:
+Send `SIGTERM` or `SIGINT` to the process. The server performs a graceful shutdown: the signal cancels the server's context, the rpc loop's cancellable-read seam (`pkg/mcp/rpcloop`, kubestellar-mcp#1918) unblocks a read waiting on an idle stdin, and the process exits 0 within the SLO 3 5-second window:
 
 ```bash
 kill -TERM <pid>
+# exit code 0, klog line "MCP server stopped after shutdown signal"
 ```
+
+If the exit is slow or the code is 1, read the last klog lines: "MCP server stopped with an error" names the loop's error (a scan error, not a signal), while a hang with no further output means the cancellable-read seam regressed (see SLO 3's Measurement paragraph in `docs/slo.md` for the two rpcloop tests that pin it).
 
 In Docker:
 
 ```bash
 docker stop <container_id>
 ```
+
+`docker stop` sends SIGTERM to the image's PID 1 (the server, per the Dockerfile ENTRYPOINT) and waits 10 seconds before SIGKILL; the 5-second SLO 3 window means the graceful path completes inside that grace period.
 
 ---
 

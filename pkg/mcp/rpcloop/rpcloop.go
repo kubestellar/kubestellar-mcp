@@ -102,6 +102,18 @@ func (l *Loop) effectiveMaxFrameSize() int {
 // Run returns nil on a clean EOF (matching both pre-existing servers'
 // behavior of treating end-of-input as graceful shutdown, not an error),
 // ctx.Err() if ctx was done, or the underlying scan error otherwise.
+//
+// Cancellation is observable from inside a blocked read: the scanner is fed
+// through an internal io.Pipe written by a feeder goroutine (copying from
+// the loop's real reader) and closed by a ctx watcher, so a Scan() blocked
+// on an idle stdin (an MCP client holding its write end open without
+// sending anything) returns promptly after cancellation instead of waiting
+// for the peer to close the transport (kubestellar-mcp#1918). A feeder
+// still blocked reading the real reader when Run returns early (an
+// oversized-frame scan error) is deliberately not joined: waiting for it
+// would reintroduce the unbounded shutdown this seam exists to end. Its
+// lifetime is bounded by the real reader's own end, which always arrives
+// no later than process exit.
 func (l *Loop) Run(ctx context.Context, handler Handler) error {
 	// Checked before the first read as well as on every iteration: a
 	// caller that cancels ctx before Run starts must observe ctx.Err(),
@@ -114,7 +126,58 @@ func (l *Loop) Run(ctx context.Context, handler Handler) error {
 
 	maxFrameSize := l.effectiveMaxFrameSize()
 
-	scanner := bufio.NewScanner(l.reader)
+	// Cancellable read: bufio.Scanner has no deadline support, so a
+	// Scan() sitting in the read syscall on an idle stdin cannot observe
+	// a cancellation issued while it blocks (the inter-iteration
+	// ctx.Done() check below only runs between completed scans). The
+	// pipe gives the watcher a write-side handle that ends the pending
+	// read without touching the real reader - os.Stdin cannot be Closed
+	// here, both because the process may need it again and because
+	// closing another goroutine's read source is not this loop's to do.
+	// io.Pipe writes are synchronous and unbuffered, so the feeder's
+	// Write hands bytes directly to the scanner's pending Read: no frame
+	// is dropped, reordered, or duplicated by the seam, and the
+	// scanner's single reader preserves the line framing the protocol
+	// requires.
+	pipeReader, pipeWriter := io.Pipe()
+	feedDone := make(chan struct{})
+	go func() {
+		defer close(feedDone)
+		// Feeder: copies the real reader into the pipe until it ends
+		// (EOF or error), then propagates that end to the scanner so the
+		// loop's own EOF/error semantics survive the seam. The goroutine
+		// also exits when a cancellation (or Run's early return) closed
+		// the pipe first: its next Write returns io.ErrClosedPipe.
+		_, copyErr := io.Copy(pipeWriter, l.reader)
+		_ = pipeWriter.CloseWithError(copyErr)
+	}()
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		select {
+		case <-ctx.Done():
+			// Ends the scanner's pending read; the loop's ctx arm (or,
+			// when the close races the last completed scan, the tail
+			// return below) governs the exit.
+			_ = pipeWriter.CloseWithError(ctx.Err())
+		case <-feedDone:
+			// The feeder finished first (EOF/error already propagated);
+			// nothing left to watch. Without this arm a clean EOF would
+			// leave the watcher blocked on ctx forever and Run's
+			// deferred join would deadlock the exit path.
+		}
+	}()
+	defer func() {
+		// Early-return release (oversized-frame scan error, or any
+		// future handler-driven return): the close releases a feeder
+		// blocked writing to the pipe, and the watcher via feedDone or
+		// its own ctx arm. The feeder blocked READING the real reader is
+		// not waited for, per the godoc above.
+		_ = pipeWriter.CloseWithError(nil)
+		<-watchDone
+	}()
+
+	scanner := bufio.NewScanner(pipeReader)
 	// bufio.Scanner.Buffer documents that the effective maximum token size
 	// is the larger of the two arguments - cap(buf) and max - so an
 	// initial buffer capacity greater than maxFrameSize would silently
@@ -169,7 +232,15 @@ func (l *Loop) Run(ctx context.Context, handler Handler) error {
 		return err
 	}
 
-	return nil
+	// Scan returned false without a scanner error: either the real reader
+	// ended (clean EOF - the pre-existing nil return below) or the ctx
+	// watcher closed the pipe to unblock a read that was sitting on an
+	// idle stdin. The inter-iteration ctx arm above only runs between
+	// completed scans, so a cancellation that arrived during the blocked
+	// read is detected here instead: ctx.Err() is the single source of
+	// truth for both paths, and a non-canceled ctx keeps the clean-EOF
+	// nil return the godoc documents.
+	return ctx.Err()
 }
 
 // send marshals and writes resp followed by a newline, serialized by l's

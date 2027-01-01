@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"io"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
@@ -453,4 +455,63 @@ func TestLoopRunRecordsResponseWriteFailureMetric(t *testing.T) {
 
 	after := testutil.ToFloat64(metrics.ResponseWriteFailuresTotal)
 	assert.Equal(t, before+1, after, "one dispatched request with a broken transport must record exactly one increment")
+}
+
+// TestLoopRunReturnsOnCancelWhileReadBlocked covers the SLO 3 window the
+// inter-iteration ctx check cannot see: a cancellation issued while Scan()
+// is blocked in the read syscall on an idle reader (kubestellar-mcp#1918).
+// The reader is a pipe held open with no data, so before the cancellable
+// read seam landed, Run stayed in the blocked read until the peer closed
+// the transport - the process outlived SIGTERM by the peer's lifetime.
+// The test cancels ctx while the read is blocked and requires Run to
+// return context.Canceled within a bound well under SLO 3's 5 seconds.
+func TestLoopRunReturnsOnCancelWhileReadBlocked(t *testing.T) {
+	// An os.Pipe whose write end the test keeps open: the loop's feeder
+	// blocks reading it exactly the way it blocks an idle stdin.
+	pipeReader, pipeWriter := io.Pipe()
+	defer func() { _ = pipeWriter.Close() }()
+
+	var output bytes.Buffer
+	loop := NewLoop(pipeReader, &output)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	runDone := make(chan error, 1)
+	go func() { runDone <- loop.Run(ctx, echoHandler(t)) }()
+
+	// Give Run time to reach the blocked read (the feeder's io.Copy on
+	// the data-less pipe). The sleep is a settle, not the assertion: the
+	// bound below is what fails without the seam, because without it the
+	// cancel is never observed until pipeWriter closes (never, within
+	// this test, until the deferred cleanup).
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+
+	select {
+	case err := <-runDone:
+		assert.ErrorIs(t, err, context.Canceled)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not return within 5s of ctx cancellation while the read was blocked - the SLO 3 exit window (kubestellar-mcp#1918) regressed")
+	}
+}
+
+// TestLoopRunCleanEOFDuringCancellableRead guards the seam's other edge: a
+// reader that ends on its own (no cancellation) must still end Run as a
+// clean EOF, and quickly - the seam must not hold the exit open waiting on
+// a watcher that only a cancellation would release.
+func TestLoopRunCleanEOFDuringCancellableRead(t *testing.T) {
+	var input bytes.Buffer
+	input.WriteString(marshalLine(t, protocol.Request{JSONRPC: "2.0", ID: 1, Method: "initialize"}))
+
+	var output bytes.Buffer
+	loop := NewLoop(&input, &output)
+
+	runDone := make(chan error, 1)
+	go func() { runDone <- loop.Run(context.Background(), echoHandler(t)) }()
+
+	select {
+	case err := <-runDone:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not return on clean EOF within 5s - the cancellable-read seam holds the exit open")
+	}
 }

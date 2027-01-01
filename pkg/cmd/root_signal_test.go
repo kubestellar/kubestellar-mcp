@@ -2,11 +2,13 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"os"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
 )
@@ -231,4 +233,69 @@ func TestRootRunMCPServerDrainsSIGPIPEChannel(t *testing.T) {
 		}
 	}
 	t.Fatal("SIGPIPE channel never drained; the drain goroutine is not running")
+}
+
+// TestRootRunMCPServerTreatsContextCanceledAsCleanExit pins the exit-code
+// half of SLO 3 (kubestellar-mcp#1918): a server loop that returns
+// context.Canceled is a signal-initiated shutdown, so the command must NOT
+// take the error exit (exitFunc(1)) - the process exits 0 with the
+// "stopped after shutdown signal" log line. Before this arm, every
+// SIGTERM exit was exit 1 with "MCP server stopped with an error".
+func TestRootRunMCPServerTreatsContextCanceledAsCleanExit(t *testing.T) {
+	oldMCPServer, oldConfigFlags := mcpServer, configFlags
+	oldNewMCPServer, oldExitFunc := newMCPServer, exitFunc
+	t.Cleanup(func() {
+		mcpServer = oldMCPServer
+		configFlags = oldConfigFlags
+		newMCPServer = oldNewMCPServer
+		exitFunc = oldExitFunc
+	})
+
+	mcpServer = true
+	configFlags = genericclioptions.NewConfigFlags(true)
+
+	exited := false
+	exitFunc = func(int) { exited = true }
+
+	// No signal is delivered: the runner itself returns the cancellation
+	// the signal goroutine would have produced.
+	newMCPServer = func(string) mcpServerRunner {
+		return fakeMCPRunner{runFn: func(ctx context.Context) error {
+			return context.Canceled
+		}}
+	}
+
+	rootCmd.Run(rootCmd, nil)
+
+	assert.False(t, exited, "a context.Canceled server return is a clean shutdown and must not exit 1 (SLO 3, kubestellar-mcp#1918)")
+}
+
+// TestRootRunMCPServerStillExitsOneOnRealServerError pins the other side of
+// the same arm: an error that is NOT context.Canceled keeps the error exit,
+// so the clean-shutdown carve-out cannot swallow real failures.
+func TestRootRunMCPServerStillExitsOneOnRealServerError(t *testing.T) {
+	oldMCPServer, oldConfigFlags := mcpServer, configFlags
+	oldNewMCPServer, oldExitFunc := newMCPServer, exitFunc
+	t.Cleanup(func() {
+		mcpServer = oldMCPServer
+		configFlags = oldConfigFlags
+		newMCPServer = oldNewMCPServer
+		exitFunc = oldExitFunc
+	})
+
+	mcpServer = true
+	configFlags = genericclioptions.NewConfigFlags(true)
+
+	exitCode := 0
+	exitFunc = func(code int) { exitCode = code }
+
+	newMCPServer = func(string) mcpServerRunner {
+		return fakeMCPRunner{runFn: func(ctx context.Context) error {
+			return errors.New("real transport failure")
+		}}
+	}
+
+	rootCmd.Run(rootCmd, nil)
+
+	assert.Equal(t, 1, exitCode, "a non-cancellation server error must keep the exit-1 error path")
 }

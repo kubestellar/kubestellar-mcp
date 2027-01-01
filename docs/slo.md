@@ -49,11 +49,11 @@ This document defines Service Level Indicators (SLIs) and Service Level Objectiv
 
 **SLI:** The `kubestellar-ops` process exits cleanly (exit code 0) on `SIGTERM` within 5 seconds.
 
-**Measurement:** Verified in CI via `make test` and integration test suites.
+**Measurement:** Verified in CI via `make test` and integration test suites. Two properties are pinned by the rpcloop suite since kubestellar-mcp#1918: `TestLoopRunReturnsOnCancelWhileReadBlocked` requires the loop to return within the 5-second bound when the context is canceled while the read is blocked on an idle stdin (the window the inter-iteration context check could not see), and `TestLoopRunCleanEOFDuringCancellableRead` requires the clean-EOF exit to stay fast. The exit-code half (cancellation exits 0, not 1) is enforced at the command layer: `pkg/cmd/root.go` and `pkg/deploy/cmd/root.go` treat `context.Canceled` from the server loop as the clean signal-initiated shutdown and log it as such.
 
 **Objective:** 100% of graceful shutdown signals result in clean process exit within 5 seconds.
 
-**Also applies to `kubestellar-deploy`:** `pkg/deploy/cmd/root.go` now wires the identical `signal.Notify(syscall.SIGINT, syscall.SIGTERM)` → context-cancellation pattern as `kubestellar-ops` (`pkg/cmd/root.go`), so `kubestellar-deploy` exits cleanly and runs its deferred metrics-server shutdown on the same signals. This SLO's SLI/objective apply to both binaries.
+**Also applies to `kubestellar-deploy`:** `pkg/deploy/cmd/root.go` now wires the identical `signal.Notify(syscall.SIGINT, syscall.SIGTERM)` → context-cancellation pattern as `kubestellar-ops` (`pkg/cmd/root.go`), so `kubestellar-deploy` exits cleanly and runs its deferred metrics-server shutdown on the same signals. This SLO's SLI/objective apply to both binaries. Both binaries share `pkg/mcp/rpcloop`'s cancellable-read seam, so a shutdown signal reaches a blocked read on either server.
 
 ---
 
