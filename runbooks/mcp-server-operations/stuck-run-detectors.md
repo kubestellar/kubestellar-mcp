@@ -509,7 +509,7 @@ safeguards); this file carries the detector family:
    dead caller reds the canary run. The watch table is pinned in
    both directions by
    `scripts/__tests__/event-caller-watch-table-drift.test.sh`: a
-   deleted workflow file leaves a stale entry, and an eighth
+   deleted workflow file leaves a stale entry, and a ninth
    event-triggered infra-delegating caller whose event runs no
    other detector covers lands un-enumerated. The canary's `CANARY_SUMMARY`
    record carries the window's verdict in its `event_caller_status`/

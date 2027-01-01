@@ -282,7 +282,26 @@ fi
 # (copilot-automation's exact shape) never entered the walk and
 # the widened boundary had no forcing function. A file carrying
 # pull_request_target beside workflow_dispatch is admitted by the
-# has_dispatch_trigger arm below.
+# has_dispatch_trigger arm below. That arm's boundary is the
+# ported one and it is deliberately narrower than "any dispatch
+# bearer": a workflow carrying ONLY workflow_dispatch (no prt, no
+# class trigger, no schedule) is skipped by the gate before
+# prt_only_events is ever consulted, so a hypothetical
+# dispatch-only infra-delegating caller's dispatched
+# startup_failure runs would sit in the same four-layer blindness
+# with nothing forcing a table decision. No such workflow exists
+# in the tree today (verified by trigger inventory: every
+# dispatch-bearing infra caller - ai-fix, copilot-automation,
+# scorecard, stale - also carries prt, a class trigger or a
+# schedule), and the ported #1294 boundary scopes the dispatch
+# arm to prt+dispatch because the tap's live instance was a
+# prt+dispatch caller. Backlog note for the day a dispatch-only
+# infra-delegating caller lands: widen this gate's admission
+# condition by dropping the has_pr_target_trigger term so any
+# dispatch bearer enters the walk (one line, the same arm the
+# review-fix pass added for prt+dispatch files) - prt_only_events
+# already treats any workflow_dispatch bearer as not-prt-only,
+# so the rest of the walk needs no change.
 has_dispatch_trigger() {
   grep -Eq '^  workflow_dispatch:' "$1"
 }

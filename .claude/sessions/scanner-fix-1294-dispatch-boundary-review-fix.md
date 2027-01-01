@@ -75,3 +75,47 @@ Full battery 80/80 files green at the fix head; the widened
 Case 2 gate red-first on the simulated prt+dispatch file; ratchet
 strict-mode green; actionlint-equivalent yaml parse OK; module and
 suite syntax OK.
+
+# Attempt 2 (Hive-Fix-Attempt: 2/6), 2027-01-01
+
+## Review findings addressed this pass (on fix head f0bae2d)
+
+1. (correctness/low) Ordinal straggler: stuck-run-detectors.md:512
+   still said "an eighth event-triggered infra-delegating caller"
+   with the table at eight members - the next un-enumerated caller
+   is the ninth. The original widening commit 4bf3fa2 flipped the
+   parallel patrol-common.sh comment ("a ninth") but missed the
+   runbook's copy of the same sentence; the attempt-1 fix pass
+   that claimed to sweep the stragglers also missed it (the
+   CHANGELOG's "five record sites" therefore overclaimed by one).
+   Fixed: "an eighth" -> "a ninth", one word, line-count-neutral
+   (the runbook holds exactly its 615-line ratchet ceiling; no
+   reseed needed - ratchet strict-mode verified green after the
+   edit).
+2. (correctness/info) Dispatch-only infra-delegating callers stay
+   outside the admission gate with no forcing function: verified
+   the reviewer's inventory independently (trigger inventory of
+   all 27 .github/workflows/*.yml - the four dispatch-bearing
+   infra callers ai-fix, copilot-automation, scorecard, stale all
+   carry prt, a class trigger or a schedule; no dispatch-only
+   infra-delegating workflow exists). Per the finding's own text
+   this is the ported class boundary as designed, not a defect
+   this diff introduces - so the fix is the documented backlog
+   note the finding asks for, placed beside the gate it
+   describes: the Case 2 comment now records the boundary's one
+   deliberate hole (a workflow_dispatch-only infra caller is
+   skipped by the gate before prt_only_events is consulted), the
+   trigger-inventory verification, and the one-line widening that
+   closes it (drop the gate's has_pr_target_trigger conjunct).
+   No gate or walk logic changed.
+
+## Verification
+
+Full shell battery 80/80 files green at the new head; the
+watch-table drift suite 6/6 and the wiring suite 9/9 green; the
+ratchet strict-mode walk green (runbook at 615/615, drift suite
+400/800-default); bash -n syntax OK on the edited suite; the
+runbook-anchors suite green. CHANGELOG's [Unreleased] bullet
+extended in place to record the second pass (the sixth record
+site and the documented dispatch-only backlog note) rather than
+renumbering the historical "five record sites" sentence.
