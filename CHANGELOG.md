@@ -1,6 +1,7 @@
 ## [Unreleased]
 
 ### Changed
+- Refreshed the `docs/HOMEBREW.md` migration guide's binary-size figure to the current stable release: the "Smaller binaries" bullet now cites the v0.9.29 linux/amd64 sizes (29-31 MB uncompressed, ~10 MB compressed) instead of the one-release-old v0.9.28 numbers, matching the Homebrew formulas' pinned `0.9.29` while the surrounding claims stay unchanged (the measured sizes are within the same ranges).
 
 ### Added
 
