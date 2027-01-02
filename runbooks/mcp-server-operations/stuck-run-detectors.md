@@ -419,17 +419,20 @@ safeguards); this file carries the detector family:
    holds this paragraph to the workflow's actual wiring state in
    both directions, the same shape the stuck-queued wiring suite
    holds item 1.
-3. **Seven event-triggered reusable-caller workflows sat outside
+3. **Eight event-triggered reusable-caller workflows sat outside
    every startup-failure detector until the event-caller leg
    landed** (kubestellar-mcp#1712, widened to the seven-member
    class by kubestellar-mcp#1715 after the #1712 review's
-   out-of-scope finding, the console-kb #4311 /
+   out-of-scope finding and to eight by the tap-#1294-ported
+   dispatch widening, the console-kb #4311 /
    kubestellar/console #26039 sibling class, the same finding
    family item 1's stuck-queued detector closed for the
    run-that-never-starts class): `add-help-wanted.yml`,
    `ai-fix.yml`, `assignment-helper.yml`, `copilot-dco.yml`,
-   `feedback.yml`, `greetings.yml` and `label-helper.yml` fire on
-   `issues`, `issue_comment` or `pull_request` events and
+   `feedback.yml`, `greetings.yml`, `label-helper.yml` and (since
+   the dispatch widening) `copilot-automation.yml` fire on
+   `issues`, `issue_comment`, `pull_request` or `workflow_dispatch`
+   events and
    delegate their entire job bodies to `kubestellar/infra`
    reusables at pinned SHA `220beeeb` - the
    same stale-pin shape that produced the recorded incident
@@ -474,8 +477,9 @@ safeguards); this file carries the detector family:
    #1551 filed is the same workflow family's cousin, a run that
    never started at all rather than one that concluded
    `startup_failure`).
-   **Both halves are wired** (#1712, the table widened to its
-   seven members by #1715): the
+   **Both halves are wired** (#1712, the table widened to seven
+   members by #1715 and to eight by the tap-#1294-ported dispatch
+   widening): the
    `event-caller-failure-count` mode of
    `scripts/startup_failure_patrol.sh` counts the window's
    `startup_failure` runs whose workflow name is in the script's
@@ -505,7 +509,7 @@ safeguards); this file carries the detector family:
    dead caller reds the canary run. The watch table is pinned in
    both directions by
    `scripts/__tests__/event-caller-watch-table-drift.test.sh`: a
-   deleted workflow file leaves a stale entry, and an eighth
+   deleted workflow file leaves a stale entry, and a ninth
    event-triggered infra-delegating caller whose event runs no
    other detector covers lands un-enumerated. The canary's `CANARY_SUMMARY`
    record carries the window's verdict in its `event_caller_status`/
@@ -521,7 +525,7 @@ safeguards); this file carries the detector family:
    ```
    A non-zero count is the alarm: read the run's workflow name
    against `EVENT_CALLER_WATCH_TABLE`, open the run from
-   `gh api "repos/kubestellar/kubestellar-mcp/actions/runs?status=startup_failure&created=<since>..<until>" --jq '.workflow_runs[] | select(.name as $n | ["Add Help Wanted Label","AI Fix with Copilot","Assignment Helper","Copilot DCO","Feedback Wanted","Greetings","Label Helper"] | index($n)) | [.id, .name, .created_at, .html_url] | @tsv'`,
+   `gh api "repos/kubestellar/kubestellar-mcp/actions/runs?status=startup_failure&created=<since>..<until>" --jq '.workflow_runs[] | select(.name as $n | ["Add Help Wanted Label","AI Fix with Copilot","Assignment Helper","Copilot PR Automation","Copilot DCO","Feedback Wanted","Greetings","Label Helper"] | index($n)) | [.id, .name, .created_at, .html_url] | @tsv'`,
    and fix the caller's `uses:` pin or its callee contract (the
    #567/#877 playbook: confirm the reusable exists at the pinned
    SHA before re-pinning). A `startup_failure` run has no jobs and

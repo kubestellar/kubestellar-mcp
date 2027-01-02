@@ -169,8 +169,9 @@ STUCK_INPROGRESS_ACTION_VOCABULARY="none|issue|comment|unknown"
 PATROL_ACTION_VOCABULARY="unknown|skipped|commented|filed|comment|clean-window-all-clear|clean-window-no-tracker"
 
 # The watch table for the event-caller-failure-count mode (#1712,
-# the kb #4311 port, widened to the seven-member class by #1715):
-# the seven event-triggered workflows that delegate their entire
+# the kb #4311 port, widened to the seven-member class by #1715
+# and to eight by the tap-#1294-ported dispatch widening):
+# the eight event-triggered workflows that delegate their entire
 # job body to kubestellar/infra reusables at pinned SHAs and whose
 # EVENT-TRIGGERED runs sit outside every startup-failure detector
 # this repository runs. Two columns, both load-bearing:
@@ -182,11 +183,11 @@ PATROL_ACTION_VOCABULARY="unknown|skipped|commented|filed|comment|clean-window-a
 #          keys on API names, the same split the burst class's
 #          server-side event filter established; `?workflow_id=`
 #          would need one call per watched workflow).
-# Why these seven and not pr-verifier or copilot-automation (the
-# other two pull_request_target infra callers): the class boundary
+# Why these eight and not pr-verifier (the other
+# pull_request_target infra caller): the class boundary
 # keys on the EVENT a run fired on, not on the workflow's whole
 # trigger set. A workflow whose only event triggers are
-# `pull_request_target` (pr-verifier, copilot-automation) has every
+# `pull_request_target` (pr-verifier) has every
 # event-driven run inside the patrol's burst projection
 # (PATROL_EVENT, event=pull_request_target) and its 26-hour window,
 # so list-runs already counts them. But a workflow that ALSO fires
@@ -199,7 +200,13 @@ PATROL_ACTION_VOCABULARY="unknown|skipped|commented|filed|comment|clean-window-a
 # #1712 files, which #1712's own analysis originally scoped too
 # narrowly by excluding any workflow carrying a
 # pull_request_target trigger at all (#1715, the #1712 review's
-# out-of-scope finding). The class has confirmed instances in this
+# out-of-scope finding), and the #1294-ported widening added
+# copilot-automation.yml for the same reason one layer over: a
+# `workflow_dispatch` trigger produces dispatch runs the burst
+# projection's event filter drops exactly like an `issues` run,
+# so a prt-plus-dispatch caller is in class for its dispatched
+# runs (no dispatched copilot-automation startup_failure run
+# exists on record - the member is preventive). The class has confirmed instances in this
 # repository on both sides of the widening: assignment-helper runs
 # 47900382094 and 47900949422 (2026-12-07T19:2xZ, inside the Dec
 # 5-7 burst window's run) both concluded startup_failure with the
@@ -210,11 +217,12 @@ PATROL_ACTION_VOCABULARY="unknown|skipped|commented|filed|comment|clean-window-a
 # Pinned in BOTH directions by the drift suite
 # scripts/__tests__/event-caller-watch-table-drift.test.sh: an
 # entry whose file or name no longer matches the workflow tree
-# fails, and an eighth event-triggered infra-delegating caller
+# fails, and a ninth event-triggered infra-delegating caller
 # whose event runs no other detector covers lands un-enumerated.
 EVENT_CALLER_WATCH_TABLE="add-help-wanted.yml|Add Help Wanted Label
 ai-fix.yml|AI Fix with Copilot
 assignment-helper.yml|Assignment Helper
+copilot-automation.yml|Copilot PR Automation
 copilot-dco.yml|Copilot DCO
 feedback.yml|Feedback Wanted
 greetings.yml|Greetings

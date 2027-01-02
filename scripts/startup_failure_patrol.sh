@@ -232,13 +232,16 @@
 #     re-measure can never read as a resolved window.
 #   startup_failure_patrol.sh event-caller-failure-count
 #     The event-triggered reusable-caller observer (#1712, widened
-#     to the seven-member class by #1715, the console-kb #4311 /
+#     to the seven-member class by #1715 and to eight by the
+#     tap-#1294-ported dispatch widening, the console-kb #4311 /
 #     console #26039 sibling class, this repository's instance):
 #     counts the window's startup_failure runs whose workflow name
-#     is in EVENT_CALLER_WATCH_TABLE - the seven workflows
-#     (add-help-wanted, ai-fix, assignment-helper, copilot-dco,
+#     is in EVENT_CALLER_WATCH_TABLE - the eight workflows
+#     (add-help-wanted, ai-fix, assignment-helper,
+#     copilot-automation, copilot-dco,
 #     feedback, greetings, label-helper) that fire on `issues`,
-#     `issue_comment` or `pull_request` events and delegate their
+#     `issue_comment`, `pull_request` or `workflow_dispatch`
+#     events and delegate their
 #     job bodies to kubestellar/infra reusables at pinned SHAs, so
 #     no startup-failure detector this repository runs can see
 #     those EVENT-TRIGGERED runs fail at startup: the patrol's

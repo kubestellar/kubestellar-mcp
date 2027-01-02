@@ -4,8 +4,9 @@
 # Drift tests pinning the event-caller-failure-count mode's
 # EVENT_CALLER_WATCH_TABLE to the repository's actual workflow
 # state, in both directions (kubestellar-mcp#1712, widened to the
-# seven-member class by kubestellar-mcp#1715, the console-kb
-# #4311 / kubestellar/console #26039 sibling class: the seven
+# seven-member class by kubestellar-mcp#1715 and to eight by the
+# tap-#1294-ported dispatch widening, the console-kb
+# #4311 / kubestellar/console #26039 sibling class: the eight
 # event-triggered reusable-caller workflows whose event runs no
 # startup-failure detector this repository runs can see).
 #
@@ -29,14 +30,17 @@
 #     name the Actions API reports, which is the workflow file's
 #     top-level `name:`, not the file name - a rename that leaves
 #     the file name alone silently stops the entry from counting);
-#   - every .github/workflows/*.yml that fires on one of the three
+#   - every .github/workflows/*.yml that fires on one of the
 #     event triggers the class covers (`issues`, `issue_comment`,
-#     `pull_request`), delegates its job body to a
-#     `kubestellar/infra` reusable (the stale-pin shape that
+#     `pull_request`, or `workflow_dispatch` beside
+#     `pull_request_target` - the #1294 boundary: a dispatched run
+#     is an event run the burst projection drops, so prt+dispatch
+#     is in class the same way a class trigger is), delegates its
+#     job body to a `kubestellar/infra` reusable (the stale-pin shape that
 #     produced both recorded incident classes, the #567/#877
 #     nonexistent-callee startup failures and the Dec 5-7
 #     org-wide burst), AND is not already covered by another
-#     startup-failure detector must be in the table: an eighth
+#     startup-failure detector must be in the table: a ninth
 #     caller landing un-enumerated fails here.
 #
 # What "already covered by another detector" means in THIS
@@ -61,10 +65,17 @@
 #   - a `schedule:` trigger puts the workflow inside the notify-job
 #     health watch's WATCHED staleness set and its own notify-job
 #     alert - stale.yml and scorecard.yml live there;
-#   - a `workflow_dispatch`/`push`-only trigger has no event-driven
-#     runs to lose - copilot-automation.yml lives there too (a
-#     dispatch-only workflow cannot conclude startup_failure on an
-#     event the trigger never fired).
+#   - a `push`-only trigger has no event-driven runs to lose.
+#     A `workflow_dispatch` trigger is NOT in that set: the tap's
+#     #1294 finding corrected this file's own earlier reasoning
+#     ("a dispatch trigger produces no event-driven runs" is false
+#     for a workflow that carries workflow_dispatch beside
+#     pull_request_target - it produces dispatch runs, and the burst
+#     projection's event filter drops them exactly like an `issues`
+#     run), so copilot-automation.yml joined the watch table with
+#     the #1294-ported widening and a prt-only exclusion now
+#     requires the file to carry no class trigger AND no
+#     workflow_dispatch trigger.
 #
 # The reusable-delegation test is deliberately structural (one of
 # the three class triggers + a `uses: kubestellar/infra` line + not
@@ -182,12 +193,17 @@ has_pr_target_trigger() {
 # pull_request_target (fully inside the burst projection: no
 # `issues`/`issue_comment`/`pull_request` run can exist for it, so
 # the class trigger is the only event-driven run class to lose).
-# workflow_dispatch is ignored here: a dispatch trigger produces
-# no event-driven runs, so it cannot leave a gap (Case 2's
-# has_class_trigger gate already excluded non-class workflows
-# before this is consulted).
+# workflow_dispatch BREAKS prt-only the same way a class trigger
+# does (the #1294 correction, ported from the tap): a dispatched
+# run's event is `workflow_dispatch`, never `pull_request_target`,
+# so the burst projection drops it - the pre-#1294 rule ignored
+# the dispatch trigger on the false reasoning that it produces no
+# event-driven runs, which left copilot-automation.yml's dispatched
+# startup_failure runs in the same four-layer blindness the class
+# exists to close.
 prt_only_events() {
   grep -Eq '^  (issues|issue_comment|pull_request):' "$1" && return 1
+  grep -Eq '^  workflow_dispatch:' "$1" && return 1
   grep -Eq '^  pull_request_target:' "$1"
 }
 
@@ -250,18 +266,52 @@ else
 fi
 
 # Case 2: every unlisted event-triggered infra-delegating workflow
-# is in the table (an eighth caller cannot land un-enumerated). A
+# is in the table (a ninth caller cannot land un-enumerated). A
 # workflow already inside another startup-failure detector's class
 # for EVERY event it can fire on (pull_request_target-only events,
 # or a schedule with its own notify job) is covered and skipped.
 # The #1715 rule: a workflow that fires on a class trigger stays
 # in the class even when it also carries pull_request_target - the
 # burst projection covers its prt runs only, never its
-# issues/issue_comment/pull_request ones.
+# issues/issue_comment/pull_request ones. The #1294 rule this
+# suite's own review paid for: the admission gate must key on the
+# same boundary prt_only_events does, or the enforcement arm is
+# narrower than the rule it exists to force - the pre-fix gate
+# required a class trigger before anything else, so an infra-
+# delegating workflow carrying only prt+dispatch triggers
+# (copilot-automation's exact shape) never entered the walk and
+# the widened boundary had no forcing function. A file carrying
+# pull_request_target beside workflow_dispatch is admitted by the
+# has_dispatch_trigger arm below. That arm's boundary is the
+# ported one and it is deliberately narrower than "any dispatch
+# bearer": a workflow carrying ONLY workflow_dispatch (no prt, no
+# class trigger, no schedule) is skipped by the gate before
+# prt_only_events is ever consulted, so a hypothetical
+# dispatch-only infra-delegating caller's dispatched
+# startup_failure runs would sit in the same four-layer blindness
+# with nothing forcing a table decision. No such workflow exists
+# in the tree today (verified by trigger inventory: every
+# dispatch-bearing infra caller - ai-fix, copilot-automation,
+# scorecard, stale - also carries prt, a class trigger or a
+# schedule), and the ported #1294 boundary scopes the dispatch
+# arm to prt+dispatch because the tap's live instance was a
+# prt+dispatch caller. Backlog note for the day a dispatch-only
+# infra-delegating caller lands: widen this gate's admission
+# condition by dropping the has_pr_target_trigger term so any
+# dispatch bearer enters the walk (one line, the same arm the
+# review-fix pass added for prt+dispatch files) - prt_only_events
+# already treats any workflow_dispatch bearer as not-prt-only,
+# so the rest of the walk needs no change.
+has_dispatch_trigger() {
+  grep -Eq '^  workflow_dispatch:' "$1"
+}
 unlisted=""
 for wf in "$WORKFLOWS_DIR"/*.yml; do
   wf_name="$(basename "$wf")"
-  has_class_trigger "$wf" || continue
+  if ! has_class_trigger "$wf" \
+    && ! { has_dispatch_trigger "$wf" && has_pr_target_trigger "$wf"; }; then
+    continue
+  fi
   uses_infra_reusable "$wf" || continue
   prt_only_events "$wf" && continue
   has_schedule "$wf" && continue
@@ -281,7 +331,7 @@ if [ -z "$unlisted" ]; then
   pass "every unlisted event-triggered infra-delegating workflow is in the table"
 else
   fail "event-triggered infra-delegating workflows missing from the table:$unlisted" \
-    "these fire on issues/issue_comment/pull_request events, delegate to a kubestellar/infra reusable, and no other startup-failure detector covers those event runs (the #1712 class, #1715's boundary); add each to EVENT_CALLER_WATCH_TABLE in scripts/startup_failure_patrol.sh or record why it is out of class"
+    "these fire on issues/issue_comment/pull_request events, or carry workflow_dispatch beside pull_request_target (whose dispatched runs the burst projection drops - the #1294 boundary), delegate to a kubestellar/infra reusable, and no other startup-failure detector covers those event runs (the #1712 class, #1715's and #1294's boundaries); add each to EVENT_CALLER_WATCH_TABLE in scripts/startup_failure_patrol.sh or record why it is out of class"
 fi
 
 # Case 3: no table entry duplicates another detector's class (a
@@ -323,21 +373,23 @@ else
     "EVENT_CALLER_WATCH_NAMES_JQ must be built from EVENT_CALLER_WATCH_TABLE (the awk pipeline), never hand-copied, or the projection's membership set can drift from the table this suite pins"
 fi
 
-# Case 5: the table names exactly the seven class members recorded
+# Case 5: the table names exactly the eight class members recorded
 # in the runbook and the mode's header comment (add-help-wanted,
-# ai-fix, assignment-helper, copilot-dco, feedback, greetings,
-# label-helper - the #1715 widening added ai-fix and greetings,
-# whose issues-event startup_failure runs the burst projection's
-# event filter drops). An eighth member is Case 2's territory (the
+# ai-fix, assignment-helper, copilot-automation, copilot-dco,
+# feedback, greetings, label-helper - the #1715 widening added
+# ai-fix and greetings, whose issues-event startup_failure runs
+# the burst projection's event filter drops, and the #1294-ported
+# widening added copilot-automation, whose dispatched runs the
+# same filter drops). A ninth member is Case 2's territory (the
 # filesystem decides); this pin holds the KNOWN set so a wholesale
 # table replacement cannot quietly drop a member the filesystem
 # cannot restore (the file exists either way; only this count
 # catches the omission).
-if [ "$TABLE_ENTRY_COUNT" -eq 7 ]; then
-  pass "the watch table carries the seven recorded class members"
+if [ "$TABLE_ENTRY_COUNT" -eq 8 ]; then
+  pass "the watch table carries the eight recorded class members"
 else
-  fail "the watch table carries $TABLE_ENTRY_COUNT entries, expected the seven recorded class members" \
-    "the class this mode covers has seven members (add-help-wanted, ai-fix, assignment-helper, copilot-dco, feedback, greetings, label-helper); a change to that set is a class change - update the runbook's manual safeguard item 14 and this pin in the same PR"
+  fail "the watch table carries $TABLE_ENTRY_COUNT entries, expected the eight recorded class members" \
+    "the class this mode covers has eight members (add-help-wanted, ai-fix, assignment-helper, copilot-automation, copilot-dco, feedback, greetings, label-helper); a change to that set is a class change - update the runbook's manual safeguard item 14 and this pin in the same PR"
 fi
 
 echo ""
