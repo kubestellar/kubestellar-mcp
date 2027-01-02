@@ -175,8 +175,12 @@ fi
 # Case 6: Cleanup still surfaces a failed removal through klog - the
 # log line case 3's branch tells a responder to read. If the ErrorS
 # call is dropped, "check the logs" is dead advice and the wiring
-# regression becomes invisible again (the #1204 class).
-if grep -A3 'func (r \*ManifestReader) Cleanup()' "$MANIFEST_GO" | grep -q 'klog.ErrorS'; then
+# regression becomes invisible again (the #1204 class). The context
+# read pipes grep -A3 into grep -q, which under pipefail is the
+# SC2337/SIGPIPE race class the #1382/#1431 sweep established the
+# here-string shape for: read the context through a command
+# substitution into a here-string instead.
+if grep -q 'klog.ErrorS' <<< "$(grep -A3 'func (r \*ManifestReader) Cleanup()' "$MANIFEST_GO")"; then
   pass "Cleanup() still logs a failed removal through klog.ErrorS"
 else
   fail "Cleanup() no longer logs a failed removal" \
