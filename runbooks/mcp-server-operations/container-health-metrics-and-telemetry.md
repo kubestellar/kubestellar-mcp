@@ -78,9 +78,22 @@ Read the verdict for exactly what it proves: **`healthy` means the `kubestellar-
 
 5. If the server hangs on requests: restart it. The MCP server is stateless between requests; restarts are safe.
 
-6. If `--metrics-addr` was set for this run, check `mcpserver_tool_errors_total` and `mcpserver_tool_calls_total` (see [Using the Metrics Endpoint](#using-the-metrics-endpoint) below) to see whether failures are concentrated on a specific tool, cluster, or `error_kind` before digging into logs further.
+6. **After an unclean exit or kill, sweep the orphaned GitOps clone directories.** `kubestellar-deploy`'s gitops tools (`sync_manifests`, `detect_drift`) and `kubestellar-ops`' `detect_drift` clone the caller-supplied repo into a fresh `os.MkdirTemp("", "kubestellar-deploy-*")` directory per call (`pkg/gitops/manifest.go`). Every call site removes its own clone through `defer reader.Cleanup()`, and the graceful-shutdown paths (SIGTERM/SIGINT, the `docker stop` 10-second grace window) let that deferred removal run. The classes that skip it leave the clone behind on disk with nothing to reclaim it later: a SIGKILL, an OOM kill (the HEALTHCHECK class above that removes the process), a container stop whose grace period expires, or a host-level crash. Each orphaned directory holds a full shallow git clone of a GitOps repo - manifests that may contain Secrets - and they accumulate with no bound on a long-lived host (one per killed call, every call a fresh `MkdirTemp`). The name prefix is the deterministic handle; nothing else on this host writes `kubestellar-deploy-*` into the temp root:
 
-7. Each `"tool call succeeded"`/`"tool call failed"` structured log line from `InstrumentToolCall` (`pkg/mcp/rpcloop/instrument.go`) carries `trace_id`/`span_id` fields alongside `tool`, `cluster`, and `duration`. The success-side line is verbosity-gated (klog `V(2)`), so pass `--v=2` to the binary to see it - both `kubestellar-ops` and `kubestellar-deploy` register klog's flags (`--v`, `--logtostderr`, `--log_file`, ...; kubestellar-mcp#1672 wired the deploy half). If an operator has wired a real `TracerProvider` (this package uses OpenTelemetry's default no-op provider otherwise, in which case both IDs log as the fixed all-zero hex string and carry no correlation value), use these IDs to pivot from a failing log line to its matching exported span/trace for request-scoped context before falling back to the tool/cluster/error_kind breakdown in step 6.
+   ```bash
+   # List orphaned clones (directories older than the process's current run;
+   # a live server may hold the directory of an in-flight call)
+   find "$(dirname "$(mktemp -u)")" -maxdepth 1 -type d -name 'kubestellar-deploy-*' -mmin +60 -print
+   # Remove them once no live call owns one (the server is stateless between
+   # requests, so nothing reuses a past call's directory)
+   find "$(dirname "$(mktemp -u)")" -maxdepth 1 -type d -name 'kubestellar-deploy-*' -mmin +60 -exec rm -rf {} +
+   ```
+
+   A leak beyond those classes (directories accumulating while the process keeps running) is a `Cleanup()`-wiring regression, not this class: `ManifestReader.Cleanup()` logs `gitops manifest reader cleanup failed` through klog when a removal fails, so check the logs before sweeping while the process is live. This step is the disk-full triage path for the stateful side effect of an otherwise stateless server: when `/tmp` (or `$TMPDIR`) fills, gitops tool calls fail at `MkdirTemp` with `no space left on device` and classify as `error_kind="unknown"`.
+
+7. If `--metrics-addr` was set for this run, check `mcpserver_tool_errors_total` and `mcpserver_tool_calls_total` (see [Using the Metrics Endpoint](#using-the-metrics-endpoint) below) to see whether failures are concentrated on a specific tool, cluster, or `error_kind` before digging into logs further.
+
+8. Each `"tool call succeeded"`/`"tool call failed"` structured log line from `InstrumentToolCall` (`pkg/mcp/rpcloop/instrument.go`) carries `trace_id`/`span_id` fields alongside `tool`, `cluster`, and `duration`. The success-side line is verbosity-gated (klog `V(2)`), so pass `--v=2` to the binary to see it - both `kubestellar-ops` and `kubestellar-deploy` register klog's flags (`--v`, `--logtostderr`, `--log_file`, ...; kubestellar-mcp#1672 wired the deploy half). If an operator has wired a real `TracerProvider` (this package uses OpenTelemetry's default no-op provider otherwise, in which case both IDs log as the fixed all-zero hex string and carry no correlation value), use these IDs to pivot from a failing log line to its matching exported span/trace for request-scoped context before falling back to the tool/cluster/error_kind breakdown in step 7.
 
 ---
 
