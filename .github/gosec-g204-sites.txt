@@ -28,4 +28,4 @@ pkg/deploy/mcp/kustomize/kustomize.go:188 kustomize resolveKustomizePath
 pkg/deploy/mcp/kustomize/kustomize.go:195 kubectl-kustomize resolveKustomizePath
 pkg/deploy/mcp/kustomize/kustomize.go:349 kubectl-apply helm.ValidateClusters
 pkg/deploy/mcp/kustomize/kustomize.go:388 kubectl-delete helm.ValidateClusters
-pkg/gitops/manifest.go:125 git-clone validateRepoURLWithSchemes+validateBranchName+revalidateRepoHost
+pkg/gitops/manifest.go:127 git-clone validateRepoURLWithSchemes+validateBranchName+revalidateRepoHost
