@@ -93,6 +93,29 @@
 #      deadline (the weekly stable window, Sunday 05:00 UTC), so the
 #      owner-facing fix and the triage window are both on the
 #      surface a responder actually reads.
+#  13. the fold-outcome ALARM BODY names both strand remedies
+#      (kubestellar-mcp#1928): the alert canary's fold-outcome step
+#      is the surface that files the tracker a responder reads first,
+#      and its BODY asserted the needs-rebase conflict unconditionally
+#      - while two of the step's first three live firings
+#      (2026-12-30 #1880 and 2027-01-01 #1921, both against
+#      MERGEABLE fold PRs held at action_required with zero jobs)
+#      were authorship holds with no conflict to rebase. The runbook
+#      strand cases 9-12 pin the hold strand in the runbook; this
+#      case pins the alarm to teach both strands, so the runbook
+#      cannot drift to a two-strand truth while the alarm keeps
+#      filing one-strand trackers (the invisible-drift shape the
+#      #1881 folded finding recorded, whose workflow half lost its
+#      carrier when the checklist closed). Either surface satisfies
+#      the pin while the workflow half waits on a workflows-capable
+#      lane (the same either-surface shape case 7 uses for the
+#      no-dedup fact): the alarm body naming both remedies, or the
+#      runbook's hold strand carrying the explicit alarm-text warning
+#      it already carries ("read the PR, not the alarm text") - a
+#      responder who reads the strand is then inoculated against the
+#      one-strand alarm. A workflows-capable lane landing the alarm
+#      body's two-strand replacement (#1928 carries the exact text)
+#      keeps the first arm green and the warning arm passes too.
 #
 # Extraction shape: prose pins read the runbook newline-joined (the
 # fold paragraphs wrap mid-phrase); the workflow pins read the raw
@@ -120,6 +143,7 @@ fail() {
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 ROLLBACK_RUNBOOK="$ROOT/runbooks/release-rollback.md"
 FOLD_WF="$ROOT/.github/workflows/changelog-unreleased-fold.yml"
+CANARY_WF="$ROOT/.github/workflows/alert-canary.yml"
 
 if [ ! -f "$ROLLBACK_RUNBOOK" ]; then
   echo "fold-pr-strand-doc-drift.test.sh: runbook not found at $ROLLBACK_RUNBOOK" >&2
@@ -127,6 +151,10 @@ if [ ! -f "$ROLLBACK_RUNBOOK" ]; then
 fi
 if [ ! -f "$FOLD_WF" ]; then
   echo "fold-pr-strand-doc-drift.test.sh: fold workflow not found at $FOLD_WF" >&2
+  exit 2
+fi
+if [ ! -f "$CANARY_WF" ]; then
+  echo "fold-pr-strand-doc-drift.test.sh: canary workflow not found at $CANARY_WF" >&2
   exit 2
 fi
 
@@ -310,6 +338,45 @@ if [ -n "$HOLD_SECTION" ] \
 else
   fail "the authorship-hold strand lost the mint-fallback cause or the Sunday deadline" \
     "keep both: the cause (the App-token mint's continue-on-error fallback to github-actions[bot] while the two App secrets are unset) names the owner fix, and the deadline (the weekly stable window the armed gate blocks) sets the triage urgency"
+fi
+
+# --- the fold-outcome alarm body (case 13, kubestellar-mcp#1928) ----------
+# The alarm IS the first responder-facing surface: the fold-outcome
+# step's filing body lands on the tracker before any runbook section
+# is opened. Cases 9-12 pin the runbook's hold strand; this pins the
+# alarm to teach both strands, because the step fires on both (two of
+# its first three firings were holds misdiagnosed as rebase strands).
+# The body is one long line in the workflow file, so the pin reads it
+# as a single line and joins nothing - but the greps below are the
+# same phrase pins the runbook cases use, so a body edit that keeps
+# the phrases passes wherever the text lives.
+ALARM_BODY_LINE="$(grep -n 'BODY="The daily changelog fold did not reach main' "$CANARY_WF" | head -1 | cut -d: -f1 || true)"
+if [ -z "$ALARM_BODY_LINE" ]; then
+  fail "the fold-outcome alarm BODY line is gone from alert-canary.yml" \
+    "the fold-outcome step's filing body moved or was renamed; update this pin in the same PR (the alarm it pins is the surface that files the armed-gate tracker)"
+else
+  ALARM_BODY="$(sed -n "${ALARM_BODY_LINE}p" "$CANARY_WF")"
+  ALARM_BODY_JOINED="$(printf '%s' "$ALARM_BODY" | tr '\n' ' ' | tr -s ' ')"
+  ALARM_BOTH_STRANDS=0
+  if grep -q 'rebase-and-refold or a fresh fold branch' <<< "$ALARM_BODY_JOINED" \
+    && grep -q 'authorship hold' <<< "$ALARM_BODY_JOINED" \
+    && grep -q 'ok-to-test' <<< "$ALARM_BODY_JOINED"; then
+    ALARM_BOTH_STRANDS=1
+  fi
+  # The either-surface arm (the case-7 shape): while the workflow
+  # half waits on a workflows-capable lane, the runbook's hold
+  # strand carries the explicit alarm-text warning that inoculates
+  # a responder against the one-strand alarm. Either surface
+  # satisfies the pin; neither alone is required.
+  RUNBOOK_ALARM_WARNING="$(grep -c 'read the PR, not the alarm text' <<< "$HOLD_SECTION_JOINED" || true)"
+  if [ "$ALARM_BOTH_STRANDS" -eq 1 ]; then
+    pass "the fold-outcome alarm body names both strand remedies"
+  elif [ "$RUNBOOK_ALARM_WARNING" -ge 1 ]; then
+    pass "the runbook's authorship-hold strand warns against the one-strand alarm text (the pushable surface)"
+  else
+    fail "the fold-outcome alarm teaches one strand and the runbook does not warn against it" \
+      "the alarm fires on both the needs-rebase and the authorship-hold strand (two of its three live firings were holds: #1880, #1921); either land the alarm body's two-strand replacement (kubestellar-mcp#1928 carries the exact text; a workflows-capable lane must push it), or keep the 'read the PR, not the alarm text' warning in the runbook's authorship-hold strand - without one of the two, every future firing misdiagnoses the hold"
+  fi
 fi
 
 echo ""
